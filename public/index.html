@@ -583,7 +583,7 @@
       </details>
       <details class="school-card" id="tasksImportSettings">
         <summary style="cursor:pointer;font-weight:700">Google Tasks import</summary>
-        <p class="hint">Copies open tasks and their due dates into My tasks. Almanac checks for new tasks while it is visible in this connected browser. Changes and completions stay in the app where you make them.</p>
+        <p class="hint">Say “Hey Google, remind me to buy milk” to add milk to Shopping. New Google Tasks that start with “buy” go to Shopping. Other open tasks go to My tasks with their due dates. Almanac checks for new tasks while it is visible in this connected browser.</p>
         <a class="btn btn-primary" href="/api/tasks-import/start" id="tasksImportConnect" hidden>Connect Google Tasks</a>
         <form id="tasksImportForm" hidden>
           <label for="tasksImportSelect">Task list to import</label>
@@ -3195,9 +3195,13 @@
       try {
         const result = await importRequest(importAction, {[selection]:sourceId});
         if (manual) importPreference(sourceId);
-        if (manual || result.imported)
-          importStatus.textContent = result.imported ? result.imported + " " + itemLabel + " added to Almanac." : "No new " + itemLabel + ".";
+        const messages = [];
+        if (result.imported) messages.push(result.imported + " " + itemLabel + " added to Almanac.");
+        if (result.shopping) messages.push(result.shopping + " added to Shopping.");
+        if (result.shoppingPending) messages.push("Shopping is password-protected. Pending items will import if the password is removed.");
+        if (messages.length || manual) importStatus.textContent = messages.join(" ") || "No new " + itemLabel + ".";
         if (result.imported) await refresh();
+        if (result.shopping) await refreshLists();
       } catch (error) {
         importStatus.textContent = error.message;
       } finally {
