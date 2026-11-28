@@ -277,7 +277,7 @@ async function handleLists(request, db, url, [listId, section, itemId, ...extra]
 
 function googleImport(request, env, url, action, type) {
   return handleGoogleImport(request, env, url, action, type, {
-    gmailAllowedOrigin, gmailRedirect, ensureGmailTables, encryptGmail, decryptGoogleGrant,
+    gmailAllowedOrigin, gmailRedirect, ensureGmailTables, ensureLists, encryptGmail, decryptGoogleGrant,
     b64url, requestCookie, normalize, optionalDate, inviteDatePlus, listResponse
   });
 }
