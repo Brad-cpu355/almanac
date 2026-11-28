@@ -581,6 +581,18 @@
         </form>
         <p class="hint" id="calendarImportStatus" role="status"></p>
       </details>
+      <details class="school-card" id="tasksImportSettings">
+        <summary style="cursor:pointer;font-weight:700">Google Tasks import</summary>
+        <p class="hint">Copies open tasks and their due dates into My tasks. Almanac checks for new tasks while it is visible in this connected browser. Changes and completions stay in the app where you make them.</p>
+        <a class="btn btn-primary" href="/api/tasks-import/start" id="tasksImportConnect" hidden>Connect Google Tasks</a>
+        <form id="tasksImportForm" hidden>
+          <label for="tasksImportSelect">Task list to import</label>
+          <select id="tasksImportSelect" required></select>
+          <button type="submit" class="btn btn-primary">Import now</button>
+          <button type="button" class="btn btn-ghost" id="tasksImportDisconnect">Disconnect</button>
+        </form>
+        <p class="hint" id="tasksImportStatus" role="status"></p>
+      </details>
       <div class="school-card" id="personalEmailCard">
         <div id="personalEmailInbox"></div>
         <h2>Personal Email Inbox</h2>
@@ -3118,113 +3130,122 @@
   setView(UI.view);
   setFilter(UI.filter);
   loadAstroForecast();
-  const importSettings = document.getElementById("calendarImportSettings");
-  const importConnect = document.getElementById("calendarImportConnect");
-  const importForm = document.getElementById("calendarImportForm");
-  const importSelect = document.getElementById("calendarImportSelect");
-  const importStatus = document.getElementById("calendarImportStatus");
-  const importStorageKey = "almanac-calendar-import-source";
-  let importBusy = false;
-  let lastCalendarImport = 0;
+  function setupGoogleImport({prefix, endpoint, label, sourceLabel, itemLabel, listAction, importAction, selection, refresh}) {
+    const importSettings = document.getElementById(prefix + "Settings");
+    const importConnect = document.getElementById(prefix + "Connect");
+    const importForm = document.getElementById(prefix + "Form");
+    const importSelect = document.getElementById(prefix + "Select");
+    const importStatus = document.getElementById(prefix + "Status");
+    const importStorageKey = "almanac-" + endpoint + "-source";
+    let importBusy = false;
+    let lastImport = 0;
 
-  function importCalendarPreference(value) {
-    try {
-      if (value === undefined) return localStorage.getItem(importStorageKey);
-      if (value) localStorage.setItem(importStorageKey, value);
-      else localStorage.removeItem(importStorageKey);
-    } catch {}
-    return null;
-  }
-
-  async function calendarImportRequest(action, data) {
-    const options = {method:action === "status" ? "GET" : "POST"};
-    if (data) {
-      options.headers = {"Content-Type":"application/json"};
-      options.body = JSON.stringify(data);
+    function importPreference(value) {
+      try {
+        if (value === undefined) return localStorage.getItem(importStorageKey);
+        if (value) localStorage.setItem(importStorageKey, value);
+        else localStorage.removeItem(importStorageKey);
+      } catch {}
+      return null;
     }
-    const response = await fetch("/api/calendar-import/" + action, options);
-    if (response.status === 204) return;
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error || "Calendar import unavailable.");
-    return result;
-  }
 
-  async function loadCalendarImportSettings() {
-    importStatus.textContent = "Checking Google Calendar…";
-    importForm.hidden = importConnect.hidden = true;
-    try {
-      const status = await calendarImportRequest("status");
-      importConnect.hidden = !status.configured || status.connected;
-      if (!status.connected) {
-        importStatus.textContent = status.configured ? "Connect the Google account used by your speaker."
-          : "Google Calendar import is unavailable on this deployment.";
-        return;
+    async function importRequest(action, data) {
+      const options = {method:action === "status" ? "GET" : "POST"};
+      if (data) {
+        options.headers = {"Content-Type":"application/json"};
+        options.body = JSON.stringify(data);
       }
-      importSelect.replaceChildren(new Option("Choose a calendar", ""));
-      const calendars = await calendarImportRequest("calendars");
-      for (const calendar of calendars)
-        importSelect.add(new Option(calendar.name || calendar.id, calendar.id));
-      importSelect.value = importCalendarPreference() || "";
-      importForm.hidden = false;
-      importStatus.textContent = calendars.length ? "Choose which calendar to copy into Almanac."
-        : "No writable calendars found.";
-    } catch (error) {
-      importConnect.hidden = false;
-      importStatus.textContent = error.message;
+      const response = await fetch("/api/" + endpoint + "/" + action, options);
+      if (response.status === 204) return;
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || label + " import unavailable.");
+      return result;
     }
+
+    async function loadImportSettings() {
+      importStatus.textContent = "Checking " + label + "…";
+      importForm.hidden = importConnect.hidden = true;
+      try {
+        const status = await importRequest("status");
+        importConnect.hidden = !status.configured || status.connected;
+        if (!status.connected) {
+          importStatus.textContent = status.configured ? "Connect the Google account used by your speaker."
+            : label + " import is unavailable on this deployment.";
+          return;
+        }
+        importSelect.replaceChildren(new Option("Choose a " + sourceLabel, ""));
+        const sources = await importRequest(listAction);
+        for (const source of sources)
+          importSelect.add(new Option(source.name || source.id, source.id));
+        importSelect.value = importPreference() || "";
+        importForm.hidden = false;
+        importStatus.textContent = sources.length ? "Choose which " + sourceLabel + " to copy into Almanac."
+          : "No available sources found.";
+      } catch (error) {
+        importConnect.hidden = false;
+        importStatus.textContent = error.message;
+      }
+    }
+
+    async function runImport(sourceId, manual = false) {
+      if (!sourceId || importBusy) return;
+      importBusy = true;
+      lastImport = Date.now();
+      if (manual) importStatus.textContent = "Importing " + itemLabel + "…";
+      try {
+        const result = await importRequest(importAction, {[selection]:sourceId});
+        if (manual) importPreference(sourceId);
+        if (manual || result.imported)
+          importStatus.textContent = result.imported ? result.imported + " " + itemLabel + " added to Almanac." : "No new " + itemLabel + ".";
+        if (result.imported) await refresh();
+      } catch (error) {
+        importStatus.textContent = error.message;
+      } finally {
+        importBusy = false;
+      }
+    }
+
+    importSettings.addEventListener("toggle", () => {
+      if (importSettings.open) loadImportSettings();
+    });
+    importForm.addEventListener("submit", event => {
+      event.preventDefault();
+      runImport(importSelect.value, true);
+    });
+    document.getElementById(prefix + "Disconnect").addEventListener("click", async () => {
+      if (importBusy) return;
+      try {
+        await importRequest("disconnect");
+        importPreference("");
+        await loadImportSettings();
+      } catch (error) {
+        importStatus.textContent = error.message;
+      }
+    });
+
+    const importReturnUrl = new URL(location.href);
+    if (importReturnUrl.searchParams.has(prefix)) {
+      importPreference("");
+      setView("personal");
+      importSettings.open = true;
+      importReturnUrl.searchParams.delete(prefix);
+      history.replaceState(history.state, "", importReturnUrl);
+    }
+    function autoImport() {
+      if (document.visibilityState === "visible" && Date.now() - lastImport >= 5 * 60 * 1000)
+        runImport(importPreference());
+    }
+    autoImport();
+    setInterval(autoImport, POLL_MS);
+    document.addEventListener("visibilitychange", autoImport);
   }
 
-  async function runCalendarImport(calendarId, manual = false) {
-    if (!calendarId || importBusy) return;
-    importBusy = true;
-    lastCalendarImport = Date.now();
-    if (manual) importStatus.textContent = "Importing events…";
-    try {
-      const result = await calendarImportRequest("events", {calendarId});
-      if (manual) importCalendarPreference(calendarId);
-      if (manual || result.imported)
-        importStatus.textContent = result.imported ? "Events added to Almanac: " + result.imported : "No new events.";
-      if (result.imported) await Store.refresh();
-    } catch (error) {
-      importStatus.textContent = error.message;
-    } finally {
-      importBusy = false;
-    }
-  }
-
-  importSettings.addEventListener("toggle", () => {
-    if (importSettings.open) loadCalendarImportSettings();
-  });
-  importForm.addEventListener("submit", event => {
-    event.preventDefault();
-    runCalendarImport(importSelect.value, true);
-  });
-  document.getElementById("calendarImportDisconnect").addEventListener("click", async () => {
-    if (importBusy) return;
-    try {
-      await calendarImportRequest("disconnect");
-      importCalendarPreference("");
-      await loadCalendarImportSettings();
-    } catch (error) {
-      importStatus.textContent = error.message;
-    }
-  });
-
-  const importReturnUrl = new URL(location.href);
-  if (importReturnUrl.searchParams.has("calendarImport")) {
-    importCalendarPreference("");
-    setView("personal");
-    importSettings.open = true;
-    importReturnUrl.searchParams.delete("calendarImport");
-    history.replaceState(history.state, "", importReturnUrl);
-  }
-  function autoImportCalendar() {
-    if (document.visibilityState === "visible" && Date.now() - lastCalendarImport >= 5 * 60 * 1000)
-      runCalendarImport(importCalendarPreference());
-  }
-  autoImportCalendar();
-  setInterval(autoImportCalendar, POLL_MS);
-  document.addEventListener("visibilitychange", autoImportCalendar);
+  setupGoogleImport({prefix:"calendarImport", endpoint:"calendar-import", label:"Google Calendar",
+    sourceLabel:"calendar", itemLabel:"events", listAction:"calendars", importAction:"events",
+    selection:"calendarId", refresh:() => Store.refresh()});
+  setupGoogleImport({prefix:"tasksImport", endpoint:"tasks-import", label:"Google Tasks",
+    sourceLabel:"task list", itemLabel:"tasks", listAction:"lists", importAction:"tasks",
+    selection:"listId", refresh:loadGeneralTasks});
 
   Store.init().then(function(){
     if(UI.view === "year") scrollToCurrentMonth();
