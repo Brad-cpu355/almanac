@@ -1,3 +1,5 @@
+import { handleCalendarImport } from "./calendar-import.js";
+
 /**
  * Almanac worker.
  *
@@ -273,11 +275,20 @@ async function handleLists(request, db, url, [listId, section, itemId, ...extra]
   return listResponse({error:"Not found"}, 404);
 }
 
+function calendarImport(request, env, url, action) {
+  return handleCalendarImport(request, env, url, action, {
+    gmailAllowedOrigin, gmailRedirect, ensureGmailTables, encryptGmail, decryptGoogleGrant,
+    b64url, requestCookie, normalize, inviteDatePlus, listResponse
+  });
+}
+
 async function handleApi(request, env, url) {
   if(request.method === "GET" && url.pathname === "/api/photonlog-forecast")
     return readPhotonLogForecast(env);
   const segments = url.pathname.split("/").filter(Boolean); // ["api", "events", id?]
   if (segments[1] === "auth" && segments[2] === "google") return handleGoogleAuth(request, env, url, segments[3]);
+  if (segments[1] === "calendar-import")
+    return calendarImport(request, env, url, segments[2]);
   if (segments[1] === "personal-email") return handlePersonalEmail(request, env, url, segments[2]);
   if (segments[1] === "school-email") return handleSchoolEmail(request, env, url, segments[2]);
   if (segments[1] === "school-notices") return handleSchoolNotices(request, env, segments[2]);
@@ -553,6 +564,8 @@ function gmailHtml(message, ok) {
 async function handleGoogleAuth(request, env, url, action) {
   if (!gmailAllowedOrigin(url)) return json({error:"Not available on this deployment"},404);
   if (!["GET","POST"].includes(request.method)) return json({error:"Method not allowed"},405);
+  if (action === "callback" && url.searchParams.get("state")?.startsWith("import."))
+    return calendarImport(request, env, url, "callback");
   const configured = !!(env.GMAIL_CLIENT_ID && env.GMAIL_CLIENT_SECRET && env.GMAIL_TOKEN_KEY);
   if (action === "status" && request.method === "GET") {
     if (!configured) return json({configured:false,connected:false});
