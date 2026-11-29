@@ -440,14 +440,18 @@
   .toast.error{ background:var(--danger); color:#fff; }
 .planner-nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .planner-nav h2{flex:1;text-align:center;font-size:1rem;margin:0;min-width:100px}
-#plannerDays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+#plannerRanges{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:6px}
+#plannerRanges:empty{display:none}
+#plannerRanges .planner-range{min-width:0;white-space:normal;overflow-wrap:anywhere;text-align:left;border-radius:7px;border:1px solid var(--line);padding:7px;font:inherit;font-size:.8rem;font-weight:600;cursor:pointer}
+#plannerDays{touch-action:pan-y pinch-zoom;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
 .planner-day{min-width:0;border:1px solid var(--line);border-radius:10px;padding:7px}
 .planner-day.is-today{border-color:var(--accent)}
 .planner-day h3{font-size:.85rem;margin:0 0 8px}
 .planner-day .month-event{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-bottom:5px;padding:7px;border-inline-start:3px solid var(--line)}
 .planner-day .month-event small{display:block;white-space:normal}
 .planner-day .week-overdue,.planner-day .week-overdue .name,.planner-day .week-overdue small{color:var(--danger)}
-@media(max-width:800px){#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
+@media(min-width:801px){.planner-day .planner-multi{display:none}}
+@media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
 </style>
 </head>
 <body>
@@ -673,7 +677,7 @@
           <button type="button" class="btn btn-ghost" id="plannerNext" aria-label="Next week">›</button>
           <button type="button" class="btn btn-ghost" id="plannerToday">Today</button>
         </div>
-        <div id="plannerDays"></div>
+        <div id="plannerRanges" aria-label="Multi-day events"></div><div id="plannerDays"></div>
       </section>
     </section>
     <section class="view" id="view-year">
@@ -2150,8 +2154,26 @@
       if(color) b.style.borderInlineStartColor=color;
       var name=document.createElement("span");name.className="name";name.textContent=title;
       var small=document.createElement("small");small.textContent=detail;
-      b.append(name,small);b.addEventListener("click",action);parent.appendChild(b);
+      b.append(name,small);b.addEventListener("click",action);parent.appendChild(b);return b;
     }
+    var ranges=document.getElementById("plannerRanges");ranges.replaceChildren();
+    var weekKeys=Array.from({length:7},function(_,i){return dateToStr(new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));});
+    var lanes=[];
+    events.filter(function(ev){return ev.endDate && ev.endDate>ev.date && ev.date<=weekKeys[6] && ev.endDate>=weekKeys[0];}).sort(function(a,b){return a.date.localeCompare(b.date)||b.endDate.localeCompare(a.endDate);}).forEach(function(ev){
+      var first=weekKeys.findIndex(function(k){return k>=ev.date;});
+      var last=weekKeys.reduce(function(n,k,i){return k<=ev.endDate?i:n;},-1);
+      if(first<0||last<first)return;
+      var lane=lanes.findIndex(function(used){return used.every(function(r){return last<r[0]||first>r[1];});});
+      if(lane<0){lane=lanes.length;lanes.push([]);}
+      lanes[lane].push([first,last]);
+      var bar=document.createElement("button");bar.type="button";bar.className="planner-range";
+      bar.style.gridColumn=(first+1)+" / "+(last+2);bar.style.gridRow=String(lane+1);
+      bar.style.background=catTint(eventCategory(ev));bar.style.color=catColor(eventCategory(ev));
+      bar.textContent=(ev.date<weekKeys[0]?"← ":"")+displayTitle(ev)+(ev.endDate>weekKeys[6]?" →":"");
+      bar.title=displayTitle(ev)+" · "+eventRangeLabel(ev);
+      bar.addEventListener("click",function(){openEventModal({mode:"edit",event:ev,date:weekKeys[first]});});
+      ranges.appendChild(bar);
+    });
     for(var i=0;i<7;i++){
       (function(day){
         var key=dateToStr(day), box=document.createElement("section"), heading=document.createElement("h3"), body=document.createElement("div");
@@ -2159,7 +2181,8 @@
         heading.textContent=weekdayShort(day)+" "+fmt.format(day);
         box.append(heading,body);grid.appendChild(box);
         events.filter(function(ev){return occursOn(ev,day);}).sort(function(a,b){return (a.time||"").localeCompare(b.time||"");}).forEach(function(ev){
-          item(body,displayTitle(ev),[ev.time?formatTime(ev.time):"",schoolChild(ev)==="walter"?"Walter":schoolChild(ev)==="ingalill"?"Ingalill":catLabel(eventCategory(ev)),eventRangeLabel(ev)].filter(Boolean).join(" · "),function(){openEventModal({mode:"edit",event:ev,date:key});},catColor(eventCategory(ev)),false);
+          var eventButton=item(body,displayTitle(ev),[ev.time?formatTime(ev.time):"",schoolChild(ev)==="walter"?"Walter":schoolChild(ev)==="ingalill"?"Ingalill":catLabel(eventCategory(ev)),eventRangeLabel(ev)].filter(Boolean).join(" · "),function(){openEventModal({mode:"edit",event:ev,date:key});},catColor(eventCategory(ev)),false);
+          if(ev.endDate && ev.endDate>ev.date)eventButton.classList.add("planner-multi");
         });
         (schoolNotices||[]).filter(function(n){return n.status==="action"&&n.dueDate===key&&(!UI.categories.length||UI.categories.includes("school"))&&(UI.filter==="all"||UI.filter==="school"||UI.filter===n.child);}).forEach(function(n){
           item(body,n.title,"School action · "+n.child,function(){openNotice(n);},catColor("school"),key<dateToStr(today));
@@ -2175,6 +2198,23 @@
   document.getElementById("openWeekPlanner").addEventListener("click",function(){plannerOffset=0;setView("week");});
   document.getElementById("plannerBack").addEventListener("click",function(){setView("agenda");});
   ["plannerPrev","plannerNext","plannerToday"].forEach(function(id){document.getElementById(id).addEventListener("click",function(){plannerOffset=id==="plannerToday"?0:plannerOffset+(id==="plannerPrev"?-1:1);renderWeekPlanner(filteredEvents(Store.events));});});
+
+  (function(){
+    var grid=document.getElementById("plannerDays"), gesture=null, suppressUntil=0;
+    grid.addEventListener("touchstart",function(e){
+      gesture=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null;
+    },{passive:true});
+    grid.addEventListener("touchmove",function(e){if(e.touches.length!==1)gesture=null;},{passive:true});
+    grid.addEventListener("touchcancel",function(){gesture=null;},{passive:true});
+    grid.addEventListener("touchend",function(e){
+      if(!gesture||!e.changedTouches.length)return;
+      var dx=e.changedTouches[0].clientX-gesture.x,dy=e.changedTouches[0].clientY-gesture.y;gesture=null;
+      if(Math.abs(dx)<65||Math.abs(dx)<Math.abs(dy)*1.7)return;
+      suppressUntil=Date.now()+400;
+      plannerOffset+=dx<0?1:-1;renderWeekPlanner(filteredEvents(Store.events));
+    },{passive:true});
+    grid.addEventListener("click",function(e){if(Date.now()<suppressUntil){e.preventDefault();e.stopPropagation();}},true);
+  })();
 
   /* ---------------- Agenda ---------------- */
   function renderAgenda(events){
