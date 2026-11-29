@@ -438,6 +438,16 @@
   }
   .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
   .toast.error{ background:var(--danger); color:#fff; }
+.planner-nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.planner-nav h2{flex:1;text-align:center;font-size:1rem;margin:0;min-width:100px}
+#plannerDays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.planner-day{min-width:0;border:1px solid var(--line);border-radius:10px;padding:7px}
+.planner-day.is-today{border-color:var(--accent)}
+.planner-day h3{font-size:.85rem;margin:0 0 8px}
+.planner-day .month-event{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere;margin-bottom:5px;padding:7px;border-inline-start:3px solid var(--line)}
+.planner-day .month-event small{display:block;white-space:normal}
+.planner-day .week-overdue,.planner-day .week-overdue .name,.planner-day .week-overdue small{color:var(--danger)}
+@media(max-width:800px){#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
 </style>
 </head>
 <body>
@@ -494,7 +504,7 @@
     <section class="view active" id="view-agenda">
       <button type="button" class="btn btn-ghost" id="shoppingJump" hidden></button>
       <section class="school-card" aria-labelledby="weekHeading">
-        <h2 id="weekHeading">This week</h2>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h2 id="weekHeading">This week</h2><button type="button" class="btn btn-ghost" id="openWeekPlanner">Week view →</button></div>
         <p class="hint" id="weekDates"></p>
         <div id="weekItems"></div>
       </section>
@@ -652,6 +662,18 @@
             <button type="button" class="btn btn-ghost" id="deleteList">Delete list</button>
           </div>
         </div>
+      </section>
+    </section>
+    <section class="view" id="view-week">
+      <section class="school-card">
+        <div class="planner-nav">
+          <button type="button" class="btn btn-ghost" id="plannerBack">← Agenda</button>
+          <button type="button" class="btn btn-ghost" id="plannerPrev" aria-label="Previous week">‹</button>
+          <h2 id="plannerLabel" aria-live="polite"></h2>
+          <button type="button" class="btn btn-ghost" id="plannerNext" aria-label="Next week">›</button>
+          <button type="button" class="btn btn-ghost" id="plannerToday">Today</button>
+        </div>
+        <div id="plannerDays"></div>
       </section>
     </section>
     <section class="view" id="view-year">
@@ -991,7 +1013,7 @@
   (function loadUI(){
     try{
       var raw = localStorage.getItem("almanac-ui");
-      if(raw){ var p = JSON.parse(raw); if(p.view === "agenda" || p.view === "year" || p.view === "school" || p.view === "personal" || p.view === "lists") UI.view = p.view; if(["all","school","walter","ingalill","other"].indexOf(p.filter) !== -1) UI.filter = p.filter; if(Array.isArray(p.categories)) UI.categories = CATEGORY_ORDER.filter(function(key){ return p.categories.includes(key); }); }
+      if(raw){ var p = JSON.parse(raw); if(p.view === "week" || p.view === "agenda" || p.view === "year" || p.view === "school" || p.view === "personal" || p.view === "lists") UI.view = p.view; if(["all","school","walter","ingalill","other"].indexOf(p.filter) !== -1) UI.filter = p.filter; if(Array.isArray(p.categories)) UI.categories = CATEGORY_ORDER.filter(function(key){ return p.categories.includes(key); }); }
     }catch(e){}
   })();
   function saveUI(){ try{ localStorage.setItem("almanac-ui", JSON.stringify({view:UI.view,filter:UI.filter,categories:UI.categories})); }catch(e){} }
@@ -1082,6 +1104,9 @@
     UI.view = v; saveUI();
     el.segButtons.forEach(function(b){ b.classList.toggle("active", b.dataset.view===v); });
     el.viewAgenda.classList.toggle("active", v==="agenda");
+    document.getElementById("view-week").classList.toggle("active", v==="week");
+    if(v==="week") renderWeekPlanner(filteredEvents(Store.events));
+    if(v==="week") el.segButtons.forEach(function(b){b.classList.toggle("active",b.dataset.view==="agenda");});
     document.getElementById("agendaTasks").hidden = v!=="agenda";
     document.getElementById("generalTasks").hidden = v!=="agenda";
     document.getElementById("emailReviewSummary").hidden = v!=="agenda";
@@ -2048,6 +2073,7 @@
   }
 
   function renderWeek(events){
+    if(UI.view === "week") renderWeekPlanner(events);
     var today = todayDate();
     var week = collectWeekItems(today, events, schoolNotices, generalTasks || []);
     var shortDate = new Intl.DateTimeFormat(undefined, {day:"numeric", month:"short", year:"numeric"});
@@ -2107,6 +2133,48 @@
       list.appendChild(button);
     });
   }
+
+  var plannerOffset = 0;
+  function renderWeekPlanner(events){
+    var today = todayDate(), start = new Date(today);
+    start.setDate(start.getDate() - (start.getDay()+6)%7 + (plannerOffset || 0)*7);
+    var end = new Date(start); end.setDate(end.getDate()+6);
+    var thursday = new Date(start); thursday.setDate(thursday.getDate()+3);
+    var jan = Date.UTC(thursday.getFullYear(),0,1);
+    var number = Math.ceil(((Date.UTC(thursday.getFullYear(),thursday.getMonth(),thursday.getDate())-jan)/86400000+1)/7);
+    var fmt = new Intl.DateTimeFormat(undefined,{day:"numeric",month:"short"});
+    document.getElementById("plannerLabel").textContent = "W"+number+" · "+fmt.format(start)+" – "+fmt.format(end)+" "+end.getFullYear();
+    var grid = document.getElementById("plannerDays"); grid.replaceChildren();
+    function item(parent,title,detail,action,color,overdue){
+      var b=document.createElement("button"); b.type="button"; b.className="month-event"+(overdue?" week-overdue":"");
+      if(color) b.style.borderInlineStartColor=color;
+      var name=document.createElement("span");name.className="name";name.textContent=title;
+      var small=document.createElement("small");small.textContent=detail;
+      b.append(name,small);b.addEventListener("click",action);parent.appendChild(b);
+    }
+    for(var i=0;i<7;i++){
+      (function(day){
+        var key=dateToStr(day), box=document.createElement("section"), heading=document.createElement("h3"), body=document.createElement("div");
+        box.className="planner-day"+(sameDay(day,today)?" is-today":"");
+        heading.textContent=weekdayShort(day)+" "+fmt.format(day);
+        box.append(heading,body);grid.appendChild(box);
+        events.filter(function(ev){return occursOn(ev,day);}).sort(function(a,b){return (a.time||"").localeCompare(b.time||"");}).forEach(function(ev){
+          item(body,displayTitle(ev),[ev.time?formatTime(ev.time):"",schoolChild(ev)==="walter"?"Walter":schoolChild(ev)==="ingalill"?"Ingalill":catLabel(eventCategory(ev)),eventRangeLabel(ev)].filter(Boolean).join(" · "),function(){openEventModal({mode:"edit",event:ev,date:key});},catColor(eventCategory(ev)),false);
+        });
+        (schoolNotices||[]).filter(function(n){return n.status==="action"&&n.dueDate===key&&(!UI.categories.length||UI.categories.includes("school"))&&(UI.filter==="all"||UI.filter==="school"||UI.filter===n.child);}).forEach(function(n){
+          item(body,n.title,"School action · "+n.child,function(){openNotice(n);},catColor("school"),key<dateToStr(today));
+        });
+        if(UI.filter==="all"&&!UI.categories.length)(generalTasks||[]).filter(function(t){return !t.done&&t.dueDate===key;}).forEach(function(t){
+          item(body,t.text,"Task",function(){focusGeneralTask(t);},null,key<dateToStr(today));
+        });
+        if(!body.children.length){var empty=document.createElement("p");empty.className="hint";empty.textContent="No events";body.appendChild(empty);}
+        var add=document.createElement("button");add.type="button";add.className="btn btn-ghost";add.textContent="+ Add";add.setAttribute("aria-label","Add event on "+key);add.addEventListener("click",function(){openEventModal({mode:"add",date:key});});body.appendChild(add);
+      })(new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));
+    }
+  }
+  document.getElementById("openWeekPlanner").addEventListener("click",function(){plannerOffset=0;setView("week");});
+  document.getElementById("plannerBack").addEventListener("click",function(){setView("agenda");});
+  ["plannerPrev","plannerNext","plannerToday"].forEach(function(id){document.getElementById(id).addEventListener("click",function(){plannerOffset=id==="plannerToday"?0:plannerOffset+(id==="plannerPrev"?-1:1);renderWeekPlanner(filteredEvents(Store.events));});});
 
   /* ---------------- Agenda ---------------- */
   function renderAgenda(events){
