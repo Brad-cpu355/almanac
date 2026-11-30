@@ -196,6 +196,21 @@
   #generalTasks .task-row-meta .btn{margin-top:0;padding-inline:8px;white-space:nowrap}
   #generalTasks .task-add-controls .btn{min-height:44px}
   #generalTasks .task-edit-form[hidden]{display:none}
+  #generalTasks .task-add-form{grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-bottom:8px}
+  #generalTasks .task-add-form>details{grid-column:1/-1;font-size:.8rem;color:var(--ink-soft)}
+  #generalTasks .task-add-form>details summary{cursor:pointer;padding:4px 0}
+  #generalTasks .task-row{grid-template-columns:32px minmax(0,1fr) 44px;align-items:center;gap:4px 6px;padding:3px 0}
+  #generalTasks .task-toggle{min-height:44px;align-self:center}
+  #generalTasks .task-summary{min-width:0;display:grid;gap:1px}
+  #generalTasks .task-due-text{font-size:.78rem;color:var(--ink-soft)}
+  #generalTasks .task-row.overdue .task-due-text{color:var(--danger)}
+  #generalTasks .task-due-text.today{color:#795100;font-weight:600}
+  #generalTasks .task-menu{position:relative}
+  #generalTasks .task-menu summary{list-style:none;cursor:pointer;display:grid;place-items:center;min-height:44px;font-size:1.35rem}
+  #generalTasks .task-menu summary::-webkit-details-marker{display:none}
+  #generalTasks .task-menu .task-actions{position:absolute;right:0;top:100%;z-index:5;background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:6px;box-shadow:0 3px 12px #0002;min-width:100px}
+  #generalTasks .task-edit-form{grid-column:2/-1;padding-bottom:8px}
+  #generalTasks .task-completed summary{cursor:pointer;font-size:.85rem;color:var(--ink-soft);padding:8px 0}
   #shoppingJump:not([hidden]){margin-bottom:12px}
   .list-form,.list-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
   .list-actions{margin-top:20px}
@@ -524,10 +539,8 @@
         </div>
         <form id="generalTaskForm" class="task-add-form">
           <input id="generalTaskInput" class="task-input" type="text" maxlength="500" required placeholder="Add a task" aria-label="New task">
-          <div class="task-add-controls">
-            <label class="task-date-label">Due date (optional) <input id="generalTaskDue" class="task-date" type="date"></label>
-            <button class="btn btn-primary" type="submit">+ Add task</button>
-          </div>
+          <button class="btn btn-primary" type="submit" aria-label="Add task">+</button>
+          <details><summary>Due date (optional)</summary><label class="task-date-label">Due date <input id="generalTaskDue" class="task-date" type="date"></label></details>
         </form>
         <div id="generalTaskList"><p class="hint">Loading tasks…</p></div>
       </section>
@@ -3035,6 +3048,11 @@
     count.textContent=String(generalTasks.filter(function(t){return !t.done;}).length)+" open";
     if(!generalTasks.length){var empty=document.createElement("p");empty.className="hint";empty.textContent="No tasks yet.";list.appendChild(empty);return;}
     var today = dateToStr(todayDate());
+    var completed = document.createElement("details");
+    completed.className="task-completed";
+    var completedSummary=document.createElement("summary");
+    completedSummary.textContent="Completed ("+generalTasks.filter(function(t){return t.done;}).length+")";
+    completed.appendChild(completedSummary);
     generalTasks.slice().sort(function(a,b){
       return Number(a.done) - Number(b.done) || (a.dueDate || "9999").localeCompare(b.dueDate || "9999");
     }).forEach(function(task){
@@ -3054,25 +3072,24 @@
         try{await generalTaskRequest("/"+encodeURIComponent(task.id),{method:"DELETE"});await loadGeneralTasks();}
         catch(err){showToast(err.message,true);del.disabled=false;}
       });
-      var dueLabel = document.createElement("label");
       var overdue = !task.done && task.dueDate && task.dueDate < today;
       if(overdue) row.classList.add("overdue");
-      dueLabel.className = "task-date-label" + (overdue ? " overdue" : "");
-      dueLabel.textContent = overdue ? "Overdue" : "Due date";
-      var due = document.createElement("input");
-      due.type = "date";
-      due.className = "task-date";
-      due.value = task.dueDate || "";
-      due.setAttribute("aria-label","Due date for " + task.text);
-      due.addEventListener("change", async function(){
-        due.disabled = true;
-        try{
-          await generalTaskRequest("/"+encodeURIComponent(task.id),{method:"PUT",headers:{"content-type":"application/json"},body:JSON.stringify({dueDate:due.value || null})});
-          await loadGeneralTasks();
-        }catch(err){due.value=task.dueDate || "";showToast(err.message,true);}
-        finally{due.disabled=false;}
-      });
+      var dueLabel=document.createElement("label");
+      dueLabel.className="task-date-label";
+      dueLabel.textContent="Due date (optional)";
+      var due=document.createElement("input");
+      due.type="date";due.className="task-date";due.value=task.dueDate||"";
       dueLabel.appendChild(due);
+      var summary=document.createElement("div");
+      summary.className="task-summary";
+      summary.appendChild(label);
+      if(task.dueDate){
+        var dateText=document.createElement("small");
+        var isToday=!task.done && task.dueDate===today;
+        dateText.className="task-due-text"+(isToday?" today":"");
+        dateText.textContent=(overdue?"Overdue · ":isToday?"Due today · ":"Due · ")+new Date(task.dueDate+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+        summary.appendChild(dateText);
+      }
       var edit = document.createElement("button");
       edit.type = "button";
       edit.className = "btn btn-ghost";
@@ -3098,14 +3115,14 @@
       edit.addEventListener("click", function(){
         input.value = task.text;
         form.hidden = false;
-        edit.hidden = true;
+        menu.open = false;
+        due.value = task.dueDate || "";
         input.focus();
         input.select();
       });
       cancel.addEventListener("click", function(){
         form.hidden = true;
-        edit.hidden = false;
-        edit.focus();
+        menuToggle.focus();
       });
       form.addEventListener("submit", async function(event){
         event.preventDefault();
@@ -3114,7 +3131,7 @@
         save.disabled = cancel.disabled = true;
         try{
           await generalTaskRequest("/"+encodeURIComponent(task.id), {
-            method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:title})
+            method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:title,dueDate:due.value || null})
           });
           await loadGeneralTasks();
           showToast("Task updated");
@@ -3127,21 +3144,28 @@
       var editActions = document.createElement("div");
       editActions.className = "task-actions";
       editActions.append(save,cancel);
-      form.append(input,editActions);
+      form.append(input,dueLabel,editActions);
       var actions = document.createElement("div");
       actions.className = "task-actions";
       actions.append(edit,del);
-      var meta = document.createElement("div");
-      meta.className = "task-row-meta";
-      meta.append(dueLabel,actions);
-      row.append(toggleLabel,label,meta,form);
-      list.appendChild(row);
+      var menu=document.createElement("details");
+      menu.className="task-menu";
+      var menuToggle=document.createElement("summary");
+      menuToggle.textContent="⋯";
+      menuToggle.setAttribute("aria-label","Actions for "+task.text);
+      menu.append(menuToggle,actions);
+      menu.addEventListener("toggle",function(){
+        if(menu.open)list.querySelectorAll(".task-menu[open]").forEach(function(other){if(other!==menu)other.open=false;});
+      });
+      row.append(toggleLabel,summary,menu,form);
+      (task.done?completed:list).appendChild(row);
     });
+    if(completed.children.length>1)list.appendChild(completed);
   }
   document.getElementById("generalTaskForm").addEventListener("submit",async function(e){
     e.preventDefault();var input=document.getElementById("generalTaskInput"),value=input.value.trim();if(!value)return;
     var button=this.querySelector("button");button.disabled=true;
-    try{await generalTaskRequest("",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text:value,dueDate:document.getElementById("generalTaskDue").value || null})});this.reset();await loadGeneralTasks();}
+    try{await generalTaskRequest("",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text:value,dueDate:document.getElementById("generalTaskDue").value || null})});this.reset();this.querySelector("details").open=false;await loadGeneralTasks();}
     catch(err){showToast(err.message,true);}finally{button.disabled=false;}
   });
   var searchInput = document.getElementById("almanacSearch");
@@ -3152,10 +3176,11 @@
 
   function focusGeneralTask(task){
     setView("agenda");
-    var row = Array.from(document.getElementById("generalTaskList").children).find(function(item){
+    var row = Array.from(document.getElementById("generalTaskList").querySelectorAll(".task-row")).find(function(item){
       return item.dataset.taskId === String(task.id);
     });
     if(row){
+      var completedGroup=row.closest(".task-completed");if(completedGroup)completedGroup.open=true;
       row.scrollIntoView({block:"center"});
       row.querySelector("input").focus({preventScroll:true});
     }
