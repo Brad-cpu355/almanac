@@ -21,15 +21,18 @@ async function keysFor(issuer) {
   return signingKeys;
 }
 
-export async function verifiedAccessEmail(request, issuer, audience) {
+export async function verifiedAccessEmail(request, issuer, audience, report = () => {}) {
   const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
   const cookie = (request.headers.get("Cookie") || "").match(/(?:^|;\s*)CF_Authorization=([\w.-]+)/)?.[1];
-  return await verifiedTokenEmail(assertion, issuer, audience) ||
-    await verifiedTokenEmail(cookie, issuer, audience);
+  return await verifiedTokenEmail(assertion, issuer, audience, report) ||
+    await verifiedTokenEmail(cookie, issuer, audience, report);
 }
 
-async function verifiedTokenEmail(token, issuer, audience) {
-  if (!issuer || !audience || !token || token.length > 16000) return null;
+async function verifiedTokenEmail(token, issuer, audience, report) {
+  if (!issuer || !audience) { report("configuration"); return null; }
+  if (!token) { report("no-token"); return null; }
+  if (token.length > 16000) { report("invalid-token"); return null; }
+  let stage = "invalid-token";
   try {
     const [headerPart, claimsPart, signature, extra] = token.split(".");
     if (!headerPart || !claimsPart || !signature || extra !== undefined) return null;
@@ -41,14 +44,19 @@ async function verifiedTokenEmail(token, issuer, audience) {
         claims.iss !== issuer || !Array.isArray(claims.aud) || !claims.aud.includes(audience) ||
         !Number.isFinite(claims.exp) || claims.exp <= now ||
         (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > now)) ||
-        typeof claims.email !== "string") return null;
+        typeof claims.email !== "string") { report("claims"); return null; }
+    stage = "signing-keys";
     const jwk = (await keysFor(issuer)).find(key => key.kid === header.kid && key.kty === "RSA");
-    if (!jwk) return null;
+    if (!jwk) { report("unknown-signing-key"); return null; }
+    stage = "signature";
     const algorithm = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
     const key = await crypto.subtle.importKey("jwk", jwk, algorithm, false, ["verify"]);
     const signed = new TextEncoder().encode(headerPart + "." + claimsPart);
-    return await crypto.subtle.verify(algorithm, key, decode(signature), signed) ? claims.email : null;
+    if (await crypto.subtle.verify(algorithm, key, decode(signature), signed)) return claims.email;
+    report("signature");
+    return null;
   } catch {
+    report(stage);
     return null;
   }
 }
