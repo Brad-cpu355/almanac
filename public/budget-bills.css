@@ -1,0 +1,15 @@
+#budgetBills { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0 12px; }
+#budgetBills summary { cursor: pointer; padding: 10px 12px; }
+#budgetBills summary span { margin-inline-start: .65rem; font-size: .85rem; }
+#budgetBillsOverdue, #budgetBills .budget-bill-overdue { color: var(--danger); }
+#budgetBillsList { padding: 0 12px; }
+#budgetBills .budget-bill {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 2px 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+#budgetBills .budget-bill small { grid-column: 1 / -1; }
+.budget-bills-link { display: inline-block; margin: 8px 12px 12px; color: inherit; }
