@@ -468,6 +468,8 @@
 @media(min-width:801px){.planner-day .planner-multi{display:none}}
 @media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
 </style>
+<link rel="stylesheet" href="/budget-bills.css">
+<script type="module" src="/budget-bills.js"></script>
 </head>
 <body>
 
@@ -525,6 +527,11 @@
       <section class="school-card" aria-labelledby="weekHeading">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h2 id="weekHeading">This week</h2><button type="button" class="btn btn-ghost" id="openWeekPlanner">Week view →</button></div>
         <p class="hint" id="weekDates"></p>
+        <details id="budgetBills" hidden>
+          <summary><strong>🔒 Bills</strong><span id="budgetBillsCount"></span><span id="budgetBillsOverdue"></span></summary>
+          <div id="budgetBillsList"></div>
+          <a class="budget-bills-link" href="https://family-budget-planner.brad11man.workers.dev/">Open financial planner ↗</a>
+        </details>
         <div id="weekItems"></div>
       </section>
       <section class="school-card" id="emailReviewSummary" aria-label="Emails awaiting review">

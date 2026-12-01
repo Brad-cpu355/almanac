@@ -1,3 +1,4 @@
+import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
 
 /**
@@ -24,8 +25,9 @@ export default {
     const scans = await Promise.allSettled([scanSchoolGmail(env, 20), scanPersonalGmail(env, 20)]);
     if (scans.some(scan => scan.status === "rejected")) throw new Error("A scheduled Gmail scan failed");
   },
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
       try {
         return await handleApi(request, env, url);
