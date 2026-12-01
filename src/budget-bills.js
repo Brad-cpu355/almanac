@@ -1,3 +1,5 @@
+import { verifiedAccessEmail } from "./budget-access.js";
+
 function response(data, status) {
   return Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 }
@@ -5,15 +7,18 @@ function response(data, status) {
 export async function handleBudgetBills(request, env, ctx) {
   if (request.method !== "GET") return response({ error: "Method not allowed" }, 405);
   const owner = env.BUDGET_BILLS_OWNER_EMAIL?.trim().toLowerCase();
-  if (!owner || !env.BUDGET_BILLS || !ctx?.access) return response(null, 404);
+  if (!owner || !env.BUDGET_BILLS) return response(null, 404);
 
-  let identity;
+  let email;
   try {
-    identity = await ctx.access.getIdentity();
+    email = (await ctx?.access?.getIdentity())?.email;
   } catch {
-    return response(null, 404);
+    // Older Access routes may only supply the signed application token.
   }
-  if (identity?.email?.toLowerCase() !== owner) return response(null, 404);
+  if (!email) {
+    email = await verifiedAccessEmail(request, env.BUDGET_ACCESS_ISSUER, env.BUDGET_ACCESS_AUDIENCE);
+  }
+  if (email?.toLowerCase() !== owner) return response(null, 404);
 
   try {
     return response({ bills: await env.BUDGET_BILLS.unpaidBills() }, 200);
