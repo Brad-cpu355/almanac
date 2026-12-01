@@ -7,7 +7,7 @@ function response(data, status) {
 export async function handleBudgetBills(request, env, ctx) {
   if (request.method !== "GET") return response({ error: "Method not allowed" }, 405);
   const owner = env.BUDGET_BILLS_OWNER_EMAIL?.trim().toLowerCase();
-  if (!owner || !env.BUDGET_BILLS) return response(null, 404);
+  if (!owner || !env.BUDGET_BILLS) return response({ error: "Bills integration is not configured." }, 404);
 
   let email;
   try {
@@ -18,7 +18,9 @@ export async function handleBudgetBills(request, env, ctx) {
   if (!email) {
     email = await verifiedAccessEmail(request, env.BUDGET_ACCESS_ISSUER, env.BUDGET_ACCESS_AUDIENCE);
   }
-  if (email?.toLowerCase() !== owner) return response(null, 404);
+  if (!email) return response({ error: "Could not verify an Almanac Access session." }, 404);
+  if (email.trim().toLowerCase() !== owner)
+    return response({ error: "Bills are only available to the planner owner." }, 404);
 
   try {
     return response({ bills: await env.BUDGET_BILLS.unpaidBills() }, 200);

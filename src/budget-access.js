@@ -22,7 +22,13 @@ async function keysFor(issuer) {
 }
 
 export async function verifiedAccessEmail(request, issuer, audience) {
-  const token = request.headers.get("Cf-Access-Jwt-Assertion");
+  const assertion = request.headers.get("Cf-Access-Jwt-Assertion");
+  const cookie = (request.headers.get("Cookie") || "").match(/(?:^|;\s*)CF_Authorization=([\w.-]+)/)?.[1];
+  return await verifiedTokenEmail(assertion, issuer, audience) ||
+    await verifiedTokenEmail(cookie, issuer, audience);
+}
+
+async function verifiedTokenEmail(token, issuer, audience) {
   if (!issuer || !audience || !token || token.length > 16000) return null;
   try {
     const [headerPart, claimsPart, signature, extra] = token.split(".");
