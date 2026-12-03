@@ -21,7 +21,11 @@ class ValidationError extends Error {}
 
 export default {
   async scheduled(event, env) {
-    if (stockholmHour.format(event.scheduledTime) !== "18") return;
+    const hour = stockholmHour.format(event.scheduledTime);
+    if (hour === "02" || (hour === "03" && stockholmHour.format(event.scheduledTime - 3600000) === "01")) {
+      await runWashSchedule(env, event.scheduledTime);
+    }
+    if (hour !== "18") return;
     const scans = await Promise.allSettled([scanSchoolGmail(env, 20), scanPersonalGmail(env, 20)]);
     if (scans.some(scan => scan.status === "rejected")) throw new Error("A scheduled Gmail scan failed");
   },
@@ -285,6 +289,7 @@ function googleImport(request, env, url, action, type) {
 }
 
 async function handleApi(request, env, url) {
+  if (url.pathname === "/api/wash-schedule") return washScheduleSettings(request, env, url);
   if(request.method === "GET" && url.pathname === "/api/photonlog-forecast")
     return readPhotonLogForecast(env);
   const segments = url.pathname.split("/").filter(Boolean); // ["api", "events", id?]
@@ -716,6 +721,10 @@ async function sendCalendarInvite(request, env, url, id) {
   const row = await env.DB.prepare("SELECT * FROM events WHERE id=?").bind(id).first();
   if (!row) return json({error:"Event not found"},404);
   const details = calendarInviteDetails(row, await request.json().catch(() => null));
+  return deliverCalendarInvite(env, grant, id, details);
+}
+
+async function deliverCalendarInvite(env, grant, id, details) {
 
   const tokenResponse = await fetch("https://oauth2.googleapis.com/token",{
     method:"POST", headers:{"content-type":"application/x-www-form-urlencoded"},
@@ -1413,4 +1422,91 @@ function json(data, status = 200) {
     status,
     headers: { "content-type": "application/json; charset=utf-8" },
   });
+}
+
+const washDay = new Intl.DateTimeFormat("sv-SE", {timeZone:INVITE_TIME_ZONE,year:"numeric",month:"2-digit",day:"2-digit"});
+const washClock = new Intl.DateTimeFormat("sv-SE", {timeZone:INVITE_TIME_ZONE,hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
+
+async function ensureWashSchedule(db) {
+  await db.prepare("CREATE TABLE IF NOT EXISTS wash_schedule (id INTEGER PRIMARY KEY CHECK(id=1), settings TEXT NOT NULL)").run();
+}
+
+async function washScheduleSettings(request, env, url) {
+  if (!gmailAllowedOrigin(url)) return json({error:"Open Almanac to manage the wash schedule"},403);
+  await ensureWashSchedule(env.DB);
+  if (request.method === "GET") {
+    const active = await env.DB.prepare("SELECT id FROM wash_schedule WHERE id=1").first();
+    return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Daily wash schedule</title>
+      <main style="font:1rem system-ui;max-width:35rem;margin:2rem auto;padding:1rem"><h1>Daily wash schedule</h1>
+      <p>${active ? "Enabled" : "Off"} · Checks at 02:00 Malmö time. Creates one Almanac event and sends one calendar invite for the cheapest remaining wash window that day.</p>
+      <p><a href="/api/auth/google/calendar-start">Connect Google Calendar</a> first, then return to this page.</p>
+      <form method="post"><p><label>Invite email <input name="email" type="email" maxlength="254" required></label></p>
+      <p><label>Cycle minutes <input name="minutes" type="number" min="1" max="720" value="120" required></label></p>
+      <button>Enable or update schedule</button>
+      <button name="disable" value="1" formnovalidate>Turn off</button></form><p><a href="/">Back to Almanac</a></p></main>`,
+      {headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
+  }
+  if (request.method !== "POST") return json({error:"Method not allowed"},405);
+  if (request.headers.get("origin") !== url.origin) return json({error:"Invalid request origin"},403);
+  const form = await request.formData();
+  if (form.get("disable") === "1") {
+    await env.DB.prepare("DELETE FROM wash_schedule WHERE id=1").run();
+  } else {
+    const grant = await calendarGrant(request,env);
+    if (!grant) return json({error:"Connect Google Calendar before enabling the schedule"},403);
+    const email = String(form.get("email") || "").trim();
+    const minutes = Number(form.get("minutes"));
+    if (!/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(email) || email.length>254 ||
+        !Number.isInteger(minutes) || minutes<1 || minutes>720) return json({error:"Enter a valid email address and cycle duration"},400);
+    const settings = await encryptGmail(env, JSON.stringify({email,minutes,refresh_token:grant.refresh_token}));
+    await env.DB.prepare("INSERT INTO wash_schedule (id,settings) VALUES (1,?) ON CONFLICT(id) DO UPDATE SET settings=excluded.settings").bind(settings).run();
+  }
+  return Response.redirect(url,303);
+}
+
+function cheapestWash(prices, day, now, minutes) {
+  const slots = prices.map(row=>({start:Date.parse(row.time_start),end:Date.parse(row.time_end),rate:row.SEK_per_kWh}))
+    .sort((a,b)=>a.start-b.start);
+  const quarter = 900000;
+  const valid = slots.length >= 92 && slots.length <= 100 && slots.every((s,i)=>
+    Number.isFinite(s.rate) && s.end-s.start===quarter && washDay.format(s.start)===day &&
+    (!i || s.start===slots[i-1].end));
+  if (!valid || washClock.format(slots[0].start)!=="00:00" || washClock.format(slots.at(-1).end)!=="00:00")
+    throw new Error("Incomplete SE4 prices");
+  let best;
+  const duration = minutes * 60000;
+  for (let start=Math.ceil(now/60000)*60000; start+duration<=slots.at(-1).end; start+=60000) {
+    const end=start+duration;
+    const total=slots.reduce((sum,s)=>sum+Math.max(0,Math.min(end,s.end)-Math.max(start,s.start))*s.rate,0);
+    if (!best || total < best.total-0.001) best={start,end,total};
+  }
+  return best;
+}
+
+async function runWashSchedule(env, scheduledTime) {
+  await ensureWashSchedule(env.DB);
+  const active = await env.DB.prepare("SELECT settings FROM wash_schedule WHERE id=1").first();
+  if (!active) return;
+  const grant = await decryptGoogleGrant(env,active.settings);
+  const day = washDay.format(scheduledTime);
+  const id = "daily-wash-" + day;
+  let row = await env.DB.prepare("SELECT * FROM events WHERE id=?").bind(id).first();
+  if (!row) {
+    const path = day.replace("-","/") + "_SE4.json";
+    const response = await fetch("https://www.elprisetjustnu.se/api/v1/prices/"+path,{signal:AbortSignal.timeout(12000)});
+    if (!response.ok) throw new Error("SE4 prices unavailable");
+    const best = cheapestWash(await response.json(),day,Date.now(),grant.minutes);
+    if (!best) return;
+    const endDate = washDay.format(best.end);
+    const endTime = washClock.format(best.end);
+    await env.DB.prepare(`INSERT OR IGNORE INTO events (id,title,date,time,category,notes,created_at,end_date)
+      VALUES (?,?,?,?,?,?,?,?)`).bind(id,"Put the washing on",day,washClock.format(best.start),"family",
+      "Wash ends " + endTime + " (" + endDate + ", Malmö time).",Date.now(),endDate===day ? null : endDate).run();
+    row = await env.DB.prepare("SELECT * FROM events WHERE id=?").bind(id).first();
+  }
+  const end = /^Wash ends (\d{2}:\d{2}) \((\d{4}-\d{2}-\d{2}), Malmö time\)\.$/.exec(row.notes);
+  if (!end) throw new Error("Saved wash window is missing");
+  const details = calendarInviteDetails(row,{email:grant.email,endTime:end[1],endDate:end[2]});
+  const result = await deliverCalendarInvite(env,grant,id,details);
+  if (!result.ok) throw new Error("Daily wash calendar invite could not be sent ("+result.status+")");
 }

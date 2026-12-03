@@ -26,7 +26,7 @@ service_id = "01a21c44-b7a5-7b03-95bf-4737bf456d9f"
 
 [triggers]
 # The Worker selects 18:00 Europe/Stockholm, including daylight saving time.
-crons = ["0 16,17 * * *"]
+crons = ["0 0,1 * * *", "0 16,17 * * *"]
 
 [[services]]
 binding = "BUDGET_BILLS"
