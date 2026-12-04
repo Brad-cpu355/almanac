@@ -1438,7 +1438,7 @@ async function washScheduleSettings(request, env, url) {
     const active = await env.DB.prepare("SELECT id FROM wash_schedule WHERE id=1").first();
     return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Daily wash schedule</title>
       <main style="font:1rem system-ui;max-width:35rem;margin:2rem auto;padding:1rem"><h1>Daily wash schedule</h1>
-      <p>${active ? "Enabled" : "Off"} · Checks at 02:00 Malmö time. Creates one Almanac event and sends one calendar invite for the cheapest remaining wash window that day.</p>
+      <p>${active ? "Enabled" : "Off"} · Checks at 02:00 Malmö time. Washes can start from 06:00. Creates one Almanac event and sends one calendar invite for the cheapest remaining wash window that day.</p>
       <p><a href="/api/auth/google/calendar-start">Connect Google Calendar</a> first, then return to this page.</p>
       <form method="post"><p><label>Invite email <input name="email" type="email" maxlength="254" required></label></p>
       <p><label>Cycle minutes <input name="minutes" type="number" min="1" max="720" value="120" required></label></p>
@@ -1473,9 +1473,11 @@ function cheapestWash(prices, day, now, minutes) {
     (!i || s.start===slots[i-1].end));
   if (!valid || washClock.format(slots[0].start)!=="00:00" || washClock.format(slots.at(-1).end)!=="00:00")
     throw new Error("Incomplete SE4 prices");
+  const earliest = slots.find(slot=>washClock.format(slot.start)==="06:00");
+  if (!earliest) throw new Error("Missing morning SE4 prices");
   let best;
   const duration = minutes * 60000;
-  for (let start=Math.ceil(now/60000)*60000; start+duration<=slots.at(-1).end; start+=60000) {
+  for (let start=Math.max(earliest.start,Math.ceil(now/60000)*60000); start+duration<=slots.at(-1).end; start+=60000) {
     const end=start+duration;
     const total=slots.reduce((sum,s)=>sum+Math.max(0,Math.min(end,s.end)-Math.max(start,s.start))*s.rate,0);
     if (!best || total < best.total-0.001) best={start,end,total};
@@ -1504,6 +1506,7 @@ async function runWashSchedule(env, scheduledTime) {
       "Wash ends " + endTime + " (" + endDate + ", Malmö time).",Date.now(),endDate===day ? null : endDate).run();
     row = await env.DB.prepare("SELECT * FROM events WHERE id=?").bind(id).first();
   }
+  if (row.time < "06:00") return;
   const end = /^Wash ends (\d{2}:\d{2}) \((\d{4}-\d{2}-\d{2}), Malmö time\)\.$/.exec(row.notes);
   if (!end) throw new Error("Saved wash window is missing");
   const details = calendarInviteDetails(row,{email:grant.email,endTime:end[1],endDate:end[2]});
