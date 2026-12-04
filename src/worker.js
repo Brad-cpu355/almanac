@@ -724,7 +724,7 @@ async function sendCalendarInvite(request, env, url, id) {
   return deliverCalendarInvite(env, grant, id, details);
 }
 
-async function deliverCalendarInvite(env, grant, id, details) {
+async function deliverCalendarInvite(env, grant, id, details, update = false) {
 
   const tokenResponse = await fetch("https://oauth2.googleapis.com/token",{
     method:"POST", headers:{"content-type":"application/x-www-form-urlencoded"},
@@ -738,10 +738,19 @@ async function deliverCalendarInvite(env, grant, id, details) {
   // Use a stable Google event ID so retries target the same invitation.
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify([id, details.date, details.email.toLowerCase()])));
   const eventId = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2,"0")).join("");
-  const response = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all",{
-    method:"POST", headers:{authorization:"Bearer " + access_token,"content-type":"application/json"},
-    body:JSON.stringify({id:eventId,...details.event})
-  });
+  const endpoint = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
+  const headers = {authorization:"Bearer " + access_token,"content-type":"application/json"};
+  let response;
+  if (update) {
+    response = await fetch(endpoint + "/" + eventId + "?sendUpdates=all", {
+      method:"PATCH", headers, body:JSON.stringify(details.event)
+    });
+  }
+  if (!response || response.status === 404) {
+    response = await fetch(endpoint + "?sendUpdates=all", {
+      method:"POST", headers, body:JSON.stringify({id:eventId,...details.event})
+    });
+  }
   if (response.status === 409) return json({sent:false,alreadySent:true});
   if (response.status === 403) {
     const result = await response.json().catch(() => null);
@@ -1440,6 +1449,8 @@ async function washScheduleSettings(request, env, url) {
       <main style="font:1rem system-ui;max-width:35rem;margin:2rem auto;padding:1rem"><h1>Daily wash schedule</h1>
       <p>${active ? "Enabled" : "Off"} · Checks at 02:00 Malmö time. Washes can start from 06:00. Creates one Almanac event and sends one calendar invite for the cheapest remaining wash window that day.</p>
       <p><a href="/api/auth/google/calendar-start">Connect Google Calendar</a> first, then return to this page.</p>
+      ${url.searchParams.get("updated") === "1" ? '<p role="status">Today’s calendar invite and Almanac entry were updated.</p>' : ''}
+      ${active ? '<form method="post"><button name="sendNow" value="1">Update and send today’s invite</button></form>' : ''}
       <form method="post"><p><label>Invite email <input name="email" type="email" maxlength="254" required></label></p>
       <p><label>Cycle minutes <input name="minutes" type="number" min="1" max="720" value="120" required></label></p>
       <button>Enable or update schedule</button>
@@ -1449,6 +1460,11 @@ async function washScheduleSettings(request, env, url) {
   if (request.method !== "POST") return json({error:"Method not allowed"},405);
   if (request.headers.get("origin") !== url.origin) return json({error:"Invalid request origin"},403);
   const form = await request.formData();
+  if (form.get("sendNow") === "1") {
+    if (!await runWashSchedule(env, Date.now(), true))
+      return json({error:"Enable the schedule and make sure a wash can still finish today"},409);
+    return Response.redirect(new URL("/api/wash-schedule?updated=1", url),303);
+  }
   if (form.get("disable") === "1") {
     await env.DB.prepare("DELETE FROM wash_schedule WHERE id=1").run();
   } else {
@@ -1485,7 +1501,7 @@ function cheapestWash(prices, day, now, minutes) {
   return best;
 }
 
-async function runWashSchedule(env, scheduledTime) {
+async function runWashSchedule(env, scheduledTime, update = false) {
   await ensureWashSchedule(env.DB);
   const active = await env.DB.prepare("SELECT settings FROM wash_schedule WHERE id=1").first();
   if (!active) return;
@@ -1493,7 +1509,7 @@ async function runWashSchedule(env, scheduledTime) {
   const day = washDay.format(scheduledTime);
   const id = "daily-wash-" + day;
   let row = await env.DB.prepare("SELECT * FROM events WHERE id=?").bind(id).first();
-  if (!row) {
+  if (!row || update) {
     const path = day.replace("-","/") + "_SE4.json";
     const response = await fetch("https://www.elprisetjustnu.se/api/v1/prices/"+path,{signal:AbortSignal.timeout(12000)});
     if (!response.ok) throw new Error("SE4 prices unavailable");
@@ -1501,15 +1517,26 @@ async function runWashSchedule(env, scheduledTime) {
     if (!best) return;
     const endDate = washDay.format(best.end);
     const endTime = washClock.format(best.end);
-    await env.DB.prepare(`INSERT OR IGNORE INTO events (id,title,date,time,category,notes,created_at,end_date)
-      VALUES (?,?,?,?,?,?,?,?)`).bind(id,"Put the washing on",day,washClock.format(best.start),"family",
-      "Wash ends " + endTime + " (" + endDate + ", Malmö time).",Date.now(),endDate===day ? null : endDate).run();
+    const candidate = {title:"Put the washing on",date:day,time:washClock.format(best.start),
+      end_date:endDate===day ? null : endDate,
+      notes:"Wash ends " + endTime + " (" + endDate + ", Malmö time)."};
+    if (update) {
+      const details = calendarInviteDetails(candidate,{email:grant.email,endTime,endDate});
+      details.event.description = candidate.notes + "\n\nHome Energy: https://shrill-firefly-420e.brad11man.workers.dev/";
+      const result = await deliverCalendarInvite(env,grant,id,details,true);
+      if (!result.ok) throw new Error("Wash calendar update failed ("+result.status+")");
+    }
+    await env.DB.prepare(`INSERT INTO events (id,title,date,time,category,notes,created_at,end_date)
+      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO ${update ? "UPDATE SET time=excluded.time,notes=excluded.notes,end_date=excluded.end_date" : "NOTHING"}`)
+      .bind(id,candidate.title,day,candidate.time,"family",candidate.notes,Date.now(),candidate.end_date).run();
+    if (update) return true;
     row = await env.DB.prepare("SELECT * FROM events WHERE id=?").bind(id).first();
   }
   if (row.time < "06:00") return;
   const end = /^Wash ends (\d{2}:\d{2}) \((\d{4}-\d{2}-\d{2}), Malmö time\)\.$/.exec(row.notes);
   if (!end) throw new Error("Saved wash window is missing");
   const details = calendarInviteDetails(row,{email:grant.email,endTime:end[1],endDate:end[2]});
+  details.event.description = row.notes + "\n\nHome Energy: https://shrill-firefly-420e.brad11man.workers.dev/";
   const result = await deliverCalendarInvite(env,grant,id,details);
   if (!result.ok) throw new Error("Daily wash calendar invite could not be sent ("+result.status+")");
 }
