@@ -22,7 +22,7 @@ class ValidationError extends Error {}
 export default {
   async scheduled(event, env) {
     const hour = stockholmHour.format(event.scheduledTime);
-    if (hour === "02" || (hour === "03" && stockholmHour.format(event.scheduledTime - 3600000) === "01")) {
+    if (hour === "14") {
       await runWashSchedule(env, event.scheduledTime);
     }
     if (hour !== "18") return;
@@ -736,7 +736,7 @@ async function deliverCalendarInvite(env, grant, id, details, update = false) {
   if (!access_token) return json({error:"Google Calendar did not return an access token"},502);
 
   // Use a stable Google event ID so retries target the same invitation.
-  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify([id, details.date, details.email.toLowerCase()])));
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(JSON.stringify([id, /^daily-wash-\d{4}-\d{2}-\d{2}$/.test(id) ? id.slice(11) : details.date, details.email.toLowerCase()])));
   const eventId = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2,"0")).join("");
   const endpoint = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
   const headers = {authorization:"Bearer " + access_token,"content-type":"application/json"};
@@ -1447,10 +1447,10 @@ async function washScheduleSettings(request, env, url) {
     const active = await env.DB.prepare("SELECT id FROM wash_schedule WHERE id=1").first();
     return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Daily wash schedule</title>
       <main style="font:1rem system-ui;max-width:35rem;margin:2rem auto;padding:1rem"><h1>Daily wash schedule</h1>
-      <p>${active ? "Enabled" : "Off"} · Checks at 02:00 Malmö time. Washes can start from 06:00. Creates one Almanac event and sends one calendar invite for the cheapest remaining wash window that day.</p>
+      <p>${active ? "Enabled" : "Off"} · Sends at 14:00 Malmö time. Compares the rest of today with tomorrow’s published prices. Washes cannot overlap 01:00–06:00.</p>
       <p><a href="/api/auth/google/calendar-start">Connect Google Calendar</a> first, then return to this page.</p>
-      ${url.searchParams.get("updated") === "1" ? '<p role="status">Today’s calendar invite and Almanac entry were updated.</p>' : ''}
-      ${active ? '<form method="post"><button name="sendNow" value="1">Update and send today’s invite</button></form>' : ''}
+      ${url.searchParams.get("updated") === "1" ? '<p role="status">The calendar invite and Almanac entry were updated.</p>' : ''}
+      ${active ? '<form method="post"><button name="sendNow" value="1">Update and send invite now</button></form>' : ''}
       <form method="post"><p><label>Invite email <input name="email" type="email" maxlength="254" required></label></p>
       <p><label>Cycle minutes <input name="minutes" type="number" min="1" max="720" value="120" required></label></p>
       <button>Enable or update schedule</button>
@@ -1462,7 +1462,7 @@ async function washScheduleSettings(request, env, url) {
   const form = await request.formData();
   if (form.get("sendNow") === "1") {
     if (!await runWashSchedule(env, Date.now(), true))
-      return json({error:"Enable the schedule and make sure a wash can still finish today"},409);
+      return json({error:"Enable the schedule and make sure a wash fits before the end of tomorrow"},409);
     return Response.redirect(new URL("/api/wash-schedule?updated=1", url),303);
   }
   if (form.get("disable") === "1") {
@@ -1480,25 +1480,47 @@ async function washScheduleSettings(request, env, url) {
   return Response.redirect(url,303);
 }
 
-function cheapestWash(prices, day, now, minutes) {
+async function washPrices(day) {
+  const path = day.replace("-","/") + "_SE4.json";
+  const response = await fetch("https://www.elprisetjustnu.se/api/v1/prices/"+path,{signal:AbortSignal.timeout(12000)});
+  if (!response.ok) throw new Error("SE4 prices unavailable for "+day);
+  const prices = await response.json();
   const slots = prices.map(row=>({start:Date.parse(row.time_start),end:Date.parse(row.time_end),rate:row.SEK_per_kWh}))
     .sort((a,b)=>a.start-b.start);
-  const quarter = 900000;
   const valid = slots.length >= 92 && slots.length <= 100 && slots.every((s,i)=>
-    Number.isFinite(s.rate) && s.end-s.start===quarter && washDay.format(s.start)===day &&
+    Number.isFinite(s.rate) && s.end-s.start===900000 && washDay.format(s.start)===day &&
     (!i || s.start===slots[i-1].end));
-  if (!valid || washClock.format(slots[0].start)!=="00:00" || washClock.format(slots.at(-1).end)!=="00:00")
-    throw new Error("Incomplete SE4 prices");
-  const earliest = slots.find(slot=>washClock.format(slot.start)==="06:00");
-  if (!earliest) throw new Error("Missing morning SE4 prices");
-  let best;
+  if (!valid || washClock.format(slots[0].start)!=="00:00" || washDay.format(slots.at(-1).end)!==inviteDatePlus(day,1) ||
+      washClock.format(slots.at(-1).end)!=="00:00") throw new Error("Incomplete SE4 prices for "+day);
+  return slots;
+}
+
+function cheapestWash(slots, now, minutes, reserved = null) {
   const duration = minutes * 60000;
-  for (let start=Math.max(earliest.start,Math.ceil(now/60000)*60000); start+duration<=slots.at(-1).end; start+=60000) {
+  const allowed = slots.filter(slot=>{
+    const time = washClock.format(slot.start);
+    return time < "01:00" || time >= "06:00";
+  });
+  let best;
+  for (let start=Math.ceil(now/60000)*60000; start+duration<=slots.at(-1).end; start+=60000) {
     const end=start+duration;
-    const total=slots.reduce((sum,s)=>sum+Math.max(0,Math.min(end,s.end)-Math.max(start,s.start))*s.rate,0);
-    if (!best || total < best.total-0.001) best={start,end,total};
+    if (reserved && washDay.format(start)+"T"+washClock.format(start)<reserved.end &&
+        washDay.format(end)+"T"+washClock.format(end)>reserved.start) continue;
+    let covered=0;
+    let total=0;
+    for (const slot of allowed) {
+      if (slot.start>=end) break;
+      const overlap=Math.max(0,Math.min(end,slot.end)-Math.max(start,slot.start));
+      covered+=overlap;
+      total+=overlap*slot.rate;
+    }
+    if (covered===duration && (!best || total < best.total-0.001)) best={start,end,total};
   }
   return best;
+}
+
+function washEnd(notes) {
+  return /^Wash ends (\d{2}:\d{2}) \((\d{4}-\d{2}-\d{2}), Malmö time\)\.$/.exec(notes);
 }
 
 async function runWashSchedule(env, scheduledTime, update = false) {
@@ -1510,15 +1532,18 @@ async function runWashSchedule(env, scheduledTime, update = false) {
   const id = "daily-wash-" + day;
   let row = await env.DB.prepare("SELECT * FROM events WHERE id=?").bind(id).first();
   if (!row || update) {
-    const path = day.replace("-","/") + "_SE4.json";
-    const response = await fetch("https://www.elprisetjustnu.se/api/v1/prices/"+path,{signal:AbortSignal.timeout(12000)});
-    if (!response.ok) throw new Error("SE4 prices unavailable");
-    const best = cheapestWash(await response.json(),day,Date.now(),grant.minutes);
+    const yesterday = await env.DB.prepare("SELECT date,time,notes FROM events WHERE id=?")
+      .bind("daily-wash-" + inviteDatePlus(day,-1)).first();
+    const previousEnd = washEnd(yesterday?.notes);
+    const reserved = previousEnd ? {start:yesterday.date+"T"+yesterday.time,end:previousEnd[2]+"T"+previousEnd[1]} : null;
+    const [todaySlots,tomorrowSlots] = await Promise.all([washPrices(day),washPrices(inviteDatePlus(day,1))]);
+    const best = cheapestWash([...todaySlots,...tomorrowSlots],Date.now(),grant.minutes,reserved);
     if (!best) return;
+    const startDate = washDay.format(best.start);
     const endDate = washDay.format(best.end);
     const endTime = washClock.format(best.end);
-    const candidate = {title:"Put the washing on",date:day,time:washClock.format(best.start),
-      end_date:endDate===day ? null : endDate,
+    const candidate = {title:"Put the washing on",date:startDate,time:washClock.format(best.start),
+      end_date:endDate===startDate || endTime==="00:00" ? null : endDate,
       notes:"Wash ends " + endTime + " (" + endDate + ", Malmö time)."};
     if (update) {
       const details = calendarInviteDetails(candidate,{email:grant.email,endTime,endDate});
@@ -1527,13 +1552,13 @@ async function runWashSchedule(env, scheduledTime, update = false) {
       if (!result.ok) throw new Error("Wash calendar update failed ("+result.status+")");
     }
     await env.DB.prepare(`INSERT INTO events (id,title,date,time,category,notes,created_at,end_date)
-      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO ${update ? "UPDATE SET time=excluded.time,notes=excluded.notes,end_date=excluded.end_date" : "NOTHING"}`)
-      .bind(id,candidate.title,day,candidate.time,"family",candidate.notes,Date.now(),candidate.end_date).run();
+      VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO ${update ? "UPDATE SET date=excluded.date,time=excluded.time,notes=excluded.notes,end_date=excluded.end_date" : "NOTHING"}`)
+      .bind(id,candidate.title,candidate.date,candidate.time,"family",candidate.notes,Date.now(),candidate.end_date).run();
     if (update) return true;
     row = await env.DB.prepare("SELECT * FROM events WHERE id=?").bind(id).first();
   }
-  if (row.time < "06:00") return;
-  const end = /^Wash ends (\d{2}:\d{2}) \((\d{4}-\d{2}-\d{2}), Malmö time\)\.$/.exec(row.notes);
+  if (row.time >= "01:00" && row.time < "06:00") return;
+  const end = washEnd(row.notes);
   if (!end) throw new Error("Saved wash window is missing");
   const details = calendarInviteDetails(row,{email:grant.email,endTime:end[1],endDate:end[2]});
   details.event.description = row.notes + "\n\nHome Energy: https://shrill-firefly-420e.brad11man.workers.dev/";
