@@ -908,6 +908,12 @@
     var p = t.split(":"); var d = new Date(2000,0,1,+p[0],+p[1]||0);
     return d.toLocaleTimeString(undefined,{hour:"numeric", minute:"2-digit"});
   }
+  function formatEventTime(event){
+    if(!event.time || !/^daily-wash-\d{4}-\d{2}-\d{2}$/.test(event.id)) return formatTime(event.time);
+    var parts = event.time.split(":");
+    var hour = Number(parts[0]);
+    return (hour % 12 || 12) + ":" + parts[1] + (hour < 12 ? " am" : " pm");
+  }
   function relLabel(days){
     if(days===0) return "Today";
     if(days===1) return "Tomorrow";
@@ -2142,7 +2148,7 @@
         var range = eventRangeLabel(item.event);
         var ongoing = range && item.event.date < dateToStr(today);
         context.textContent = [catLabel(eventCategory(item.event)), ongoing ? "In progress" : "",
-          range, item.time && !ongoing ? formatTime(item.time) : ""].filter(Boolean).join(" · ");
+          range, item.time && !ongoing ? formatEventTime(item.event) : ""].filter(Boolean).join(" · ");
         button.addEventListener("click", function(){ openEventModal({mode:"edit", event:item.event, date:item.date}); });
       }else if(item.task){
         title.textContent = item.task.text;
@@ -2201,7 +2207,7 @@
         heading.textContent=weekdayShort(day)+" "+fmt.format(day);
         box.append(heading,body);grid.appendChild(box);
         events.filter(function(ev){return occursOn(ev,day);}).sort(function(a,b){return (a.time||"").localeCompare(b.time||"");}).forEach(function(ev){
-          var eventButton=item(body,displayTitle(ev),[ev.time?formatTime(ev.time):"",schoolChild(ev)==="walter"?"Walter":schoolChild(ev)==="ingalill"?"Ingalill":catLabel(eventCategory(ev)),eventRangeLabel(ev)].filter(Boolean).join(" · "),function(){openEventModal({mode:"edit",event:ev,date:key});},catColor(eventCategory(ev)),false);
+          var eventButton=item(body,displayTitle(ev),[ev.time?formatEventTime(ev):"",schoolChild(ev)==="walter"?"Walter":schoolChild(ev)==="ingalill"?"Ingalill":catLabel(eventCategory(ev)),eventRangeLabel(ev)].filter(Boolean).join(" · "),function(){openEventModal({mode:"edit",event:ev,date:key});},catColor(eventCategory(ev)),false);
           if(ev.endDate && ev.endDate>ev.date)eventButton.classList.add("planner-multi");
         });
         (schoolNotices||[]).filter(function(n){return n.status==="action"&&n.dueDate===key&&(!UI.categories.length||UI.categories.includes("school"))&&(UI.filter==="all"||UI.filter==="school"||UI.filter===n.child);}).forEach(function(n){
@@ -2353,7 +2359,7 @@
         (rel ? '<div class="rel">' + rel + '</div>' : '') +
       '</div>' +
       '<div class="event-main">' +
-        '<div class="event-top"><span class="event-title">' + escapeHtml(displayTitle(ev)) + '</span>' + (ev.time ? '<span class="event-time mono">' + formatTime(ev.time) + '</span>' : '') + '</div>' +
+        '<div class="event-top"><span class="event-title">' + escapeHtml(displayTitle(ev)) + '</span>' + (ev.time ? '<span class="event-time mono">' + formatEventTime(ev) + '</span>' : '') + '</div>' +
         (eventRangeLabel(ev) ? '<div class="event-notes">' + escapeHtml(eventRangeLabel(ev)) + '</div>' : '') +
         (ev.notes ? '<div class="event-notes">' + escapeHtml(ev.notes) + '</div>' : '') +
         '<div class="chip-row">' + chips + '</div>' +
@@ -2622,7 +2628,7 @@
         var item = document.createElement("div");
         item.className = "day-event-item";
         item.innerHTML =
-          '<div><div class="name">' + escapeHtml(displayTitle(ev)) + '</div><div class="meta">' + catLabel(eventCategory(ev)) + (eventRangeLabel(ev) ? " · " + escapeHtml(eventRangeLabel(ev)) : "") + (ev.time ? " · " + formatTime(ev.time) : "") + (repeatMode(ev) ? " · " + repeatMode(ev) : "") + '</div></div>' +
+          '<div><div class="name">' + escapeHtml(displayTitle(ev)) + '</div><div class="meta">' + catLabel(eventCategory(ev)) + (eventRangeLabel(ev) ? " · " + escapeHtml(eventRangeLabel(ev)) : "") + (ev.time ? " · " + formatEventTime(ev) : "") + (repeatMode(ev) ? " · " + repeatMode(ev) : "") + '</div></div>' +
           '<span class="dot" style="width:8px;height:8px;border-radius:50%;background:' + catColor(eventCategory(ev)) + ';flex:none;"></span>';
         item.addEventListener("click", function(){
           closeDayModal();
@@ -2686,7 +2692,7 @@
     var dateText = format.format(strToDate(first));
     if(!recurring && event.endDate && event.endDate !== first)
       dateText += " – " + format.format(strToDate(event.endDate));
-    if(event.time) dateText += " · " + formatTime(event.time);
+    if(event.time) dateText += " · " + formatEventTime(event);
     return [displayTitle(event), dateText, includeNotes ? event.notes : ""].filter(Boolean).join("\n");
   }
 
