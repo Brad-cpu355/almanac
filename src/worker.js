@@ -1445,8 +1445,44 @@ async function washScheduleSettings(request, env, url) {
   await ensureWashSchedule(env.DB);
   if (request.method === "GET") {
     const active = await env.DB.prepare("SELECT id FROM wash_schedule WHERE id=1").first();
-    return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Daily wash schedule</title>
+    return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Daily wash schedule</title>
+      <script>const almanacTheme = (() => {
+    const key = "almanac-theme";
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    let preference = "system";
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved === "light" || saved === "dark") preference = saved;
+    } catch {}
+
+    function apply() {
+      document.documentElement.dataset.theme =
+        preference === "system" ? (system.matches ? "dark" : "light") : preference;
+    }
+
+    apply();
+    system.addEventListener("change", apply);
+    return {
+      get preference() { return preference; },
+      setPreference(value) {
+        preference = value;
+        apply();
+        try { localStorage.setItem(key, value); } catch {}
+      }
+    };
+  })();
+</script>
+      <style>
+        :root { color-scheme:light; --bg:#edf4fc; --surface:#fff; --ink:#14253d; --link:#215ab3; --line:#829ab8; }
+        :root[data-theme="dark"] { color-scheme:dark; --bg:#101722; --surface:#182231; --ink:#eaf0f8; --link:#9dc5ff; --line:#60758e; }
+        html { background:var(--bg); color:var(--ink); }
+        a { color:var(--link); }
+        input, select, button { font:inherit; color:inherit; background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:.45rem .6rem; }
+        input { max-width:100%; box-sizing:border-box; }
+        :focus-visible { outline:2px solid var(--link); outline-offset:2px; }
+      </style></head><body>
       <main style="font:1rem system-ui;max-width:35rem;margin:2rem auto;padding:1rem"><h1>Daily wash schedule</h1>
+      <p><label for="themePreference">Theme</label> <select id="themePreference"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></p>
       <p>${active ? "Enabled" : "Off"} · Sends at 14:00 Malmö time. Compares the rest of today with tomorrow’s published prices. Washes cannot overlap 01:00–06:00.</p>
       <p><a href="/api/auth/google/calendar-start">Connect Google Calendar</a> first, then return to this page.</p>
       ${url.searchParams.get("updated") === "1" ? '<p role="status">The calendar invite and Almanac entry were updated.</p>' : ''}
@@ -1454,7 +1490,9 @@ async function washScheduleSettings(request, env, url) {
       <form method="post"><p><label>Invite email <input name="email" type="email" maxlength="254" required></label></p>
       <p><label>Cycle minutes <input name="minutes" type="number" min="1" max="720" value="120" required></label></p>
       <button>Enable or update schedule</button>
-      <button name="disable" value="1" formnovalidate>Turn off</button></form><p><a href="/">Back to Almanac</a></p></main>`,
+      <button name="disable" value="1" formnovalidate>Turn off</button></form><p><a href="/">Back to Almanac</a></p></main><script>const themeControl = document.getElementById("themePreference");
+themeControl.value = almanacTheme.preference;
+themeControl.addEventListener("change", () => almanacTheme.setPreference(themeControl.value));</script></body></html>`,
       {headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
   }
   if (request.method !== "POST") return json({error:"Method not allowed"},405);
