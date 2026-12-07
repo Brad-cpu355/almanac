@@ -8,6 +8,33 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Public+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script>
+  const almanacTheme = (() => {
+    const key = "almanac-theme";
+    const system = matchMedia("(prefers-color-scheme: dark)");
+    let preference = "system";
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved === "light" || saved === "dark") preference = saved;
+    } catch {}
+
+    function apply() {
+      document.documentElement.dataset.theme =
+        preference === "system" ? (system.matches ? "dark" : "light") : preference;
+    }
+
+    apply();
+    system.addEventListener("change", apply);
+    return {
+      get preference() { return preference; },
+      setPreference(value) {
+        preference = value;
+        apply();
+        try { localStorage.setItem(key, value); } catch {}
+      }
+    };
+  })();
+</script>
 <style>
   :root{
     color-scheme: light;
@@ -26,16 +53,85 @@
     --danger:#A23B2E;
     --danger-soft:#F3E1DD;
     --shadow:0 1px 2px rgba(23,56,99,0.06), 0 8px 24px rgba(23,56,99,0.08);
+    --review-bg:#B93232;
+    --review-ink:#FFFFFF;
+    --danger-contrast:#FFFFFF;
+    --tasks-bg:#E2EEFE;
+    --tasks-line:#ACC7EA;
+    --tasks-surface:#FFFFFF;
+    --tasks-label:#CFE2FA;
+    --tasks-shadow:0 3px 12px rgba(33,90,179,.08);
+    --calendar-line:#B9C9DE;
+    --overlay:rgba(15,18,12,0.42);
+    --good:#17613c;
+    --good-tint:#e3f5e8;
+    --caution:#795100;
+    --caution-tint:#fff4ce;
+    --avoid:#9a2730;
+    --avoid-tint:#fbe4e6;
     --radius:12px;
     --radius-sm:8px;
 
     --cat-personal:#2F5233; --cat-personal-tint:#E4ECE1;
     --cat-work:#33507D;     --cat-work-tint:#E2E7F0;
     --cat-family:#7C4270;   --cat-family-tint:#F1E3EE;
-    --cat-school:#087E8B;   --cat-school-tint:#DDF2F4;
-    --cat-lotta:#8956A8; --cat-lotta-tint:#F1E4F9;    --cat-birthday:#9C6B0A; --cat-birthday-tint:#F5EAD3;
+    --cat-school:#096D77;   --cat-school-tint:#DDF2F4;
+    --cat-lotta:#794A95; --cat-lotta-tint:#F1E4F9;    --cat-birthday:#805707; --cat-birthday-tint:#F5EAD3;
     --cat-other:#6A6558;    --cat-other-tint:#EAE8E0;
   }
+
+  :root[data-theme="dark"]{
+    color-scheme:dark;
+    --bg:#101722;
+    --surface:#182231;
+    --surface-2:#202D3E;
+    --ink:#EAF0F8;
+    --ink-soft:#C1CEE0;
+    --ink-faint:#A8BCD3;
+    --line:#465C75;
+    --line-soft:#354961;
+    --accent:#9DC5FF;
+    --accent-strong:#C1DBFF;
+    --accent-soft:#233C5B;
+    --accent-contrast:#13243B;
+    --danger:#FFAAA0;
+    --danger-soft:#522D35;
+    --shadow:0 1px 2px #0005, 0 8px 24px #0005;
+    --cat-personal:#A8D9A6;
+    --cat-personal-tint:#293D32;
+    --cat-work:#A7C9FF;
+    --cat-work-tint:#283C59;
+    --cat-family:#F0AEDF;
+    --cat-family-tint:#462C44;
+    --cat-school:#8ADBE2;
+    --cat-school-tint:#203C48;
+    --cat-lotta:#D9B6FA;
+    --cat-lotta-tint:#3A3053;
+    --cat-birthday:#F5CC80;
+    --cat-birthday-tint:#473821;
+    --cat-other:#DBCEB8;
+    --cat-other-tint:#3C3934;
+    --review-bg:var(--danger);
+    --review-ink:var(--danger-contrast);
+    --danger-contrast:#2C161A;
+    --tasks-bg:#1B2C43;
+    --tasks-line:#4A6588;
+    --tasks-surface:var(--surface);
+    --tasks-label:#2A4668;
+    --tasks-shadow:var(--shadow);
+    --calendar-line:var(--line);
+    --overlay:rgba(0,0,0,.65);
+    --good:#A2E3B7;
+    --good-tint:#223C32;
+    --caution:#F4D084;
+    --caution-tint:#433821;
+    --avoid:#FFAAB2;
+    --avoid-tint:#4C2B36;
+  }
+  [data-theme="dark"] :where(input:not([type="checkbox"], [type="radio"]), select, textarea){
+    background:var(--surface-2);color:var(--ink);border:1px solid var(--line);
+  }
+  [data-theme="dark"] ::placeholder{color:var(--ink-faint);opacity:1}
 
   *{ box-sizing:border-box; }
   html,body{ margin:0; padding:0; }
@@ -80,6 +176,20 @@
   .sync-dot.local{ background:var(--cat-birthday); }
   .sync-dot.off{ background:var(--danger); }
 
+  .brand-controls{display:flex;align-items:center;gap:10px}
+  .theme-control{
+    display:flex;align-items:center;gap:4px;padding-inline-start:8px;
+    background:var(--surface-2);color:var(--ink-soft);border:1px solid var(--line);border-radius:8px;
+  }
+  .theme-control svg{width:16px;height:16px;flex:none}
+  .theme-control .moon-icon, [data-theme="dark"] .theme-control .sun-icon{display:none}
+  [data-theme="dark"] .theme-control .moon-icon{display:block}
+  .theme-control select{
+    min-height:42px;padding:0 4px 0 0;border:0;border-radius:8px;
+    background:transparent;color:inherit;font:inherit;font-size:.8rem;cursor:pointer;
+  }
+  .theme-control option{background:var(--surface);color:var(--ink)}
+
   .topbar-actions{ display:flex; align-items:center; gap:10px; }
   .quick-add{position:relative}
   #addBtn{justify-content:center;min-height:44px}
@@ -90,6 +200,7 @@
   }
   .quick-add-options .btn{justify-content:center;min-height:44px}
   @media (max-width:600px){
+    .brand-controls{width:100%;justify-content:space-between}
     .topbar-actions{width:100%;flex-direction:column;align-items:stretch}
     .topbar-actions .segmented{display:grid;grid-template-columns:repeat(5,minmax(min-content,1fr))}
     .topbar-actions .segmented button{padding-inline:4px}
@@ -115,7 +226,7 @@
   }
   .segmented .review-tab{display:flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
   .segmented .review-tab:has(.review-badge:not([hidden])){justify-content:space-between}
-  .review-badge{display:inline-block;background:#b93232;color:#fff;border-radius:999px;padding:1px 5px;font-size:11px;font-weight:700;min-width:17px;text-align:center}
+  .review-badge{display:inline-block;background:var(--review-bg);color:var(--review-ink);border-radius:999px;padding:1px 5px;font-size:11px;font-weight:700;min-width:17px;text-align:center}
   .review-shortcuts{display:flex;gap:8px;flex-wrap:wrap}
   .review-shortcuts .btn{justify-content:space-between;min-width:112px}
   .review-shortcuts strong{margin-inline-start:auto}
@@ -149,16 +260,16 @@
 
   /* ---------- School & event filters ---------- */
   #generalTasks{
-    --line:#ACC7EA;
-    --surface-2:#FFFFFF;
-    background:#E2EEFE;
-    border:1px solid #ACC7EA;
+    --line:var(--tasks-line);
+    --surface-2:var(--tasks-surface);
+    background:var(--tasks-bg);
+    border:1px solid var(--tasks-line);
     border-left:4px solid var(--accent);
-    box-shadow:0 3px 12px rgba(33,90,179,.08);
+    box-shadow:var(--tasks-shadow);
   }
   #generalTasks .task-header h2{color:var(--accent-strong)}
   #generalTasks .task-count{
-    background:#CFE2FA;color:var(--accent-strong);border-radius:999px;
+    background:var(--tasks-label);color:var(--accent-strong);border-radius:999px;
     padding:4px 9px;font-weight:600;
   }
   .task-header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
@@ -204,7 +315,7 @@
   #generalTasks .task-summary{min-width:0;display:grid;gap:1px}
   #generalTasks .task-due-text{font-size:.78rem;color:var(--ink-soft)}
   #generalTasks .task-row.overdue .task-due-text{color:var(--danger)}
-  #generalTasks .task-due-text.today{color:#795100;font-weight:600}
+  #generalTasks .task-due-text.today{color:var(--caution);font-weight:600}
   #generalTasks .task-menu{position:relative}
   #generalTasks .task-menu summary{list-style:none;cursor:pointer;display:grid;place-items:center;min-height:44px;font-size:1.35rem}
   #generalTasks .task-menu summary::-webkit-details-marker{display:none}
@@ -223,12 +334,12 @@
   .checklist input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
   .checklist button{min-width:44px;min-height:44px}
   #listCompletedItems label span{text-decoration:line-through}
-  .astro-good{color:#17613c}
-  .astro-marginal{color:#795100}
-  .astro-avoid{color:#9a2730}
-  .day-cell.astro-day-good{background:#e3f5e8}
-  .day-cell.astro-day-marginal{background:#fff4ce}
-  .day-cell.astro-day-avoid{background:#fbe4e6}
+  .astro-good{color:var(--good)}
+  .astro-marginal{color:var(--caution)}
+  .astro-avoid{color:var(--avoid)}
+  .day-cell.astro-day-good{background:var(--good-tint)}
+  .day-cell.astro-day-marginal{background:var(--caution-tint)}
+  .day-cell.astro-day-avoid{background:var(--avoid-tint)}
   .astro-day-mark{font-size:.58rem;line-height:1}
   .filter-bar{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:0 0 16px;}
   .filter-label{font-size:.72rem;color:var(--ink-faint);font-weight:600;margin-right:3px;}
@@ -364,7 +475,7 @@
     grid-row:1 / -1; min-width:0; padding:calc((var(--day-height) - 23px)/2) 0 0; margin-inline:1px; background:var(--surface);
     display:flex; flex-direction:column; align-items:center; justify-content:flex-start; gap:2px;
     font-family:"IBM Plex Mono", monospace; font-size:0.7rem; color:var(--ink-soft);
-    border-radius:5px; cursor:pointer; border:1px solid #B9C9DE;
+    border-radius:5px; cursor:pointer; border:1px solid var(--calendar-line);
   }
   .day-cell:hover{ background:var(--surface-2); }
   .day-cell.today{ border-color:var(--accent); background:var(--accent-soft); color:var(--accent-strong); font-weight:700; }
@@ -396,7 +507,7 @@
   }
 
   /* ---------- Modal ---------- */
-  .overlay{ position:fixed; inset:0; background:rgba(15,18,12,0.42); display:flex; align-items:flex-end; justify-content:center; z-index:50; }
+  .overlay{ position:fixed; inset:0; background:var(--overlay); display:flex; align-items:flex-end; justify-content:center; z-index:50; }
   .overlay[hidden]{ display:none; }
   @media (min-width:560px){ .overlay{ align-items:center; padding:20px; } }
   .panel{
@@ -452,7 +563,7 @@
     z-index:60;
   }
   .toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
-  .toast.error{ background:var(--danger); color:#fff; }
+  .toast.error{ background:var(--danger); color:var(--danger-contrast); }
 .planner-nav{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:12px}
 .planner-nav h2{flex:1;text-align:center;font-size:1rem;margin:0;min-width:100px}
 #plannerRanges{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:6px}
@@ -475,9 +586,24 @@
 
 <div class="app">
   <header class="topbar">
-    <div class="brand">
-      <h1>Almanac</h1>
-      <div class="sync-status"><span class="sync-dot" id="syncDot"></span><span id="syncLabel">Connecting…</span></div>
+    <div class="brand-controls">
+      <div class="brand">
+        <h1>Almanac</h1>
+        <div class="sync-status"><span class="sync-dot" id="syncDot"></span><span id="syncLabel">Connecting…</span></div>
+      </div>
+      <label class="theme-control">
+        <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>
+        </svg>
+        <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 13a9 9 0 0 1-10-10 9 9 0 1 0 10 10Z"/>
+        </svg>
+        <select id="themePreference" aria-label="Color theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
     </div>
     <div class="topbar-actions">
       <div class="segmented" role="tablist" aria-label="View">
@@ -854,6 +980,12 @@
 <div class="toast" id="toast"></div>
 
 <script>
+  {
+    const themeControl = document.getElementById("themePreference");
+    themeControl.value = almanacTheme.preference;
+    themeControl.addEventListener("change", () => almanacTheme.setPreference(themeControl.value));
+  }
+
 (function(){
   "use strict";
 
@@ -892,8 +1024,8 @@
   function filteredEvents(events){return events.filter(matchesFilter);}
 
 
-  function catColor(key){ return getComputedStyle(document.documentElement).getPropertyValue(CATEGORIES[key] ? CATEGORIES[key].var : CATEGORIES.other.var).trim(); }
-  function catTint(key){ return getComputedStyle(document.documentElement).getPropertyValue(CATEGORIES[key] ? CATEGORIES[key].tintVar : CATEGORIES.other.tintVar).trim(); }
+  function catColor(key){ return "var(" + (CATEGORIES[key] || CATEGORIES.other).var + ")"; }
+  function catTint(key){ return "var(" + (CATEGORIES[key] || CATEGORIES.other).tintVar + ")"; }
   function catLabel(key){ return (CATEGORIES[key] || CATEGORIES.other).label; }
 
   function pad2(n){ return n < 10 ? "0"+n : ""+n; }
