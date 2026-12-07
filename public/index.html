@@ -258,6 +258,29 @@
   .view.active{ display:block; }
   #agendaTasks[hidden], #emailReviewSummary[hidden]{display:none !important;}
 
+  @media (min-width:1024px){
+    #view-agenda.active{
+      display:grid;
+      grid-template-columns:minmax(0, 3fr) minmax(0, 2fr);
+      grid-template-rows:max-content max-content max-content auto auto;
+      grid-template-areas:
+        "week tasks"
+        "week school"
+        "week email"
+        "week shopping"
+        "events events";
+      column-gap:18px;
+      align-items:start;
+      reading-flow:grid-columns;
+    }
+    #agendaWeek{grid-area:week}
+    #generalTasks{grid-area:tasks}
+    #agendaTasks{grid-area:school}
+    #emailReviewSummary{grid-area:email}
+    #shoppingJump{grid-area:shopping;justify-self:start}
+    #agendaContent{grid-area:events}
+  }
+
   /* ---------- School & event filters ---------- */
   #generalTasks{
     --line:var(--tasks-line);
@@ -650,7 +673,7 @@
     </section>
     <section class="view active" id="view-agenda">
       <button type="button" class="btn btn-ghost" id="shoppingJump" hidden></button>
-      <section class="school-card" aria-labelledby="weekHeading">
+      <section class="school-card" id="agendaWeek" aria-labelledby="weekHeading">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h2 id="weekHeading">This week</h2><button type="button" class="btn btn-ghost" id="openWeekPlanner">Week view →</button></div>
         <p class="hint" id="weekDates"></p>
         <details id="budgetBills" hidden>
