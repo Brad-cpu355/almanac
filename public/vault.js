@@ -20,7 +20,7 @@ const iconPaths={
 const $=id=>document.getElementById(id);
 const status=$("vaultStatus");
 const statusNames={pending:"Queued",processing:"Processing",ready:"Ready",failed:"Failed"};
-let docs=[],busy=false,pollTimer,recentUpload;
+let docs=[],busy=false,pollTimer,recentUpload,currentAnswer,answerRequest=0;
 function node(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
 function icon(name){
  const ns="http://www.w3.org/2000/svg";
@@ -129,11 +129,12 @@ $("vaultSend").append(icon("send"));
 for(const [id,graphic] of [["vaultTakePhoto","camera"],["vaultChooseFile","upload"],["vaultQuickNote","mic"]]){
  $(id).prepend(icon(graphic));
 }
-$("vaultQuickNote").onclick=()=>{
+function openNote(){
  $("vaultUpload").hidden=true;
  $("vaultNote").hidden=false;
  $("vaultNoteText").focus();
-};
+}
+$("vaultQuickNote").onclick=openNote;
 $("vaultFilter").oninput=render;$("vaultCategory").onchange=render;
 $("vaultUpload").onsubmit=e=>{e.preventDefault();run(async()=>{
  const form=new FormData(e.target);
@@ -152,7 +153,10 @@ $("vaultNote").onsubmit=e=>{e.preventDefault();run(async()=>{
  e.target.hidden=true;
  await load();
 });};
-function renderAnswer(result){
+function renderAnswer(result,question){
+ currentAnswer=result.answer?.trim()?{...result,question}:null;
+ $("vaultAnswerTask").hidden=!currentAnswer;
+ $("vaultAnswerNote").hidden=!currentAnswer;
  const out=$("vaultAnswer");
  const answer=node("p");
  answer.className="vault-answer-text";
@@ -195,8 +199,80 @@ function renderAnswer(result){
  }
  out.append(list);
 }
+function resetAnswer(){
+ currentAnswer=null;
+ $("vaultAnswer").replaceChildren();
+ $("vaultAnswerTask").hidden=true;
+ $("vaultAnswerNote").hidden=true;
+ $("vaultTaskForm").reset();
+ $("vaultTaskForm").hidden=true;
+ $("vaultTaskStatus").textContent="";
+}
+$("vaultClearAnswer").onclick=()=>{
+ ++answerRequest;
+ resetAnswer();
+ $("vaultAnswerActions").hidden=true;
+ $("vaultAsk").reset();
+ status.textContent="";
+ $("vaultQuestion").focus();
+};
+$("vaultAnswerTask").onclick=()=>{
+ if(!currentAnswer)return;
+ const selection=window.getSelection();
+ const chosen=$("vaultAnswer").contains(selection?.anchorNode)&&$("vaultAnswer").contains(selection?.focusNode)
+  ? selection.toString().trim() : "";
+ const text=(chosen||currentAnswer.answer).replace(/\s*\[\d+\]/g,"").trim();
+ const title=$("vaultTaskTitle");
+ title.value=text.length<=title.maxLength?text:"";
+ $("vaultTaskForm").hidden=false;
+ title.focus();
+};
+$("vaultCancelTask").onclick=()=>{
+ $("vaultTaskForm").hidden=true;
+ $("vaultTaskForm").reset();
+ $("vaultTaskStatus").textContent="";
+ $("vaultAnswerTask").focus();
+};
+$("vaultTaskForm").onsubmit=async e=>{
+ e.preventDefault();
+ const save=$("vaultSaveTask");
+ const title=$("vaultTaskTitle").value.trim();
+ if(save.disabled||!title)return;
+ save.disabled=true;
+ $("vaultTaskStatus").textContent="Saving task…";
+ try{
+  await window.saveVaultTask(title,$("vaultTaskDue").value);
+  if(!$("vaultTaskForm").hidden)$("vaultCancelTask").click();
+  status.textContent="Task added to Almanac.";
+ }catch(error){
+  if(!$("vaultTaskForm").hidden)$("vaultTaskStatus").textContent=error.message;
+  else status.textContent=error.message;
+ }finally{save.disabled=false;}
+};
+$("vaultAnswerNote").onclick=()=>{
+ if(!currentAnswer)return;
+ const field=$("vaultNoteText");
+ const {question,answer,sources=[]}=currentAnswer;
+ const refs=new Set(Array.from(answer.matchAll(/\[(\d+)\]/g),match=>Number(match[1])));
+ const citations=sources.filter(source=>refs.has(source.source))
+  .map(source=>"["+source.source+"] "+source.title).join("\n");
+ const draft=question+"\n\n"+answer+(citations?"\n\nSources\n"+citations:"");
+ if(field.value.trim()&&field.value!==draft&&!confirm("Replace the current unsaved note draft?"))return;
+ field.value=draft;
+ showView("add");
+ openNote();
+};
 $("vaultAsk").onsubmit=e=>{e.preventDefault();run(async()=>{
- renderAnswer(await api("/ask","POST",{question:$("vaultQuestion").value}));
+ const request=++answerRequest;
+ const question=$("vaultQuestion").value.trim();
+ resetAnswer();
+ $("vaultAnswerActions").hidden=false;
+ try{
+  const result=await api("/ask","POST",{question});
+  if(request===answerRequest)renderAnswer(result,question);
+ }catch(error){
+  if(request===answerRequest)throw error;
+ }
 });};
 window.refreshVault=()=>{
  if(location.protocol==="file:"){render();return;}

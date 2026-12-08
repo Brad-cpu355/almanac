@@ -202,8 +202,8 @@
   @media (max-width:600px){
     .brand-controls{width:100%;justify-content:space-between}
     .topbar-actions{width:100%;flex-direction:column;align-items:stretch}
-    .topbar-actions .segmented{display:grid;grid-template-columns:repeat(5,minmax(min-content,1fr))}
-    .topbar-actions .segmented button{padding-inline:4px}
+    .topbar-actions .segmented{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:16px}
+    .topbar-actions .segmented button{min-height:44px;padding-inline:4px}
     .segmented .review-badge{font-size:10px;padding-inline:3px;min-width:15px}
     .quick-add{width:min(100%, 20rem);align-self:center}
     #addBtn{width:100%}
@@ -603,7 +603,7 @@
 @media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
   </style>
 <link rel="stylesheet" href="/budget-bills.css">
-<link rel="stylesheet" href="./vault.css">
+<link rel="stylesheet" href="./vault.css?v=answer-actions">
 <script type="module" src="/budget-bills.js"></script>
 </head>
 <body>
@@ -804,6 +804,23 @@
             <form id="vaultAsk">
               <textarea id="vaultQuestion" rows="1" required maxlength="2000" placeholder="What NCS paint code did we use in the kitchen?"></textarea>
               <button id="vaultSend" type="submit" aria-label="Ask the Vault" title="Ask the Vault"></button>
+            </form>
+            <div class="vault-actions vault-answer-actions" id="vaultAnswerActions" hidden>
+              <button type="button" class="btn btn-ghost" id="vaultAnswerTask" hidden>Create task</button>
+              <button type="button" class="btn btn-ghost" id="vaultAnswerNote" hidden>Save as note</button>
+              <button type="button" class="btn btn-ghost" id="vaultClearAnswer">Clear</button>
+            </div>
+            <form id="vaultTaskForm" hidden>
+              <label for="vaultTaskTitle">Task title</label>
+              <textarea id="vaultTaskTitle" rows="2" maxlength="500" placeholder="Enter one action from the answer" required></textarea>
+              <label for="vaultTaskDue">Due date (optional)</label>
+              <input id="vaultTaskDue" type="date">
+              <p class="vault-meta">This task will appear in Almanac’s task list.</p>
+              <div class="vault-actions">
+                <button type="submit" class="btn btn-primary" id="vaultSaveTask">Save task</button>
+                <button type="button" class="btn btn-ghost" id="vaultCancelTask">Cancel</button>
+              </div>
+              <p id="vaultTaskStatus" role="status"></p>
             </form>
             <div id="vaultAnswer" aria-live="polite"></div>
           </section>
@@ -3272,6 +3289,13 @@
     if(!response.ok){var data=await response.json().catch(function(){return {};});throw new Error(data.error||"Task request failed");}
     return response.status===204?null:response.json();
   }
+  function createGeneralTask(text,dueDate){
+    return generalTaskRequest("",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text,dueDate:dueDate||null})});
+  }
+  window.saveVaultTask=async function(text,dueDate){
+    await createGeneralTask(text,dueDate);
+    await loadGeneralTasks();
+  };
   async function loadGeneralTasks(){
     try{generalTasks=await generalTaskRequest("");renderGeneralTasks();renderSearch();renderWeek(filteredEvents(Store.events));}
     catch(err){document.getElementById("generalTaskCount").textContent="—";document.getElementById("generalTaskList").textContent="Unable to load tasks: "+err.message;}
@@ -3399,7 +3423,7 @@
   document.getElementById("generalTaskForm").addEventListener("submit",async function(e){
     e.preventDefault();var input=document.getElementById("generalTaskInput"),value=input.value.trim();if(!value)return;
     var button=this.querySelector("button");button.disabled=true;
-    try{await generalTaskRequest("",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text:value,dueDate:document.getElementById("generalTaskDue").value || null})});this.reset();this.querySelector("details").open=false;await loadGeneralTasks();}
+    try{await createGeneralTask(value,document.getElementById("generalTaskDue").value);this.reset();this.querySelector("details").open=false;await loadGeneralTasks();}
     catch(err){showToast(err.message,true);}finally{button.disabled=false;}
   });
   var searchInput = document.getElementById("almanacSearch");
@@ -3619,6 +3643,6 @@
   });
 })();
 </script>
-<script src="./vault.js"></script>
+<script src="./vault.js?v=answer-actions"></script>
 </body>
 </html>

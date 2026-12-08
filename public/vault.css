@@ -120,6 +120,9 @@
 .vault-source:hover strong { text-decoration: underline; }
 .vault-source small { display: block; margin-top: 2px; }
 .vault-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vault-answer-actions { margin-top: 8px; }
+.vault-answer-actions .btn { min-height: 44px; }
+#vaultTaskStatus:empty { display: none; }
 .vault-meta { color: var(--ink-soft); }
 .vault-card p { margin: 8px 0; }
 
