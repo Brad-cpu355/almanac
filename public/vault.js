@@ -245,7 +245,8 @@ $("vaultTaskForm").onsubmit=async e=>{
   if(!$("vaultTaskForm").hidden)$("vaultCancelTask").click();
   status.textContent="Task added to Almanac.";
  }catch(error){
-  if(!$("vaultTaskForm").hidden)$("vaultTaskStatus").textContent=error.message;
+  const message=error.message==="Internal error"?"Could not save the task. Your draft is still here.":error.message;
+  if(!$("vaultTaskForm").hidden)$("vaultTaskStatus").textContent=message;
   else status.textContent=error.message;
  }finally{save.disabled=false;}
 };

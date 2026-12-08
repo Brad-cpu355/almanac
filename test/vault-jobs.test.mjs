@@ -125,3 +125,36 @@ test("Vault API and development Worker deny requests without verified Access JWT
   assert.equal((await handleVault(request,env)).status,403);
   assert.equal((await worker.fetch(request,env)).status,403);
 });
+
+test("the development migration preserves existing tasks and enables dated task creation", async t => {
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  sql.exec(`
+    CREATE TABLE tasks (id TEXT PRIMARY KEY, text TEXT, done INTEGER, created_at INTEGER, completed_at INTEGER);
+    INSERT INTO tasks VALUES ('existing', 'Existing task', 0, 0, NULL);
+  `);
+  sql.exec(readFileSync(new URL("../migrations/vault/0006_task_due_dates.sql", import.meta.url), "utf8"));
+  const env = {
+    DB: {
+      prepare(query) {
+        const stmt = sql.prepare(query);
+        return {
+          bind: (...args) => ({run: async () => stmt.run(...args)}),
+          all: async () => ({results:stmt.all()}),
+        };
+      },
+    },
+  };
+  const url = "https://example.com/api/tasks";
+  const created = await worker.fetch(new Request(url, {
+    method: "POST",
+    headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({text:"Read the meter",dueDate:"2026-12-09"}),
+  }),env);
+  assert.equal(created.status,201);
+  const task = await created.json();
+  assert.equal(task.dueDate,"2026-12-09");
+  const tasks = await (await worker.fetch(new Request(url),env)).json();
+  assert.equal(tasks.find(entry => entry.id === task.id).dueDate,task.dueDate);
+  assert.equal(tasks.find(entry => entry.id === "existing").dueDate,null);
+});
