@@ -2,27 +2,75 @@
 const root=document.getElementById("view-vault");
 if(!root)return;
 const cats=["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Other"];
+const categoryIcons=["house","school","car","paw","wallet","folder"];
+const iconPaths={
+ house:"m3 10 9-7 9 7M5 9v12h5v-6h4v6h5V9",
+ school:"m2 9 10-5 10 5-10 5-10-5Zm4 2v5c3 3 9 3 12 0v-5m4-2v7",
+ car:"m5 8 2-4h10l2 4M5 17v2m14-2v2M4 17h16a1 1 0 0 0 1-1v-4l-2-4H5l-2 4v4a1 1 0 0 0 1 1Zm2-4h2m8 0h2",
+ paw:"M6 17c0-2 2-5 6-5s6 3 6 5c0 3-3 3-6 2-3 1-6 1-6-2ZM5 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm5-4a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm5 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm5 4a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+ wallet:"M20 8V5H5a2 2 0 0 0 0 4h15v11H5a2 2 0 0 1-2-2V7m17 5h-5a2 2 0 0 0 0 4h5",
+ folder:"M3 19V5h6l2 3h10v11H3Z",
+ lock:"M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5V10Zm7 4v3",
+ send:"m21 3-6 18-4-8-8-4 18-6ZM11 13l10-10",
+ camera:"M3 7h4l2-3h6l2 3h4v13H3V7Zm9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z",
+ upload:"M12 16V3m-5 5 5-5 5 5M3 16v5h18v-5",
+ mic:"M9 10V6a3 3 0 0 1 6 0v4a3 3 0 0 1-6 0Zm-3 0a6 6 0 0 0 12 0m-6 6v5m-4 0h8",
+ file:"M6 3h9l4 4v14H6V3Zm8 0v5h5m-9 4h5m-5 4h5",
+};
 const $=id=>document.getElementById(id);
 const status=$("vaultStatus");
-let docs=[],busy=false,pollTimer;
+const statusNames={pending:"Queued",processing:"Processing",ready:"Ready",failed:"Failed"};
+let docs=[],busy=false,pollTimer,recentUpload;
 function node(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
+function icon(name){
+ const ns="http://www.w3.org/2000/svg";
+ const svg=document.createElementNS(ns,"svg");
+ const path=document.createElementNS(ns,"path");
+ svg.setAttribute("viewBox","0 0 24 24");
+ svg.setAttribute("aria-hidden","true");
+ svg.classList.add("vault-icon");
+ path.setAttribute("d",iconPaths[name]);
+ svg.append(path);
+ return svg;
+}
 async function api(path,method="GET",body){
+ if(location.protocol==="file:")throw Error("Open the development Vault to use this action.");
  const res=await fetch("/api/vault"+path,{method,cache:"no-store",headers:body&&!(body instanceof FormData)?{"Content-Type":"application/json"}:{},body:body instanceof FormData?body:body?JSON.stringify(body):undefined});
  const data=await res.json();if(!res.ok)throw Error(data.error||"Vault unavailable");return data;
 }
 async function run(fn){if(busy)return;busy=true;status.textContent="Working…";try{await fn();status.textContent="";}catch(e){status.textContent=e.message;}finally{busy=false;}}
 function button(text,fn){const b=node("button",text);b.type="button";b.className="btn btn-ghost";b.onclick=()=>run(fn);return b;}
 function link(id,title){const a=node("a",title);a.href="/api/vault/files/"+encodeURIComponent(id);return a;}
+function showView(view){
+ for(const panel of root.querySelectorAll("[data-vault-panel]"))panel.hidden=panel.dataset.vaultPanel!==view;
+ for(const control of root.querySelectorAll("[data-vault-view]")){
+  if(control.dataset.vaultView===view)control.setAttribute("aria-current","true");
+  else control.removeAttribute("aria-current");
+ }
+ $("vaultAddPanel").hidden=view==="documents";
+}
+function showRecent(){
+ const recent=$("vaultRecent");
+ if(!recentUpload)return;
+ const doc=docs.find(d=>d.id===recentUpload.id)||recentUpload;
+ recent.hidden=false;
+ recent.textContent=doc.title+" · "+statusNames[doc.status]+(doc.processing_error?" — "+doc.processing_error:"");
+}
 function render(){
  const list=$("vaultDocs");list.replaceChildren();
  const q=$("vaultFilter").value.toLowerCase(),cat=$("vaultCategory").value;
  for(const d of docs.filter(d=>(!cat||d.category===cat)&&[d.title,d.summary,d.tags,d.original_filename].join(" ").toLowerCase().includes(q))){
  const card=node("article");card.className="vault-card";
- card.append(node("h3",d.title),node("p",d.category+" · "+d.status),node("p",d.summary),node("p",d.uploaded_by+" · "+d.created_at));
+ const meta=node("p",d.category+" · "+statusNames[d.status]);meta.className="vault-meta";
+ card.append(node("h3",d.title),meta);
+ if(d.summary)card.append(node("p",d.summary));
+ const attribution=node("p",d.uploaded_by+" · "+d.created_at);attribution.className="vault-meta";
+ card.append(attribution);
  if(d.processing_error)card.append(node("p",d.status==="pending"?d.processing_error+" Automatic retry is scheduled.":d.processing_error));
  let tags=[];try{tags=JSON.parse(d.tags);}catch{}
- card.append(node("p",tags.join(", ")),link(d.id,"Download original"));
+ if(tags.length)card.append(node("p",tags.join(", ")));
  const actions=node("div");actions.className="vault-actions";
+ actions.append(link(d.id,"Download original"));
  actions.append(button("Edit",async()=>{const title=prompt("Title",d.title);if(title===null)return;const category=prompt("Category: "+cats.join(" / "),d.category);if(category===null)return;const value=prompt("Tags (comma separated)",tags.join(", "));if(value===null)return;await api("/documents/"+d.id,"PATCH",{title,category,tags:value.split(",").map(x=>x.trim()).filter(Boolean)});await load();}));
  if(d.status==="failed")actions.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
  actions.append(button("Delete",async()=>{if(confirm("Delete this document permanently?")){await api("/documents/"+d.id,"DELETE");await load();}}));
@@ -41,12 +89,117 @@ function schedulePoll(){
   finally{busy=false;}
  },3000);
 }
-async function load(){docs=(await api("/documents")).documents;render();schedulePoll();}
+async function load(){
+ docs=(await api("/documents")).documents;
+ render();
+ showRecent();
+ schedulePoll();
+}
 document.addEventListener("visibilitychange",schedulePoll);
-for(const c of cats){const o=node("option",c);o.value=c;$("vaultCategory").append(o);}
+for(const control of root.querySelectorAll("[data-vault-view]"))control.onclick=()=>showView(control.dataset.vaultView);
+for(const [index,category] of cats.entries()){
+ const option=node("option",category);option.value=category;$("vaultCategory").append(option);
+ const tile=node("button");
+ tile.append(icon(categoryIcons[index]),node("span",category));
+ tile.type="button";tile.className="vault-tile";
+ tile.onclick=()=>{
+  $("vaultFilter").value="";
+  $("vaultCategory").value=category;
+  showView("documents");
+  render();
+  $("vaultCategory").focus();
+ };
+ $("vaultCategories").append(tile);
+}
+function chooseFile(photo){
+ const field=$("vaultFile");
+ $("vaultNote").hidden=true;
+ $("vaultUpload").hidden=false;
+ field.accept=photo?"image/*":"application/pdf,image/jpeg,image/png,image/webp,text/plain";
+ if(photo)field.setAttribute("capture","environment");
+ else field.removeAttribute("capture");
+ $("vaultFileLabel").textContent=photo?"Photo up to 10 MB":"File up to 10 MB";
+ field.value="";
+ field.click();
+}
+$("vaultTakePhoto").onclick=()=>chooseFile(true);
+$("vaultChooseFile").onclick=()=>chooseFile(false);
+$("vaultLock").append(icon("lock"));
+$("vaultSend").append(icon("send"));
+for(const [id,graphic] of [["vaultTakePhoto","camera"],["vaultChooseFile","upload"],["vaultQuickNote","mic"]]){
+ $(id).prepend(icon(graphic));
+}
+$("vaultQuickNote").onclick=()=>{
+ $("vaultUpload").hidden=true;
+ $("vaultNote").hidden=false;
+ $("vaultNoteText").focus();
+};
 $("vaultFilter").oninput=render;$("vaultCategory").onchange=render;
-$("vaultUpload").onsubmit=e=>{e.preventDefault();run(async()=>{const f=new FormData(e.target);await api("/upload","POST",f);e.target.reset();await load();});};
-$("vaultNote").onsubmit=e=>{e.preventDefault();run(async()=>{await api("/note","POST",{text:$("vaultNoteText").value});e.target.reset();await load();});};
-$("vaultAsk").onsubmit=e=>{e.preventDefault();run(async()=>{const out=$("vaultAnswer");out.replaceChildren();const r=await api("/ask","POST",{question:$("vaultQuestion").value});out.append(node("p",r.answer||"No supporting documents found."));for(const s of r.sources||[]){const p=node("p");p.append(link(s.id,"["+s.source+"] "+s.title));out.append(p);}});};
-window.refreshVault=()=>run(load);
+$("vaultUpload").onsubmit=e=>{e.preventDefault();run(async()=>{
+ const form=new FormData(e.target);
+ const job=await api("/upload","POST",form);
+ recentUpload={...job,title:form.get("file").name};
+ showRecent();
+ e.target.reset();
+ e.target.hidden=true;
+ await load();
+});};
+$("vaultNote").onsubmit=e=>{e.preventDefault();run(async()=>{
+ const job=await api("/note","POST",{text:$("vaultNoteText").value});
+ recentUpload={...job,title:"Note"};
+ showRecent();
+ e.target.reset();
+ e.target.hidden=true;
+ await load();
+});};
+function renderAnswer(result){
+ const out=$("vaultAnswer");
+ const answer=node("p");
+ answer.className="vault-answer-text";
+ const sources=new Map((result.sources||[]).map(source=>[source.source,source]));
+ const cited=new Set();
+ const text=result.answer||"No supporting documents found.";
+ let index=0;
+ for(const match of text.matchAll(/\[(\d+)\]/g)){
+  const source=sources.get(Number(match[1]));
+  if(!source)continue;
+  answer.append(text.slice(index,match.index),link(source.id,match[0]));
+  cited.add(source.source);
+  index=match.index+match[0].length;
+ }
+ answer.append(text.slice(index));
+ out.replaceChildren(answer);
+ const byDocument=new Map();
+ for(const source of sources.values()){
+  if(cited.size&&!cited.has(source.source))continue;
+  if(!byDocument.has(source.id))byDocument.set(source.id,source);
+ }
+ if(!byDocument.size)return;
+ const list=node("div");
+ list.className="vault-sources";
+ list.append(node("strong",cited.size?"Sources":"Retrieved documents"));
+ for(const source of byDocument.values()){
+  const row=link(source.id,"");
+  row.className="vault-source";
+  const details=node("span");
+  details.append(node("strong",source.title));
+  const category=docs.find(doc=>doc.id===source.id)?.category;
+  const pages=Array.from(new Set(Array.from(sources.values())
+   .filter(entry=>entry.id===source.id&&(!cited.size||cited.has(entry.source)))
+   .map(entry=>entry.page_number).filter(Number.isInteger))).sort((a,b)=>a-b);
+  const pageLabel=pages.length?(pages.length===1?"Page ":"Pages ")+pages.join(", "):"";
+  const meta=[category,pageLabel].filter(Boolean).join(" · ");
+  if(meta){const text=node("small",meta);text.className="vault-meta";details.append(text);}
+  row.append(icon("file"),details,node("span","↗"));
+  list.append(row);
+ }
+ out.append(list);
+}
+$("vaultAsk").onsubmit=e=>{e.preventDefault();run(async()=>{
+ renderAnswer(await api("/ask","POST",{question:$("vaultQuestion").value}));
+});};
+window.refreshVault=()=>{
+ if(location.protocol==="file:"){render();return;}
+ run(load);
+};
 })();
