@@ -1,6 +1,6 @@
 const embeddingModel = "@cf/baai/bge-m3";
 const categories = ["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Other"];
-const answerModel = env => env.VAULT_TEXT_MODEL || "@cf/meta/llama-3.1-8b-instruct";
+const answerModel = env => env.VAULT_TEXT_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast";
 async function embed(env,text) {
   const result = await env.AI.run(embeddingModel,{text:[text]});
   const vector = result.data?.[0];
