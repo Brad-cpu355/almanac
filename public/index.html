@@ -202,8 +202,6 @@
   @media (max-width:600px){
     .brand-controls{width:100%;justify-content:space-between}
     .topbar-actions{width:100%;flex-direction:column;align-items:stretch}
-    .topbar-actions .segmented{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-radius:16px}
-    .topbar-actions .segmented button{min-height:44px;padding-inline:4px}
     .segmented .review-badge{font-size:10px;padding-inline:3px;min-width:15px}
     .quick-add{width:min(100%, 20rem);align-self:center}
     #addBtn{width:100%}
@@ -233,6 +231,21 @@
   #weekItems .week-overdue,#weekItems .week-overdue .name,#weekItems .week-overdue small,
   #generalTasks .task-row.overdue .task-title{color:var(--danger)}
   .segmented button.active{ background:var(--accent); color:var(--accent-contrast); }
+  @media (max-width:600px){
+    .topbar-actions .segmented{
+      display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 6px;
+      padding:0;background:transparent;border:0;border-radius:0;
+    }
+    .topbar-actions .segmented button{
+      position:relative;min-height:44px;padding:4px 2px 8px;border-radius:6px;
+    }
+    .topbar-actions .segmented .review-tab:has(.review-badge:not([hidden])){justify-content:center}
+    .topbar-actions .segmented button.active{background:transparent;color:var(--accent-strong)}
+    .topbar-actions .segmented button.active::after{
+      content:"";position:absolute;inset-inline-start:50%;bottom:3px;transform:translateX(-50%);
+      width:30px;height:2px;border-radius:2px;background:var(--accent);
+    }
+  }
 
   .btn{
     display:inline-flex; align-items:center; gap:6px;
@@ -647,7 +660,7 @@
     </div>
     <div class="topbar-actions">
       <div class="segmented" role="tablist" aria-label="View">
-        <button type="button" data-view="agenda" class="active">Agenda</button>
+        <button type="button" data-view="agenda" class="active review-tab"><span>Agenda</span><span id="agendaOverdueBadge" class="review-badge" aria-hidden="true" hidden></span></button>
         <button type="button" data-view="year">Year</button>
         <button type="button" data-view="school" class="review-tab"><span>School</span><span id="schoolTabBadge" class="review-badge" hidden></span></button>
         <button type="button" data-view="personal" class="review-tab"><span>Personal</span><span id="personalTabBadge" class="review-badge" hidden></span></button>
@@ -3506,12 +3519,28 @@
     try{generalTasks=await generalTaskRequest("");renderGeneralTasks();renderSearch();renderWeek(filteredEvents(Store.events));}
     catch(err){document.getElementById("generalTaskCount").textContent="—";document.getElementById("generalTaskList").textContent="Unable to load tasks: "+err.message;}
   }
+  function isGeneralTaskOverdue(task,today){
+    return !task.done && Boolean(task.dueDate) && task.dueDate < today;
+  }
+  function renderAgendaOverdueBadge(today=dateToStr(todayDate())){
+    var count=generalTasks.filter(task=>isGeneralTaskOverdue(task,today)).length;
+    var badge=document.getElementById("agendaOverdueBadge");
+    badge.hidden=count===0;
+    badge.textContent=count||"";
+    if(count)badge.parentElement.setAttribute("aria-label","Agenda, "+count+" overdue "+(count===1?"task":"tasks"));
+    else badge.parentElement.removeAttribute("aria-label");
+  }
+  setInterval(renderAgendaOverdueBadge,60000);
+  document.addEventListener("visibilitychange",function(){
+    if(document.visibilityState==="visible")renderAgendaOverdueBadge();
+  });
   function renderGeneralTasks(){
     var list=document.getElementById("generalTaskList"),count=document.getElementById("generalTaskCount");
+    var today=dateToStr(todayDate());
+    renderAgendaOverdueBadge(today);
     list.replaceChildren();
     count.textContent=String(generalTasks.filter(function(t){return !t.done;}).length)+" open";
     if(!generalTasks.length){var empty=document.createElement("p");empty.className="hint";empty.textContent="No tasks yet.";list.appendChild(empty);return;}
-    var today = dateToStr(todayDate());
     var completed = document.createElement("details");
     completed.className="task-completed";
     var completedSummary=document.createElement("summary");
@@ -3537,7 +3566,7 @@
         try{await generalTaskRequest("/"+encodeURIComponent(task.id),{method:"DELETE"});await loadGeneralTasks();}
         catch(err){showToast(err.message,true);del.disabled=false;}
       });
-      var overdue = !task.done && task.dueDate && task.dueDate < today;
+      var overdue = isGeneralTaskOverdue(task,today);
       if(overdue) row.classList.add("overdue");
       var dueLabel=document.createElement("label");
       dueLabel.className="task-date-label";
