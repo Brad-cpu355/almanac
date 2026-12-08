@@ -24,7 +24,9 @@ export async function handleVault(request,env) {
       if (!env.AI || !env.VAULT_INDEX) return json({error:"AI unavailable"},503);
       const body = await request.json();
       if (typeof body.question !== "string" || !body.question.trim() || body.question.length > 2000) return json({error:"Invalid question"},400);
-      return json(await askVault(env,body.question.trim()));
+      const documentId=body.documentId??null;
+      if(documentId!==null&&(typeof documentId!=="string"||!vaultId.test(documentId))) return json({error:"Invalid document"},400);
+      return json(await askVault(env,body.question.trim(),documentId));
     }
     const retry = path.match(/^\/retry\/([^/]+)$/);
     if (request.method === "POST" && retry && vaultId.test(retry[1])) {
@@ -69,22 +71,26 @@ export async function handleVault(request,env) {
       if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
       const length = Number(request.headers.get("Content-Length"));
       if (!Number.isFinite(length) || length <= 0 || length > limit + 65536) return json({error:"Invalid upload size"},413);
-      let file;
+      let file, category;
       if (path === "/note") {
         const body = await request.json();
         if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 50000) return json({error:"Invalid note"},400);
         file = new File([body.text],"Note.txt",{type:"text/plain"});
+        category = body.category;
       } else {
         const form = await request.formData();
         file = form.get("file");
+        category = form.get("category");
       }
       if (!(file instanceof File) || !types.has(file.type) || !file.size || file.size > limit)
         return json({error:"Unsupported file or file too large"},400);
+      if (category != null && category !== "" && !categories.has(category)) return json({error:"Invalid category"},400);
       const id = crypto.randomUUID(), key = "vault/"+id;
       const filename = file.name.slice(0,240);
       await env.VAULT_FILES.put(key,file.stream(),{httpMetadata:{contentType:file.type}});
       try {
-        await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by) VALUES (?,?,?,?,?,?,?)").bind(id,filename,key,filename,file.type,file.size,email).run();
+        await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected) VALUES (?,?,?,?,?,?,?,?,?)")
+          .bind(id,filename,key,filename,file.type,file.size,email,category||"Other",Number(Boolean(category))).run();
       } catch (error) {
         await env.VAULT_FILES.delete(key);
         throw error;
@@ -118,6 +124,12 @@ export async function handleVault(request,env) {
       }
       if (request.method === "PATCH" && match[1] === "documents") {
         const body = await request.json();
+        if (body && Object.hasOwn(body,"category") && !Object.hasOwn(body,"title") && !Object.hasOwn(body,"tags")) {
+          if (!categories.has(body.category)) return json({error:"Invalid category"},400);
+          await env.DB.prepare("UPDATE vault_documents SET category=?,category_selected=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='deleting'")
+            .bind(body.category,doc.id).run();
+          return json({ok:true});
+        }
         const title = body.title ?? doc.title, category = body.category ?? doc.category, tags = body.tags ?? JSON.parse(doc.tags);
         if (typeof title !== "string" || !title.trim() || title.length > 240 || !categories.has(category) || !Array.isArray(tags) || tags.length > 30 || tags.some(t=>typeof t !== "string" || t.length > 80)) return json({error:"Invalid metadata"},400);
         await env.DB.prepare("UPDATE vault_documents SET title=?,category=?,tags=?,metadata_edited=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='deleting'").bind(title.trim(),category,JSON.stringify(tags),doc.id).run();

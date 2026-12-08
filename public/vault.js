@@ -3,6 +3,7 @@ const root=document.getElementById("view-vault");
 if(!root)return;
 const cats=["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Other"];
 const categoryIcons=["house","school","car","paw","wallet","folder"];
+const categoryColors=["personal","school","work","family","lotta","other"];
 const iconPaths={
  house:"m3 10 9-7 9 7M5 9v12h5v-6h4v6h5V9",
  school:"m2 9 10-5 10 5-10 5-10-5Zm4 2v5c3 3 9 3 12 0v-5m4-2v7",
@@ -61,7 +62,7 @@ function render(){
  const q=$("vaultFilter").value.toLowerCase(),cat=$("vaultCategory").value;
  for(const d of docs.filter(d=>(!cat||d.category===cat)&&[d.title,d.summary,d.tags,d.original_filename].join(" ").toLowerCase().includes(q))){
  const card=node("article");card.className="vault-card";
- const meta=node("p",d.category+" · "+statusNames[d.status]);meta.className="vault-meta";
+ const meta=node("p",statusNames[d.status]);meta.className="vault-meta";
  card.append(node("h3",d.title),meta);
  if(d.summary)card.append(node("p",d.summary));
  const attribution=node("p",d.uploaded_by+" · "+d.created_at);attribution.className="vault-meta";
@@ -69,9 +70,27 @@ function render(){
  if(d.processing_error)card.append(node("p",d.status==="pending"?d.processing_error+" Automatic retry is scheduled.":d.processing_error));
  let tags=[];try{tags=JSON.parse(d.tags);}catch{}
  if(tags.length)card.append(node("p",tags.join(", ")));
+ const categoryLabel=node("label","Category");categoryLabel.className="vault-document-category";
+ const categorySelect=node("select");
+ categorySelect.setAttribute("aria-label","Category for "+d.title);
+ categorySelect.append(...cats.map(category=>new Option(category,category)));
+ categorySelect.value=d.category;
+ categorySelect.onchange=async()=>{
+  const category=categorySelect.value;
+  categorySelect.value=d.category;
+  await run(async()=>{await api("/documents/"+d.id,"PATCH",{category});await load();});
+ };
+ categoryLabel.append(categorySelect);
+ card.append(categoryLabel);
  const actions=node("div");actions.className="vault-actions";
  actions.append(link(d.id,"Download original"));
- actions.append(button("Edit",async()=>{const title=prompt("Title",d.title);if(title===null)return;const category=prompt("Category: "+cats.join(" / "),d.category);if(category===null)return;const value=prompt("Tags (comma separated)",tags.join(", "));if(value===null)return;await api("/documents/"+d.id,"PATCH",{title,category,tags:value.split(",").map(x=>x.trim()).filter(Boolean)});await load();}));
+ if(d.status==="ready"){
+  const ask=node("button","Ask about this document");
+  ask.type="button";ask.className="btn btn-ghost";
+  ask.onclick=()=>{showView("ask");$("vaultAskDocument").value=d.id;$("vaultQuestion").focus();};
+  actions.append(ask);
+ }
+ actions.append(button("Edit",async()=>{const title=prompt("Title",d.title);if(title===null)return;const value=prompt("Tags (comma separated)",tags.join(", "));if(value===null)return;await api("/documents/"+d.id,"PATCH",{title,tags:value.split(",").map(x=>x.trim()).filter(Boolean)});await load();}));
  if(d.status==="failed")actions.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
  actions.append(button("Delete",async()=>{if(confirm("Delete this document permanently?")){await api("/documents/"+d.id,"DELETE");await load();}}));
  card.append(actions);list.append(card);
@@ -91,6 +110,10 @@ function schedulePoll(){
 }
 async function load(){
  docs=(await api("/documents")).documents;
+ const scope=$("vaultAskDocument");
+ const selected=scope.value;
+ scope.replaceChildren(new Option("All Vault documents",""),...docs.filter(doc=>doc.status==="ready").map(doc=>new Option(doc.title,doc.id)));
+ if(Array.from(scope.options).some(option=>option.value===selected))scope.value=selected;
  render();
  showRecent();
  schedulePoll();
@@ -98,10 +121,11 @@ async function load(){
 document.addEventListener("visibilitychange",schedulePoll);
 for(const control of root.querySelectorAll("[data-vault-view]"))control.onclick=()=>showView(control.dataset.vaultView);
 for(const [index,category] of cats.entries()){
- const option=node("option",category);option.value=category;$("vaultCategory").append(option);
+ for(const id of ["vaultCategory","vaultUploadCategory","vaultNoteCategory"])$(id).append(new Option(category,category));
  const tile=node("button");
  tile.append(icon(categoryIcons[index]),node("span",category));
  tile.type="button";tile.className="vault-tile";
+ tile.dataset.color=categoryColors[index];
  tile.onclick=()=>{
   $("vaultFilter").value="";
   $("vaultCategory").value=category;
@@ -125,7 +149,7 @@ function chooseFile(photo){
 $("vaultTakePhoto").onclick=()=>chooseFile(true);
 $("vaultChooseFile").onclick=()=>chooseFile(false);
 $("vaultLock").append(icon("lock"));
-$("vaultSend").append(icon("send"));
+$("vaultSend").prepend(icon("send"));
 for(const [id,graphic] of [["vaultTakePhoto","camera"],["vaultChooseFile","upload"],["vaultQuickNote","mic"]]){
  $(id).prepend(icon(graphic));
 }
@@ -146,7 +170,7 @@ $("vaultUpload").onsubmit=e=>{e.preventDefault();run(async()=>{
  await load();
 });};
 $("vaultNote").onsubmit=e=>{e.preventDefault();run(async()=>{
- const job=await api("/note","POST",{text:$("vaultNoteText").value});
+ const job=await api("/note","POST",{text:$("vaultNoteText").value,category:$("vaultNoteCategory").value});
  recentUpload={...job,title:"Note"};
  showRecent();
  e.target.reset();
@@ -289,7 +313,7 @@ $("vaultAsk").onsubmit=e=>{e.preventDefault();run(async()=>{
  resetAnswer();
  $("vaultAnswerActions").hidden=false;
  try{
-  const result=await api("/ask","POST",{question});
+  const result=await api("/ask","POST",{question,documentId:$("vaultAskDocument").value||null});
   if(request===answerRequest)renderAnswer(result,question);
  }catch(error){
   if(request===answerRequest)throw error;

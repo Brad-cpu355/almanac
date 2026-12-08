@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { handleVault } from "../src/vault.js";
+import { askVault } from "../src/vault-ai.js";
 import { consumeVaultJobs, enqueueVault, recoverVaultJobs } from "../src/vault-jobs.js";
 import worker from "../src/worker.js";
 
@@ -15,6 +16,7 @@ const setup = (t, status = "pending") => {
   sql.prepare(`INSERT INTO vault_documents(id,title,r2_key,file_type,file_size,uploaded_by,status)
     VALUES(?, 'Note.txt','vault/file','text/plain',10,'test@example.com',?)`).run(id,status);
   sql.exec(readFileSync(new URL("../migrations/vault/0005_processing_jobs.sql", import.meta.url), "utf8"));
+  sql.exec(readFileSync(new URL("../migrations/vault/0008_selected_category.sql", import.meta.url), "utf8"));
   const prepare = query => ({
     bind: (...args) => {
       const stmt = sql.prepare(query);
@@ -57,11 +59,13 @@ const setup = (t, status = "pending") => {
 
 test("recovery requeues a legacy stalled note and duplicate deliveries index it once", async t => {
   const {env,sql,queued,vectors,consume,doc} = setup(t,"processing");
+  sql.exec("UPDATE vault_documents SET category='Car',category_selected=1");
   await recoverVaultJobs(env);
   assert.deepEqual(queued,[{id}]);
   await Promise.all([consume(),consume()]);
   assert.equal(doc().status,"ready");
   assert.equal(doc().title,"Test");
+  assert.equal(doc().category,"Car");
   assert.equal(doc().processing_attempts,1);
   assert.equal(vectors.size,1);
   assert.equal(sql.prepare("SELECT count(*) AS total FROM vault_chunks").get().total,1);
@@ -158,6 +162,29 @@ test("the development migration preserves existing tasks and enables dated task 
   const tasks = await (await worker.fetch(new Request(url),env)).json();
   assert.equal(tasks.find(entry => entry.id === task.id).dueDate,task.dueDate);
   assert.equal(tasks.find(entry => entry.id === "existing").dueDate,null);
+});
+
+test("Vault answers prioritize an employer mention and include adjacent dates", async t => {
+  const {env,sql}=setup(t,"ready");
+  const unrelated="01000000-0000-4000-8000-000000000002";
+  sql.prepare(`INSERT INTO vault_documents(id,title,r2_key,file_type,file_size,uploaded_by,status)
+    VALUES(?, 'Another document','vault/other','text/plain',10,'test@example.com','ready')`).run(unrelated);
+  const chunk=sql.prepare("INSERT INTO vault_chunks(chunk_id,document_id,chunk_text,chunk_index) VALUES (?,?,?,?)");
+  chunk.run(id+":0",id,"January 2011 to December 2013",0);
+  chunk.run(id+":1",id,"CSC\nSolutions engineer",1);
+  chunk.run(unrelated+":0",unrelated,"A different employer from 2005 to 2008",0);
+  env.VAULT_INDEX.query=async()=>({matches:[{id:unrelated+":0",score:0.99}]});
+  const ai=env.AI.run;
+  env.AI.run=async (model,input)=>{
+    if(input.text)return ai(model,input);
+    const {excerpts}=JSON.parse(input.messages[1].content);
+    assert.ok(excerpts.some(row=>row.chunk_text.includes("CSC")));
+    assert.ok(excerpts.some(row=>row.chunk_text.includes("January 2011")));
+    assert.ok(excerpts.every(row=>row.document===id));
+    return {response:"January 2011 to December 2013 [2]."};
+  };
+  assert.match((await askVault(env,"When did I work at CSC?")).answer,/January 2011/);
+  assert.match((await askVault(env,"When did I work at csc?",id)).answer,/December 2013/);
 });
 
 test("authenticated development task links persist, deduplicate, and reject cross-origin updates", async t => {

@@ -60,9 +60,22 @@
   align-items: center;
   gap: 7px;
   min-height: 72px;
-  border-color: var(--line);
+  color: var(--tile-ink, var(--accent-strong));
+  background: var(--tile-fill, var(--accent-soft));
+  border-color: color-mix(in srgb, currentColor 50%, var(--line));
 }
-.vault-tile:hover, .vault-nav button:hover { background: var(--accent-soft); }
+.vault-tile:hover {
+  background: color-mix(in srgb, currentColor 16%, var(--tile-fill, var(--accent-soft)));
+  border-color: currentColor;
+}
+.vault-tile:active { transform: translateY(1px); }
+.vault-nav button:hover { background: var(--accent-soft); }
+.vault-tile[data-color="personal"] { --tile-ink: var(--cat-personal); --tile-fill: var(--cat-personal-tint); }
+.vault-tile[data-color="school"] { --tile-ink: var(--cat-school); --tile-fill: var(--cat-school-tint); }
+.vault-tile[data-color="work"] { --tile-ink: var(--cat-work); --tile-fill: var(--cat-work-tint); }
+.vault-tile[data-color="family"] { --tile-ink: var(--cat-family); --tile-fill: var(--cat-family-tint); }
+.vault-tile[data-color="lotta"] { --tile-ink: var(--cat-lotta); --tile-fill: var(--cat-lotta-tint); }
+.vault-tile[data-color="other"] { --tile-ink: var(--cat-other); --tile-fill: var(--cat-other-tint); }
 .vault-category-grid .vault-tile { align-items: flex-start; text-align: left; padding-inline: 12px; }
 .vault-section { margin-top: 18px; }
 .vault-section + .vault-section, [data-vault-panel="ask"]:not([hidden]) + [hidden] + .vault-section {
@@ -73,25 +86,16 @@
 #vaultDocs { display: grid; gap: 10px; margin-top: 12px; }
 .vault-shell form { display: grid; gap: 8px; margin-top: 12px; }
 .vault-shell form .btn { justify-self: start; }
-#vaultAsk { position: relative; margin-top: 0; }
+#vaultAsk { margin-top: 0; }
 .vault-card:has(#vaultAsk) h3 { font-size: clamp(1.15rem, 4vw, 1.5rem); margin-bottom: 6px; }
-#vaultAsk textarea { min-height: 48px; padding: 12px 48px 12px 12px; }
+#vaultAsk textarea { min-height: 64px; }
 #vaultSend {
-  display: grid;
-  place-items: center;
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  cursor: pointer;
+  justify-self: stretch;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
 }
-#vaultSend:hover { background: var(--surface-2); }
+.vault-document-category { display: grid; gap: 4px; max-width: 22rem; margin-block: 10px; }
 .vault-shell input, .vault-shell textarea, .vault-shell select {
   width: 100%;
   min-width: 0;

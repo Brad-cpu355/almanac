@@ -619,7 +619,7 @@
 @media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
   </style>
 <link rel="stylesheet" href="/budget-bills.css">
-<link rel="stylesheet" href="./vault.css?v=task-sources">
+<link rel="stylesheet" href="./vault.css?v=categories-and-ask">
 <script type="module" src="/budget-bills.js"></script>
 </head>
 <body>
@@ -836,8 +836,10 @@
           <section class="vault-card">
             <h3><label for="vaultQuestion">What would you like to find?</label></h3>
             <form id="vaultAsk">
-              <textarea id="vaultQuestion" rows="1" required maxlength="2000" placeholder="What NCS paint code did we use in the kitchen?"></textarea>
-              <button id="vaultSend" type="submit" aria-label="Ask the Vault" title="Ask the Vault"></button>
+              <textarea id="vaultQuestion" rows="2" required maxlength="2000" placeholder="What NCS paint code did we use in the kitchen?"></textarea>
+              <label for="vaultAskDocument">Search in</label>
+              <select id="vaultAskDocument"><option value="">All Vault documents</option></select>
+              <button id="vaultSend" class="btn btn-primary" type="submit">Ask the Vault</button>
             </form>
             <div class="vault-actions vault-answer-actions" id="vaultAnswerActions" hidden>
               <button type="button" class="btn btn-ghost" id="vaultAnswerTask" hidden>Create task</button>
@@ -882,11 +884,15 @@
           <form id="vaultUpload" hidden>
             <label id="vaultFileLabel" for="vaultFile">File up to 10 MB</label>
             <input id="vaultFile" name="file" type="file" required>
+            <label for="vaultUploadCategory">Category</label>
+            <select id="vaultUploadCategory" name="category"><option value="">Suggest automatically</option></select>
             <button class="btn btn-primary">Upload</button>
           </form>
           <form id="vaultNote" hidden>
             <label for="vaultNoteText">Quick note (keyboard dictation supported)</label>
             <textarea id="vaultNoteText" required maxlength="50000"></textarea>
+            <label for="vaultNoteCategory">Category</label>
+            <select id="vaultNoteCategory"><option value="">Suggest automatically</option></select>
             <button class="btn btn-primary">Save note</button>
           </form>
           <p id="vaultRecent" role="status" hidden></p>
@@ -3847,6 +3853,6 @@
   });
 })();
 </script>
-<script src="./vault.js?v=task-sources"></script>
+<script src="./vault.js?v=categories-and-ask"></script>
 </body>
 </html>
