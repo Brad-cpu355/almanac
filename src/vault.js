@@ -10,7 +10,7 @@ const validId = /^[a-f0-9-]{36}$/i;
 export async function handleVault(request,env) {
   const url = new URL(request.url);
   const allowed = (env.VAULT_ALLOWED_EMAILS || "").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
-  if (!env.VAULT_ACCESS_ISSUER || !env.VAULT_ACCESS_AUDIENCE || allowed.length !== 2)
+  if (!env.VAULT_ACCESS_ISSUER || !env.VAULT_ACCESS_AUDIENCE || allowed.length !== (env.VAULT_DEVELOPMENT === 'true' ? 1 : 2))
     return json({error:"Vault authentication is not configured"},503);
   const email = (await verifiedAccessEmail(request,env.VAULT_ACCESS_ISSUER,env.VAULT_ACCESS_AUDIENCE))?.trim().toLowerCase();
   if (!email || !allowed.includes(email)) return json({error:"Forbidden"},403);
