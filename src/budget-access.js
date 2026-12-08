@@ -29,12 +29,15 @@ async function keysFor(issuer) {
     signingKeys = fetch(issuer + "/cdn-cgi/access/certs", {
       redirect: "error", signal: AbortSignal.timeout(5000),
     }).then(async response => {
-      if (!response.ok) throw new Error("Access signing keys unavailable");
-      const { keys } = await response.json();
-      if (!Array.isArray(keys) || !keys.length) throw new Error("Invalid Access signing keys");
+      if (!response.ok) throw new Error("http-" + response.status);
+      let payload;
+      try { payload = await response.json(); } catch { throw new Error("invalid-json"); }
+      const { keys } = payload;
+      if (!Array.isArray(keys) || !keys.length) throw new Error("empty-keys");
       return keys;
     }).catch(error => {
       signingKeys = undefined;
+      console.warn("Access certificate fetch failed", /^(http-\d{3}|invalid-json|empty-keys)$/.test(error.message) ? error.message : error.name === "TimeoutError" ? "timeout" : "fetch-error");
       if (issuer === fallbackIssuer && Date.now() < fallbackUntil) return fallbackKeys;
       throw error;
     });
