@@ -1,3 +1,4 @@
+import { ingestVault, askVault } from "./vault-ai.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 
 const categories = new Set(["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Other"]);
@@ -18,6 +19,21 @@ export async function handleVault(request,env) {
     return json({error:"Invalid request origin"},403);
   try {
     const path = url.pathname.slice("/api/vault".length);
+    if (request.method === "POST" && path === "/ask") {
+      if (!env.AI || !env.VAULT_INDEX) return json({error:"AI unavailable"},503);
+      const body = await request.json();
+      if (typeof body.question !== "string" || !body.question.trim() || body.question.length > 2000) return json({error:"Invalid question"},400);
+      return json(await askVault(env,body.question.trim()));
+    }
+    const retry = path.match(/^\/retry\/([^/]+)$/);
+    if (request.method === "POST" && retry && validId.test(retry[1])) {
+      if (!env.AI || !env.VAULT_INDEX) return json({error:"AI unavailable"},503);
+      const doc = await env.DB.prepare("SELECT status FROM vault_documents WHERE id=?").bind(retry[1]).first();
+      if (!doc) return json({error:"Not found"},404);
+      if (!["pending","failed"].includes(doc.status)) return json({error:"Document cannot be retried"},409);
+      await ingestVault(env,retry[1]);
+      return json(await env.DB.prepare("SELECT id,status FROM vault_documents WHERE id=?").bind(retry[1]).first());
+    }
     if (request.method === "GET" && path === "/documents") {
       const {results} = await env.DB.prepare("SELECT id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status FROM vault_documents WHERE status != 'deleting' ORDER BY created_at DESC LIMIT 200").all();
       return json({documents:results});
@@ -45,12 +61,24 @@ export async function handleVault(request,env) {
         await env.VAULT_FILES.delete(key);
         throw error;
       }
-      return json({id,status:"pending"},201);
+      if (env.AI && env.VAULT_INDEX) await ingestVault(env,id);
+      return json(await env.DB.prepare("SELECT id,status FROM vault_documents WHERE id=?").bind(id).first(),201);
     }
     const match = path.match(/^\/(files|documents)\/([^/]+)$/);
     if (match && validId.test(match[2])) {
-      const doc = await env.DB.prepare("SELECT * FROM vault_documents WHERE id=? AND status != 'deleting'").bind(match[2]).first();
+      const doc = await env.DB.prepare("SELECT * FROM vault_documents WHERE id=?").bind(match[2]).first();
       if (!doc) return json({error:"Not found"},404);
+      if (request.method === "DELETE" && match[1] === "documents") {
+        if (!env.VAULT_INDEX) return json({error:"Index unavailable"},503);
+        const claim=await env.DB.prepare("UPDATE vault_documents SET status='deleting' WHERE id=? AND status!='processing'").bind(doc.id).run();
+        if (!claim.meta.changes) return json({error:"Document is processing"},409);
+        const {results}=await env.DB.prepare("SELECT chunk_id FROM vault_chunks WHERE document_id=?").bind(doc.id).all();
+        if(results.length) await env.VAULT_INDEX.deleteByIds(results.map(c=>c.chunk_id));
+        await env.VAULT_FILES.delete(doc.r2_key);
+        await env.DB.batch([env.DB.prepare("DELETE FROM vault_chunks WHERE document_id=?").bind(doc.id),env.DB.prepare("DELETE FROM vault_documents WHERE id=?").bind(doc.id)]);
+        return json({ok:true});
+      }
+      if (doc.status === "deleting") return json({error:"Deletion pending"},409);
       if (request.method === "GET" && match[1] === "files") {
         const object = await env.VAULT_FILES.get(doc.r2_key);
         if (!object) return json({error:"File not found"},404);
