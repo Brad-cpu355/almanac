@@ -28,6 +28,7 @@ jobs:
           npx wrangler r2 bucket info almanac-vault-dev || npx wrangler r2 bucket create almanac-vault-dev
           npx wrangler r2 bucket info almanac-vault-dev
       - name: Ensure development vector index
+        if: success() || failure()
         run: |
           npx wrangler vectorize get almanac-vault-dev || npx wrangler vectorize create almanac-vault-dev --dimensions=1024 --metric=cosine
           npx wrangler vectorize get almanac-vault-dev
