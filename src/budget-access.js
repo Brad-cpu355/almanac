@@ -27,8 +27,9 @@ function decode(segment) {
 async function keysFor(issuer) {
   if (!signingKeys || Date.now() >= refreshAfter) {
     signingKeys = fetch(issuer + "/cdn-cgi/access/certs", {
-      redirect: "error", signal: AbortSignal.timeout(5000),
+      redirect: "manual", signal: AbortSignal.timeout(10000),
     }).then(async response => {
+      if (response.status >= 300 && response.status < 400) throw new Error("redirect-" + response.status);
       if (!response.ok) throw new Error("http-" + response.status);
       let payload;
       try { payload = await response.json(); } catch { throw new Error("invalid-json"); }
@@ -37,7 +38,8 @@ async function keysFor(issuer) {
       return keys;
     }).catch(error => {
       signingKeys = undefined;
-      console.warn("Access certificate fetch failed", /^(http-\d{3}|invalid-json|empty-keys)$/.test(error.message) ? error.message : error.name === "TimeoutError" ? "timeout" : "fetch-error");
+      const detail = String(error.message || "unknown").replace(/https?:\/\/[^\s]+/g, "[url]").replace(/[\r\n]/g, " ").slice(0, 180);
+      console.warn("Access certificate fetch failed", error.name, detail);
       if (issuer === fallbackIssuer && Date.now() < fallbackUntil) return fallbackKeys;
       throw error;
     });
