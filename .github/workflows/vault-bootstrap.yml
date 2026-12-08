@@ -1,0 +1,25 @@
+name: Bootstrap private Vault Worker
+on:
+  push:
+    branches: [feature/family-document-vault]
+    paths: ['.github/workflows/vault-bootstrap.yml']
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Register inaccessible placeholder Worker
+        run: |
+          mkdir -p .vault-bootstrap
+          printf 'export default { fetch() { return new Response("Not available", {status: 403}); } };\n' > .vault-bootstrap/worker.mjs
+          printf 'name = "almanac-dev"\nmain = "worker.mjs"\ncompatibility_date = "2024-09-23"\nworkers_dev = false\npreview_urls = false\n' > .vault-bootstrap/wrangler.toml
+          npx wrangler deploy --config .vault-bootstrap/wrangler.toml
