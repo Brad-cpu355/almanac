@@ -634,7 +634,7 @@
         <button type="button" data-view="year">Year</button>
         <button type="button" data-view="school" class="review-tab"><span>School</span><span id="schoolTabBadge" class="review-badge" hidden></span></button>
         <button type="button" data-view="personal" class="review-tab"><span>Personal</span><span id="personalTabBadge" class="review-badge" hidden></span></button>
-        <button type="button" data-view="lists">Lists</button>
+        <button type="button" data-view="lists" class="review-tab"><span>Lists</span><span id="shoppingTabBadge" class="review-badge" aria-hidden="true" hidden></span></button>
       </div>
       <div class="quick-add">
         <button type="button" class="btn btn-primary" id="addBtn" aria-expanded="false" aria-controls="quickAddOptions">+ Add event/Task</button>
@@ -1305,8 +1305,8 @@
     if(v==="school") renderSchoolTab();
     if(v==="lists" || v==="agenda") {
       renderLists();
-      refreshLists().catch(function(){});
     }
+    if(!listSaving) refreshLists().catch(function(){});
     if(v==="year"){
       renderYear();
       scrollToCurrentMonth();
@@ -1411,7 +1411,17 @@
     var shopping = checklists.find(function(list){ return list.id === "shopping"; });
     var jump = document.getElementById("shoppingJump");
     jump.hidden = !shopping || shopping.locked;
-    jump.textContent = jump.hidden ? "" : shopping.name + " · " + shopping.items.filter(function(item){ return !item.checked; }).length + " left";
+    var remaining = jump.hidden ? 0 : shopping.items.filter(function(item){ return !item.checked; }).length;
+    jump.textContent = jump.hidden ? "" : shopping.name + " · " + remaining + " left";
+
+    var badge = document.getElementById("shoppingTabBadge");
+    badge.hidden = remaining === 0;
+    badge.textContent = remaining || "";
+    if(remaining){
+      badge.parentElement.setAttribute("aria-label", "Lists, " + remaining + " unchecked " + shopping.name + (remaining === 1 ? " item" : " items"));
+    }else{
+      badge.parentElement.removeAttribute("aria-label");
+    }
 
     var selected = checklists.find(function(list){ return list.id === activeListId; }) || checklists[0];
     var needsPassword = selected?.locked && !selected.unlocked;
@@ -1596,7 +1606,7 @@
   window.addEventListener("pagehide", forgetListUnlock);
   document.addEventListener("visibilitychange", function(){
     if(document.hidden && UI.view === "lists") forgetListUnlock();
-    if(!document.hidden && !listSaving && (UI.view === "lists" || UI.view === "agenda"))
+    if(!document.hidden && !listSaving)
       refreshLists().catch(function(){});
   });
 
