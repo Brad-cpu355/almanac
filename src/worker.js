@@ -33,8 +33,12 @@ export default {
   },
   async fetch(request, env, ctx) {
     if (env.VAULT_DEVELOPMENT === "true") {
-      const email = await verifiedAccessEmail(request, env.VAULT_ACCESS_ISSUER, env.VAULT_ACCESS_AUDIENCE);
-      if (!email || email.toLowerCase() !== env.VAULT_ALLOWED_EMAILS) return new Response("Forbidden", {status:403,headers:{"Cache-Control":"no-store"}});
+      const stages = [];
+      const email = await verifiedAccessEmail(request, env.VAULT_ACCESS_ISSUER, env.VAULT_ACCESS_AUDIENCE, stage => stages.push(stage));
+      if (!email || email.toLowerCase() !== env.VAULT_ALLOWED_EMAILS) {
+        console.warn("Vault development access denied", email ? "allowlist" : stages.join(","));
+        return new Response("Forbidden", {status:403,headers:{"Cache-Control":"no-store"}});
+      }
     }
     const url = new URL(request.url);
     if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);
