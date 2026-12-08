@@ -127,7 +127,12 @@
 .vault-meta { color: var(--ink-soft); }
 .vault-card p { margin: 8px 0; }
 
+@media (max-width: 520px) {
+  .vault-nav button { padding-inline: 3px; font-size: .8rem; }
+  .vault-tile { font-size: .86rem; }
+  #vaultAsk textarea { min-height: 65px; }
+}
+
 @media (max-width: 380px) {
   .vault-filters { grid-template-columns: 1fr; }
-  .vault-nav button, .vault-tile { font-size: .85rem; }
 }
