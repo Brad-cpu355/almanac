@@ -324,7 +324,14 @@
   #taskDetails h2,#taskDetails h3{margin:0 0 8px}
   #taskDetails li{margin-block:8px}
   #taskSourcePicker{display:grid;gap:8px;margin-block:12px}
-  #taskSourcePicker select{width:100%;min-width:0}
+  #taskSourceSearch{width:100%;min-width:0}
+  #taskSourceChoices{display:grid;gap:8px;max-height:42dvh;overflow:auto;padding:3px}
+  .task-source-choice{border:1px solid var(--line);border-radius:8px;padding:10px}
+  .task-source-choice:has(input:checked){background:var(--accent-soft);border-color:var(--accent)}
+  .task-source-choice label{display:flex;align-items:flex-start;gap:8px;cursor:pointer}
+  .task-source-choice label span{min-width:0}
+  .task-source-choice small,.task-source-summary,#taskSourceLinks small{display:block;color:var(--ink-soft);margin-top:4px}
+  .task-source-choice a{display:inline-block;margin:6px 0 0 24px}
   .task-row-meta{
     grid-column:1 / -1;display:grid;grid-template-columns:minmax(0,1fr) auto;
     align-items:end;gap:8px;padding-left:32px;
@@ -718,8 +725,10 @@
             <h3 id="taskSourcesHeading">Vault documents</h3>
             <ul id="taskSourceLinks"></ul>
             <form id="taskSourcePicker" hidden>
-              <label for="taskSourceSelect">Link a Vault document</label>
-              <select id="taskSourceSelect" required></select>
+              <label for="taskSourceSearch">Find a Vault document</label>
+              <input id="taskSourceSearch" class="task-input" type="search" placeholder="Search title, summary, category, or date">
+              <div id="taskSourceChoices" role="group" aria-label="Matching Vault documents"></div>
+              <p id="taskSourceMatches" class="hint" role="status" hidden></p>
               <button type="submit" class="btn btn-ghost">Link document</button>
             </form>
             <p id="taskSourceStatus" role="status"></p>
@@ -3324,11 +3333,14 @@
   };
   var taskDialog=document.getElementById("taskDetails");
   var taskPicker=document.getElementById("taskSourcePicker");
-  var taskSourceSelect=document.getElementById("taskSourceSelect");
+  var taskSourceSearch=document.getElementById("taskSourceSearch");
+  var taskSourceChoices=document.getElementById("taskSourceChoices");
+  var taskSourceMatches=document.getElementById("taskSourceMatches");
   var taskSourceStatus=document.getElementById("taskSourceStatus");
   var taskSourceLinks=document.getElementById("taskSourceLinks");
   var taskDetailsId;
   var taskDialogVersion=0;
+  var availableTaskSources=[];
   function taskDateLabel(date){
     return new Date(date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
   }
@@ -3337,6 +3349,56 @@
     if(!response.ok)throw Error("Vault documents are unavailable");
     return response.json();
   }
+  function taskSourcePreview(doc,linked=false){
+    var title=document.createElement(linked?"a":"strong");
+    title.textContent=doc.title;
+    if(linked)title.href="/api/vault/files/"+encodeURIComponent(doc.id);
+    var details=document.createElement("span");
+    details.append(title);
+    var uploaded=doc.created_at?.slice(0,10);
+    var meta=document.createElement("small");
+    meta.textContent=[doc.category,uploaded&&"Added "+taskDateLabel(uploaded),
+      doc.original_filename!==doc.title?doc.original_filename:null].filter(Boolean).join(" · ");
+    details.append(meta);
+    if(doc.summary){
+      var summary=document.createElement("span");
+      summary.className="task-source-summary";
+      summary.textContent=doc.summary;
+      details.append(summary);
+    }
+    return details;
+  }
+  function renderTaskSourceChoices(){
+    var terms=taskSourceSearch.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    var matches=availableTaskSources.filter(doc=>{
+      var uploaded=doc.created_at?.slice(0,10);
+      var text=[doc.title,doc.summary,doc.category,doc.original_filename,doc.tags,uploaded,
+        uploaded&&taskDateLabel(uploaded)].join(" ").toLowerCase();
+      return terms.every(term=>text.includes(term));
+    });
+    taskSourceChoices.replaceChildren();
+    for(var doc of matches){
+      var choice=document.createElement("article");
+      choice.className="task-source-choice";
+      var label=document.createElement("label");
+      var radio=document.createElement("input");
+      radio.type="radio";
+      radio.name="documentId";
+      radio.value=doc.id;
+      radio.required=true;
+      label.append(radio,taskSourcePreview(doc));
+      var original=document.createElement("a");
+      original.href="/api/vault/files/"+encodeURIComponent(doc.id);
+      original.textContent="Download original";
+      original.setAttribute("aria-label","Download original: "+doc.title);
+      choice.append(label,original);
+      taskSourceChoices.append(choice);
+    }
+    taskSourceMatches.hidden=matches.length>0;
+    taskSourceMatches.textContent=matches.length?"":"No matching Vault documents.";
+    taskPicker.querySelector("button").disabled=!matches.length;
+  }
+  taskSourceSearch.addEventListener("input",renderTaskSourceChoices);
   async function renderTaskSources(task,version){
     var ids=task.vaultDocumentIds;
     document.getElementById("taskDetailsSources").hidden=!Array.isArray(ids);
@@ -3347,25 +3409,21 @@
     taskSourceStatus.textContent="Loading Vault documents…";
     try{
       var {documents}=await vaultTaskDocumentRequest("documents");
-      var titles=new Map(documents.map(doc=>[doc.id,doc.title]));
-      await Promise.all(ids.filter(id=>!titles.has(id)).map(async id=>{
-        try{titles.set(id,(await vaultTaskDocumentRequest("documents/"+encodeURIComponent(id))).document.title);}
+      var byId=new Map(documents.map(doc=>[doc.id,doc]));
+      await Promise.all(ids.filter(id=>!byId.has(id)).map(async id=>{
+        try{byId.set(id,(await vaultTaskDocumentRequest("documents/"+encodeURIComponent(id))).document);}
         catch{}
       }));
       if(version!==taskDialogVersion||!taskDialog.open)return;
       for(var id of ids){
         var item=document.createElement("li");
-        if(titles.has(id)){
-          var link=document.createElement("a");
-          link.href="/api/vault/files/"+encodeURIComponent(id);
-          link.textContent=titles.get(id);
-          item.append(link);
-        }else item.textContent="Vault document unavailable";
+        if(byId.has(id))item.append(taskSourcePreview(byId.get(id),true));
+        else item.textContent="Vault document unavailable";
         taskSourceLinks.append(item);
       }
-      var choices=documents.filter(doc=>!ids.includes(doc.id));
-      taskSourceSelect.replaceChildren(new Option("Choose a document",""),...choices.map(doc=>new Option(doc.title,doc.id)));
-      taskPicker.hidden=!choices.length||ids.length>=10;
+      availableTaskSources=documents.filter(doc=>!ids.includes(doc.id));
+      renderTaskSourceChoices();
+      taskPicker.hidden=!availableTaskSources.length||ids.length>=10;
       taskSourceStatus.textContent=ids.length?"":"No Vault documents linked.";
     }catch(error){
       if(version===taskDialogVersion&&taskDialog.open)taskSourceStatus.textContent=error.message;
@@ -3373,6 +3431,7 @@
   }
   function openTaskDetails(task){
     taskDetailsId=task.id;
+    taskSourceSearch.value="";
     document.getElementById("taskDetailsTitle").textContent=task.text;
     document.getElementById("taskDetailsStatus").textContent=task.done?"Completed":"Open";
     document.getElementById("taskDetailsDue").textContent=task.dueDate?"Due "+taskDateLabel(task.dueDate):"No due date";
@@ -3382,10 +3441,10 @@
   taskPicker.addEventListener("submit",async function(event){
     event.preventDefault();
     var task=generalTasks.find(task=>task.id===taskDetailsId);
-    var id=taskSourceSelect.value;
-    if(!task||!id||taskSourceSelect.disabled)return;
+    var id=new FormData(taskPicker).get("documentId");
+    if(!task||!id||taskSourceSearch.disabled)return;
     var version=taskDialogVersion;
-    taskSourceSelect.disabled=true;
+    taskSourceSearch.disabled=true;
     taskPicker.querySelector("button").disabled=true;
     try{
       var updated=await generalTaskRequest("/"+encodeURIComponent(task.id),{
@@ -3397,8 +3456,8 @@
     }catch(error){
       if(version===taskDialogVersion&&taskDialog.open)taskSourceStatus.textContent=error.message;
     }finally{
-      taskSourceSelect.disabled=false;
-      taskPicker.querySelector("button").disabled=false;
+      taskSourceSearch.disabled=false;
+      taskPicker.querySelector("button").disabled=!taskSourceChoices.children.length;
     }
   });
   async function loadGeneralTasks(){
