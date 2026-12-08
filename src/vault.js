@@ -43,6 +43,25 @@ export async function handleVault(request,env) {
       return json(job,202);
     }
     if (request.method === "GET" && path === "/documents") {
+      if (url.searchParams.has("text")) {
+        const query = url.searchParams.get("text").trim();
+        if (query.length > 120) return json({error:"Search text is too long"},400);
+        const terms = [...new Set(query.split(/\s+/).filter(Boolean))].slice(0,8);
+        if (!terms.length) return json({documents:[]});
+        const columns = publicDocumentFields.split(",").map(field => "d."+field).join(",");
+        const conditions = terms.map(() => "instr(lower(c.chunk_text),lower(?))>0").join(" AND ");
+        const {results} = await env.DB.prepare(`
+          WITH matches AS (
+            SELECT document_id,min(chunk_index) AS chunk_index FROM vault_chunks c
+            WHERE ${conditions} GROUP BY document_id
+          )
+          SELECT ${columns},substr(c.chunk_text,max(1,instr(lower(c.chunk_text),lower(?))-45),150) AS text_match
+          FROM matches m JOIN vault_documents d ON d.id=m.document_id
+          JOIN vault_chunks c ON c.document_id=m.document_id AND c.chunk_index=m.chunk_index
+          WHERE d.status='ready' ORDER BY d.created_at DESC,d.id LIMIT 40
+        `).bind(...terms,terms[0]).all();
+        return json({documents:results});
+      }
       const {results} = await env.DB.prepare(`SELECT ${publicDocumentFields} FROM vault_documents WHERE status != 'deleting' ORDER BY created_at DESC LIMIT 200`).all();
       return json({documents:results});
     }

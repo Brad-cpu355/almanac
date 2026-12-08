@@ -176,6 +176,7 @@ test("authenticated development task links persist, deduplicate, and reject cros
   t.mock.method(globalThis,"fetch",async()=>Response.json({keys:[key]}));
   const env={
     VAULT_DEVELOPMENT:"true",VAULT_ACCESS_ISSUER:issuer,VAULT_ACCESS_AUDIENCE:audience,VAULT_ALLOWED_EMAILS:email,
+    VAULT_FILES:{},
     DB:{
       prepare(query){
         const stmt=sql.prepare(query);
@@ -206,4 +207,15 @@ test("authenticated development task links persist, deduplicate, and reject cros
   }
   const tasks=await (await request("")).json();
   assert.deepEqual(tasks.find(item=>item.id===existing.id).vaultDocumentIds,[id]);
+
+  sql.prepare("INSERT INTO vault_chunks(chunk_id,document_id,chunk_text,chunk_index) VALUES (?,?,?,0)")
+    .run(id+":0",id,"Parkster parking invoice for a test vehicle.");
+  const searchUrl=origin+"/api/vault/documents?text=parkster";
+  assert.equal((await worker.fetch(new Request(searchUrl),env)).status,403);
+  const search=()=>worker.fetch(new Request(searchUrl,{headers:{"Cf-Access-Jwt-Assertion":token}}),env);
+  const matches=(await (await search()).json()).documents;
+  assert.deepEqual(matches.map(document=>document.id),[id]);
+  assert.match(matches[0].text_match,/Parkster/);
+  sql.exec("UPDATE vault_documents SET status='failed'");
+  assert.deepEqual((await (await search()).json()).documents,[]);
 });

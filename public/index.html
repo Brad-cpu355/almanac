@@ -726,7 +726,7 @@
             <ul id="taskSourceLinks"></ul>
             <form id="taskSourcePicker" hidden>
               <label for="taskSourceSearch">Find a Vault document</label>
-              <input id="taskSourceSearch" class="task-input" type="search" placeholder="Search title, summary, category, or date">
+              <input id="taskSourceSearch" class="task-input" type="search" maxlength="120" placeholder="Search filenames or document text">
               <div id="taskSourceChoices" role="group" aria-label="Matching Vault documents"></div>
               <p id="taskSourceMatches" class="hint" role="status" hidden></p>
               <button type="submit" class="btn btn-ghost">Link document</button>
@@ -3341,11 +3341,14 @@
   var taskDetailsId;
   var taskDialogVersion=0;
   var availableTaskSources=[];
+  var linkedTaskSources=[];
+  var taskTextSearchTimer;
+  var taskTextSearchAbort;
   function taskDateLabel(date){
     return new Date(date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
   }
-  async function vaultTaskDocumentRequest(path){
-    var response=await fetch("/api/vault/"+path,{cache:"no-store"});
+  async function vaultTaskDocumentRequest(path,signal){
+    var response=await fetch("/api/vault/"+path,{cache:"no-store",signal});
     if(!response.ok)throw Error("Vault documents are unavailable");
     return response.json();
   }
@@ -3366,9 +3369,14 @@
       summary.textContent=doc.summary;
       details.append(summary);
     }
+    if(doc.text_match){
+      var excerpt=document.createElement("small");
+      excerpt.textContent="Text match · "+doc.text_match;
+      details.append(excerpt);
+    }
     return details;
   }
-  function renderTaskSourceChoices(){
+  function renderTaskSourceChoices(textMatches=[],message=""){
     var terms=taskSourceSearch.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
     var matches=availableTaskSources.filter(doc=>{
       var uploaded=doc.created_at?.slice(0,10);
@@ -3376,8 +3384,11 @@
         uploaded&&taskDateLabel(uploaded)].join(" ").toLowerCase();
       return terms.every(term=>text.includes(term));
     });
+    var chosen=new FormData(taskPicker).get("documentId");
+    var byId=new Map(matches.map(doc=>[doc.id,doc]));
+    for(var doc of textMatches)if(!linkedTaskSources.includes(doc.id))byId.set(doc.id,doc);
     taskSourceChoices.replaceChildren();
-    for(var doc of matches){
+    for(var doc of byId.values()){
       var choice=document.createElement("article");
       choice.className="task-source-choice";
       var label=document.createElement("label");
@@ -3386,6 +3397,7 @@
       radio.name="documentId";
       radio.value=doc.id;
       radio.required=true;
+      radio.checked=doc.id===chosen;
       label.append(radio,taskSourcePreview(doc));
       var original=document.createElement("a");
       original.href="/api/vault/files/"+encodeURIComponent(doc.id);
@@ -3394,13 +3406,36 @@
       choice.append(label,original);
       taskSourceChoices.append(choice);
     }
-    taskSourceMatches.hidden=matches.length>0;
-    taskSourceMatches.textContent=matches.length?"":"No matching Vault documents.";
-    taskPicker.querySelector("button").disabled=!matches.length;
+    taskSourceMatches.hidden=!message&&byId.size>0;
+    taskSourceMatches.textContent=message||(byId.size?"":"No matching Vault documents.");
+    taskPicker.querySelector("button").disabled=!byId.size||taskSourceSearch.disabled;
   }
-  taskSourceSearch.addEventListener("input",renderTaskSourceChoices);
+  function searchTaskSources(){
+    clearTimeout(taskTextSearchTimer);
+    taskTextSearchAbort?.abort();
+    var query=taskSourceSearch.value.trim();
+    if(query.length<2){renderTaskSourceChoices();return;}
+    var request=new AbortController();
+    taskTextSearchAbort=request;
+    renderTaskSourceChoices([],"Searching document text…");
+    taskTextSearchTimer=setTimeout(async()=>{
+      try{
+        var {documents}=await vaultTaskDocumentRequest("documents?text="+encodeURIComponent(query),request.signal);
+        if(!request.signal.aborted&&taskDialog.open)renderTaskSourceChoices(documents);
+      }catch(error){
+        if(!request.signal.aborted&&taskDialog.open)renderTaskSourceChoices([],"Could not search document text. Try again.");
+      }
+    },250);
+  }
+  taskSourceSearch.addEventListener("input",searchTaskSources);
+  taskDialog.addEventListener("close",()=>{
+    clearTimeout(taskTextSearchTimer);
+    taskTextSearchAbort?.abort();
+  });
   async function renderTaskSources(task,version){
     var ids=task.vaultDocumentIds;
+    clearTimeout(taskTextSearchTimer);
+    taskTextSearchAbort?.abort();
     document.getElementById("taskDetailsSources").hidden=!Array.isArray(ids);
     taskSourceLinks.replaceChildren();
     taskPicker.hidden=true;
@@ -3421,9 +3456,10 @@
         else item.textContent="Vault document unavailable";
         taskSourceLinks.append(item);
       }
+      linkedTaskSources=ids;
       availableTaskSources=documents.filter(doc=>!ids.includes(doc.id));
-      renderTaskSourceChoices();
       taskPicker.hidden=!availableTaskSources.length||ids.length>=10;
+      searchTaskSources();
       taskSourceStatus.textContent=ids.length?"":"No Vault documents linked.";
     }catch(error){
       if(version===taskDialogVersion&&taskDialog.open)taskSourceStatus.textContent=error.message;
