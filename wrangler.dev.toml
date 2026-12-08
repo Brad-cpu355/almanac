@@ -33,3 +33,7 @@ VAULT_DEVELOPMENT = "true"
 VAULT_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"
 VAULT_ACCESS_AUDIENCE = "432e7f0edce4aca49d83c68715422b0088bcea8ee536f7104281b84eee366d7c"
 VAULT_ALLOWED_EMAILS = "brad11man@gmail.com"
+
+[observability.logs]
+enabled = true
+invocation_logs = false
