@@ -1,6 +1,7 @@
 name = "almanac"
 main = "src/worker.js"
 compatibility_date = "2024-09-23"
+preview_urls = false
 
 # Static frontend
 [assets]
@@ -13,6 +14,30 @@ run_worker_first = true
 binding = "DB"
 database_name = "almanac-db"
 database_id = "0ccee185-278b-482c-a17b-5e53f8735a30"
+migrations_dir = "migrations/vault"
+# Production already has the due_date column added by the development repair.
+migrations_pattern = "migrations/vault/{0005_processing_jobs,0007_task_vault_sources,0008_selected_category}.sql"
+
+[[r2_buckets]]
+binding = "VAULT_FILES"
+bucket_name = "almanac-vault"
+
+[[vectorize]]
+binding = "VAULT_INDEX"
+index_name = "almanac-vault"
+
+[ai]
+binding = "AI"
+
+[[queues.producers]]
+binding = "VAULT_QUEUE"
+queue = "almanac-vault"
+
+[[queues.consumers]]
+queue = "almanac-vault"
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 3
 
 # Preview configuration
 [[previews.d1_databases]]
@@ -26,7 +51,7 @@ service_id = "01a21c44-b7a5-7b03-95bf-4737bf456d9f"
 
 [triggers]
 # The Worker selects 14:00 and 18:00 Europe/Stockholm, including daylight saving time.
-crons = ["0 12,13 * * *", "0 16,17 * * *"]
+crons = ["0 12,13 * * *", "0 16,17 * * *", "* * * * *"]
 
 [[services]]
 binding = "BUDGET_BILLS"
@@ -36,3 +61,6 @@ entrypoint = "AlmanacBills"
 [vars]
 BUDGET_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"
 BUDGET_ACCESS_AUDIENCE = "19b6c207108c7bb66e94c8dd796ca862be9da2f39c767d13fb46bebb25d168e6"
+VAULT_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"
+VAULT_ACCESS_AUDIENCE = "19b6c207108c7bb66e94c8dd796ca862be9da2f39c767d13fb46bebb25d168e6"
+# VAULT_ALLOWED_EMAILS is a Worker secret.

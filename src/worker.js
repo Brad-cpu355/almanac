@@ -1,5 +1,5 @@
 import { verifiedAccessEmail } from "./budget-access.js";
-import { handleVault } from "./vault.js";
+import { handleVault, vaultAccess } from "./vault.js";
 import { consumeVaultJobs, recoverVaultJobs, vaultId } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
@@ -27,7 +27,7 @@ export default {
     await consumeVaultJobs(batch, env);
   },
   async scheduled(event, env) {
-    if (env.VAULT_DEVELOPMENT === "true") return recoverVaultJobs(env);
+    if (event.cron === "* * * * *" && env.VAULT_QUEUE) return recoverVaultJobs(env);
     const hour = stockholmHour.format(event.scheduledTime);
     if (hour === "14") {
       await runWashSchedule(env, event.scheduledTime);
@@ -471,8 +471,9 @@ async function emailToTask(db, table, body){
 }
 
 async function taskVaultSources(request, env, values) {
-  if (env.VAULT_DEVELOPMENT !== "true") throw new ValidationError("Vault source links are unavailable");
-  if (request.headers.get("Origin") !== new URL(request.url).origin) return null;
+  const email=await vaultAccess(request,env);
+  if(email instanceof Response)return email;
+  if (request.headers.get("Origin") !== new URL(request.url).origin) return json({error:"Invalid request origin"},403);
   if (!Array.isArray(values) || values.length > 10 || values.some(id => typeof id !== "string" || !vaultId.test(id)))
     throw new ValidationError("Choose up to 10 Vault documents");
   const ids = [...new Set(values)];
@@ -488,9 +489,10 @@ async function taskVaultSources(request, env, values) {
 async function handleTasks(request, env, id) {
   if (request.method === "GET" && !id) {
     const {results}=await env.DB.prepare("SELECT * FROM tasks ORDER BY done ASC, created_at DESC").all();
+    const showVaultSources=env.VAULT_ACCESS_AUDIENCE && typeof await vaultAccess(request,env) === "string";
     return json(results.map(r=>({
       id:r.id,text:r.text,done:!!r.done,createdAt:r.created_at,completedAt:r.completed_at,dueDate:r.due_date || null,
-      ...(env.VAULT_DEVELOPMENT === "true" && {vaultDocumentIds:JSON.parse(r.vault_document_ids || "[]")}),
+      ...(showVaultSources && {vaultDocumentIds:JSON.parse(r.vault_document_ids || "[]")}),
     })));
   }
   if (request.method === "POST" && !id) {
@@ -502,7 +504,7 @@ async function handleTasks(request, env, id) {
     const task={id:taskId,text:value,done:false,createdAt:now,completedAt:null,dueDate};
     if (Object.hasOwn(body,"vaultDocumentIds")) {
       const ids=await taskVaultSources(request,env,body.vaultDocumentIds);
-      if (!ids) return json({error:"Invalid request origin"},403);
+      if (ids instanceof Response) return ids;
       await env.DB.prepare("INSERT INTO tasks (id,text,done,created_at,completed_at,due_date,vault_document_ids) VALUES (?,?,0,?,NULL,?,?)")
         .bind(taskId,value,now,dueDate,JSON.stringify(ids)).run();
       return json({...task,vaultDocumentIds:ids},201);
@@ -514,7 +516,7 @@ async function handleTasks(request, env, id) {
     const body=await request.json().catch(()=>({}));
     if (Object.hasOwn(body,"addVaultDocumentId")) {
       const ids=await taskVaultSources(request,env,[body.addVaultDocumentId]);
-      if (!ids) return json({error:"Invalid request origin"},403);
+      if (ids instanceof Response) return ids;
       const task=await env.DB.prepare(`
         UPDATE tasks SET vault_document_ids=CASE WHEN json_array_length(vault_document_ids)<10
           AND NOT EXISTS (SELECT 1 FROM json_each(vault_document_ids) WHERE value=?)

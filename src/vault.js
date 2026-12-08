@@ -8,13 +8,18 @@ const limit = 10 * 1024 * 1024;
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
 const publicDocumentFields = "id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status,processing_error";
 
-export async function handleVault(request,env) {
-  const url = new URL(request.url);
-  const allowed = (env.VAULT_ALLOWED_EMAILS || "").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean);
-  if (!env.VAULT_ACCESS_ISSUER || !env.VAULT_ACCESS_AUDIENCE || allowed.length !== (env.VAULT_DEVELOPMENT === 'true' ? 1 : 2))
+export async function vaultAccess(request,env) {
+  const allowed = new Set((env.VAULT_ALLOWED_EMAILS || "").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
+  if (!env.VAULT_ACCESS_ISSUER || !env.VAULT_ACCESS_AUDIENCE || allowed.size !== (env.VAULT_DEVELOPMENT === 'true' ? 1 : 2))
     return json({error:"Vault authentication is not configured"},503);
   const email = (await verifiedAccessEmail(request,env.VAULT_ACCESS_ISSUER,env.VAULT_ACCESS_AUDIENCE))?.trim().toLowerCase();
-  if (!email || !allowed.includes(email)) return json({error:"Forbidden"},403);
+  return email && allowed.has(email) ? email : json({error:"Forbidden"},403);
+}
+
+export async function handleVault(request,env) {
+  const url = new URL(request.url);
+  const email = await vaultAccess(request,env);
+  if (email instanceof Response) return email;
   if (!env.VAULT_FILES || !env.DB) return json({error:"Vault storage is not configured"},503);
   if (!["GET","HEAD"].includes(request.method) && request.headers.get("Origin") !== url.origin)
     return json({error:"Invalid request origin"},403);
