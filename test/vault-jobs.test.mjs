@@ -246,10 +246,14 @@ test("authenticated development task links persist, deduplicate, and reject cros
   sql.exec("UPDATE vault_documents SET status='failed'");
   assert.deepEqual((await (await search()).json()).documents,[]);
 
-  const production={...env,VAULT_DEVELOPMENT:undefined};
+  const production={...env,VAULT_DEVELOPMENT:undefined,VAULT_ALLOWED_EMAILS:undefined};
   const signedRequest=path=>new Request(origin+path,{headers:{"Cf-Access-Jwt-Assertion":token}});
   assert.equal((await worker.fetch(signedRequest("/api/vault/documents"),production)).status,503);
   production.VAULT_ALLOWED_EMAILS=email+",another@example.com";
+  assert.equal((await worker.fetch(signedRequest("/api/vault/documents"),production)).status,503);
+  production.VAULT_ALLOWED_EMAILS="another@example.com";
+  assert.equal((await worker.fetch(signedRequest("/api/vault/documents"),production)).status,403);
+  production.VAULT_ALLOWED_EMAILS=email;
   assert.equal((await worker.fetch(signedRequest("/api/vault/documents"),production)).status,200);
   const privateTasks=await (await worker.fetch(new Request(origin+"/api/tasks"),production)).json();
   assert.ok(privateTasks.every(item=>!Object.hasOwn(item,"vaultDocumentIds")));

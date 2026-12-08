@@ -10,7 +10,7 @@ const publicDocumentFields = "id,title,category,tags,summary,original_filename,f
 
 export async function vaultAccess(request,env) {
   const allowed = new Set((env.VAULT_ALLOWED_EMAILS || "").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
-  if (!env.VAULT_ACCESS_ISSUER || !env.VAULT_ACCESS_AUDIENCE || allowed.size !== (env.VAULT_DEVELOPMENT === 'true' ? 1 : 2))
+  if (!env.VAULT_ACCESS_ISSUER || !env.VAULT_ACCESS_AUDIENCE || allowed.size !== 1)
     return json({error:"Vault authentication is not configured"},503);
   const email = (await verifiedAccessEmail(request,env.VAULT_ACCESS_ISSUER,env.VAULT_ACCESS_AUDIENCE))?.trim().toLowerCase();
   return email && allowed.has(email) ? email : json({error:"Forbidden"},403);
