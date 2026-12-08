@@ -10,14 +10,6 @@
   overflow-wrap: anywhere;
 }
 
-:root[data-theme="dark"] #view-vault .vault-shell {
-  --surface: #333;
-  --surface-2: #252525;
-  --ink: #fafafa;
-  --ink-soft: #c4c4c4;
-  --line: #565656;
-  --vault-nav: #161616;
-}
 .vault-shell h2, .vault-shell h3 { margin: 0 0 12px; font-family: inherit; }
 .vault-shell h2 { font-size: clamp(1.35rem, 4vw, 1.8rem); }
 .vault-shell h3 { font-size: 1.15rem; }
@@ -42,7 +34,7 @@
 .vault-nav {
   margin-bottom: 12px;
   padding: 5px;
-  background: var(--vault-nav, var(--surface-2));
+  background: var(--surface-2);
   border-radius: 9px;
 }
 .vault-nav button, .vault-tile {
@@ -56,7 +48,11 @@
   background: transparent;
   cursor: pointer;
 }
-.vault-nav button[aria-current] { background: var(--surface-2); border-color: var(--line); }
+.vault-nav button[aria-current],
+.vault-nav button[aria-current]:hover {
+  color: var(--accent-contrast);
+  background: var(--accent);
+}
 .vault-tile {
   display: flex;
   flex-direction: column;
@@ -66,7 +62,7 @@
   min-height: 72px;
   border-color: var(--line);
 }
-.vault-tile:hover, .vault-nav button:hover { background: var(--surface-2); }
+.vault-tile:hover, .vault-nav button:hover { background: var(--accent-soft); }
 .vault-category-grid .vault-tile { align-items: flex-start; text-align: left; padding-inline: 12px; }
 .vault-section { margin-top: 18px; }
 .vault-section + .vault-section, [data-vault-panel="ask"]:not([hidden]) + [hidden] + .vault-section {
@@ -79,7 +75,7 @@
 .vault-shell form .btn { justify-self: start; }
 #vaultAsk { position: relative; margin-top: 0; }
 .vault-card:has(#vaultAsk) h3 { font-size: clamp(1.15rem, 4vw, 1.5rem); margin-bottom: 6px; }
-#vaultAsk textarea { min-height: 48px; padding: 12px 48px 12px 12px; background: transparent; }
+#vaultAsk textarea { min-height: 48px; padding: 12px 48px 12px 12px; }
 #vaultSend {
   display: grid;
   place-items: center;
