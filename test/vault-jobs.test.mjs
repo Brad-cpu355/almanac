@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -157,4 +158,52 @@ test("the development migration preserves existing tasks and enables dated task 
   const tasks = await (await worker.fetch(new Request(url),env)).json();
   assert.equal(tasks.find(entry => entry.id === task.id).dueDate,task.dueDate);
   assert.equal(tasks.find(entry => entry.id === "existing").dueDate,null);
+});
+
+test("authenticated development task links persist, deduplicate, and reject cross-origin updates", async t => {
+  const {sql}=setup(t,"ready");
+  sql.exec("CREATE TABLE tasks(id TEXT PRIMARY KEY,text TEXT,done INTEGER,created_at INTEGER,completed_at INTEGER,due_date TEXT)");
+  sql.exec(readFileSync(new URL("../migrations/vault/0007_task_vault_sources.sql", import.meta.url), "utf8"));
+  const {publicKey,privateKey}=generateKeyPairSync("rsa",{modulusLength:2048});
+  const issuer="https://test.cloudflareaccess.com", audience="test-vault";
+  const email="test@example.com", origin="https://example.com";
+  const key={...publicKey.export({format:"jwk"}),kid:"vault-test"};
+  const base64=value=>Buffer.from(JSON.stringify(value)).toString("base64url");
+  const unsigned=base64({alg:"RS256",kid:key.kid})+"."+base64({
+    iss:issuer,aud:[audience],email,exp:Math.floor(Date.now()/1000)+300,
+  });
+  const token=unsigned+"."+sign("RSA-SHA256",Buffer.from(unsigned),privateKey).toString("base64url");
+  t.mock.method(globalThis,"fetch",async()=>Response.json({keys:[key]}));
+  const env={
+    VAULT_DEVELOPMENT:"true",VAULT_ACCESS_ISSUER:issuer,VAULT_ACCESS_AUDIENCE:audience,VAULT_ALLOWED_EMAILS:email,
+    DB:{
+      prepare(query){
+        const stmt=sql.prepare(query);
+        const bind=(...args)=>({
+          run:async()=>stmt.run(...args),
+          first:async()=>stmt.get(...args),
+          all:async()=>({results:stmt.all(...args)}),
+        });
+        return {...bind(),bind};
+      },
+    },
+  };
+  const request=(path,method="GET",body,requestOrigin=origin)=>worker.fetch(new Request(origin+"/api/tasks"+path,{
+    method,body:JSON.stringify(body),
+    headers:{"Content-Type":"application/json","Origin":requestOrigin,"Cf-Access-Jwt-Assertion":token},
+  }),env);
+  const created=await request("","POST",{text:"Follow up",vaultDocumentIds:[id,id]});
+  assert.equal(created.status,201);
+  const task=await created.json();
+  assert.deepEqual(task.vaultDocumentIds,[id]);
+  const existing=await (await request("","POST",{text:"Existing task"})).json();
+  const target="/"+existing.id;
+  assert.equal((await request(target,"PUT",{addVaultDocumentId:id},"https://other.example.com")).status,403);
+  for(let i=0;i<2;i++){
+    const updated=await request(target,"PUT",{addVaultDocumentId:id});
+    assert.equal(updated.status,200);
+    assert.deepEqual((await updated.json()).vaultDocumentIds,[id]);
+  }
+  const tasks=await (await request("")).json();
+  assert.deepEqual(tasks.find(item=>item.id===existing.id).vaultDocumentIds,[id]);
 });

@@ -1,6 +1,6 @@
 import { verifiedAccessEmail } from "./budget-access.js";
 import { handleVault } from "./vault.js";
-import { consumeVaultJobs, recoverVaultJobs } from "./vault-jobs.js";
+import { consumeVaultJobs, recoverVaultJobs, vaultId } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
 
@@ -470,21 +470,61 @@ async function emailToTask(db, table, body){
   return results[0].meta.changes ? json({status:"task created"},201) : json({error:"Already reviewed"},409);
 }
 
+async function taskVaultSources(request, env, values) {
+  if (env.VAULT_DEVELOPMENT !== "true") throw new ValidationError("Vault source links are unavailable");
+  if (request.headers.get("Origin") !== new URL(request.url).origin) return null;
+  if (!Array.isArray(values) || values.length > 10 || values.some(id => typeof id !== "string" || !vaultId.test(id)))
+    throw new ValidationError("Choose up to 10 Vault documents");
+  const ids = [...new Set(values)];
+  if (ids.length) {
+    const {results}=await env.DB.prepare(
+      `SELECT id FROM vault_documents WHERE status!='deleting' AND id IN (${ids.map(()=>"?").join(",")})`
+    ).bind(...ids).all();
+    if (results.length !== ids.length) throw new ValidationError("A selected Vault document is unavailable");
+  }
+  return ids;
+}
+
 async function handleTasks(request, env, id) {
   if (request.method === "GET" && !id) {
     const {results}=await env.DB.prepare("SELECT * FROM tasks ORDER BY done ASC, created_at DESC").all();
-    return json(results.map(r=>({id:r.id,text:r.text,done:!!r.done,createdAt:r.created_at,completedAt:r.completed_at,dueDate:r.due_date || null})));
+    return json(results.map(r=>({
+      id:r.id,text:r.text,done:!!r.done,createdAt:r.created_at,completedAt:r.completed_at,dueDate:r.due_date || null,
+      ...(env.VAULT_DEVELOPMENT === "true" && {vaultDocumentIds:JSON.parse(r.vault_document_ids || "[]")}),
+    })));
   }
   if (request.method === "POST" && !id) {
     const body=await request.json().catch(()=>({}));
     const value=typeof body.text==="string"?body.text.trim():"";
     if (!value || value.length>500) throw new ValidationError("Task must contain 1–500 characters");
     const taskId=crypto.randomUUID(), now=Date.now();
-    await env.DB.prepare("INSERT INTO tasks (id,text,done,created_at,completed_at,due_date) VALUES (?,?,0,?,NULL,?)").bind(taskId,value,now,optionalDate(body.dueDate)).run();
-    return json({id:taskId,text:value,done:false,createdAt:now,completedAt:null,dueDate:optionalDate(body.dueDate)},201);
+    const dueDate=optionalDate(body.dueDate);
+    const task={id:taskId,text:value,done:false,createdAt:now,completedAt:null,dueDate};
+    if (Object.hasOwn(body,"vaultDocumentIds")) {
+      const ids=await taskVaultSources(request,env,body.vaultDocumentIds);
+      if (!ids) return json({error:"Invalid request origin"},403);
+      await env.DB.prepare("INSERT INTO tasks (id,text,done,created_at,completed_at,due_date,vault_document_ids) VALUES (?,?,0,?,NULL,?,?)")
+        .bind(taskId,value,now,dueDate,JSON.stringify(ids)).run();
+      return json({...task,vaultDocumentIds:ids},201);
+    }
+    await env.DB.prepare("INSERT INTO tasks (id,text,done,created_at,completed_at,due_date) VALUES (?,?,0,?,NULL,?)").bind(taskId,value,now,dueDate).run();
+    return json(task,201);
   }
   if (request.method === "PUT" && id) {
     const body=await request.json().catch(()=>({}));
+    if (Object.hasOwn(body,"addVaultDocumentId")) {
+      const ids=await taskVaultSources(request,env,[body.addVaultDocumentId]);
+      if (!ids) return json({error:"Invalid request origin"},403);
+      const task=await env.DB.prepare(`
+        UPDATE tasks SET vault_document_ids=CASE WHEN json_array_length(vault_document_ids)<10
+          AND NOT EXISTS (SELECT 1 FROM json_each(vault_document_ids) WHERE value=?)
+          THEN json_insert(vault_document_ids,'$[#]',?) ELSE vault_document_ids END
+        WHERE id=? RETURNING vault_document_ids
+      `).bind(ids[0],ids[0],id).first();
+      if (!task) return json({error:"Task not found"},404);
+      const linked=JSON.parse(task.vault_document_ids);
+      return linked.includes(ids[0]) ? json({id,vaultDocumentIds:linked}) : json({error:"A task can link up to 10 Vault documents"},409);
+    }
     if(Object.prototype.hasOwnProperty.call(body,"text")){
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if(!text || text.length > 500) throw new ValidationError("Task must contain 1–500 characters");

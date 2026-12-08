@@ -224,6 +224,25 @@ $("vaultAnswerTask").onclick=()=>{
  const text=(chosen||currentAnswer.answer).replace(/\s*\[\d+\]/g,"").trim();
  const title=$("vaultTaskTitle");
  title.value=text.length<=title.maxLength?text:"";
+ const fieldset=$("vaultTaskSources");
+ const refs=new Set(Array.from((chosen||currentAnswer.answer).matchAll(/\[(\d+)\]/g),match=>Number(match[1])));
+ const sources=new Map();
+ for(const source of currentAnswer.sources||[]){
+  const previous=sources.get(source.id);
+  sources.set(source.id,{title:source.title,checked:previous?.checked||refs.has(source.source)});
+ }
+ fieldset.querySelectorAll("label").forEach(label=>label.remove());
+ fieldset.hidden=!sources.size;
+ for(const [id,source] of sources){
+  const label=node("label");
+  const input=node("input");
+  input.type="checkbox";
+  input.name="documentId";
+  input.value=id;
+  input.checked=source.checked;
+  label.append(input,node("span",source.title));
+  fieldset.append(label);
+ }
  $("vaultTaskForm").hidden=false;
  title.focus();
 };
@@ -241,7 +260,8 @@ $("vaultTaskForm").onsubmit=async e=>{
  save.disabled=true;
  $("vaultTaskStatus").textContent="Saving task…";
  try{
-  await window.saveVaultTask(title,$("vaultTaskDue").value);
+  const ids=new FormData(e.target).getAll("documentId");
+  await window.saveVaultTask(title,$("vaultTaskDue").value,ids);
   if(!$("vaultTaskForm").hidden)$("vaultCancelTask").click();
   status.textContent="Task added to Almanac.";
  }catch(error){

@@ -316,6 +316,15 @@
   .task-toggle input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
   .task-title{font-weight:600;line-height:1.4;overflow-wrap:anywhere}
   .task-title.completed{text-decoration:line-through;color:var(--ink-soft)}
+  #generalTasks button.task-title{padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-align:left;cursor:pointer}
+  #generalTasks button.task-title:hover{text-decoration:underline}
+  #generalTasks button.task-title.completed{color:var(--ink-soft)}
+  #taskDetails{width:min(440px,calc(100% - 32px));max-height:85dvh;box-sizing:border-box;padding:20px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--ink);overflow-wrap:anywhere}
+  #taskDetails::backdrop{background:var(--overlay)}
+  #taskDetails h2,#taskDetails h3{margin:0 0 8px}
+  #taskDetails li{margin-block:8px}
+  #taskSourcePicker{display:grid;gap:8px;margin-block:12px}
+  #taskSourcePicker select{width:100%;min-width:0}
   .task-row-meta{
     grid-column:1 / -1;display:grid;grid-template-columns:minmax(0,1fr) auto;
     align-items:end;gap:8px;padding-left:32px;
@@ -603,7 +612,7 @@
 @media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
   </style>
 <link rel="stylesheet" href="/budget-bills.css">
-<link rel="stylesheet" href="./vault.css?v=answer-actions">
+<link rel="stylesheet" href="./vault.css?v=task-sources">
 <script type="module" src="/budget-bills.js"></script>
 </head>
 <body>
@@ -701,6 +710,22 @@
           <details><summary>Due date (optional)</summary><label class="task-date-label">Due date <input id="generalTaskDue" class="task-date" type="date"></label></details>
         </form>
         <div id="generalTaskList"><p class="hint">Loading tasks…</p></div>
+        <dialog id="taskDetails" aria-labelledby="taskDetailsTitle">
+          <h2 id="taskDetailsTitle"></h2>
+          <p id="taskDetailsStatus"></p>
+          <p id="taskDetailsDue"></p>
+          <section id="taskDetailsSources" hidden aria-labelledby="taskSourcesHeading">
+            <h3 id="taskSourcesHeading">Vault documents</h3>
+            <ul id="taskSourceLinks"></ul>
+            <form id="taskSourcePicker" hidden>
+              <label for="taskSourceSelect">Link a Vault document</label>
+              <select id="taskSourceSelect" required></select>
+              <button type="submit" class="btn btn-ghost">Link document</button>
+            </form>
+            <p id="taskSourceStatus" role="status"></p>
+          </section>
+          <form method="dialog"><button class="btn btn-primary" autofocus>Close</button></form>
+        </dialog>
       </section>
       <section class="school-card" id="agendaTasks" aria-label="School actions requiring attention"><h2>☑ School actions <span id="agendaTaskCount">…</span></h2><div id="agendaTaskList"><p class="hint">Loading school actions…</p></div></section>
       <div id="agendaContent"></div>
@@ -815,6 +840,7 @@
               <textarea id="vaultTaskTitle" rows="2" maxlength="500" placeholder="Enter one action from the answer" required></textarea>
               <label for="vaultTaskDue">Due date (optional)</label>
               <input id="vaultTaskDue" type="date">
+              <fieldset id="vaultTaskSources" hidden><legend>Link Vault documents</legend></fieldset>
               <p class="vault-meta">This task will appear in Almanac’s task list.</p>
               <div class="vault-actions">
                 <button type="submit" class="btn btn-primary" id="vaultSaveTask">Save task</button>
@@ -3289,13 +3315,92 @@
     if(!response.ok){var data=await response.json().catch(function(){return {};});throw new Error(data.error||"Task request failed");}
     return response.status===204?null:response.json();
   }
-  function createGeneralTask(text,dueDate){
-    return generalTaskRequest("",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text,dueDate:dueDate||null})});
+  function createGeneralTask(text,dueDate,vaultDocumentIds){
+    return generalTaskRequest("",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({text,dueDate:dueDate||null,vaultDocumentIds})});
   }
-  window.saveVaultTask=async function(text,dueDate){
-    await createGeneralTask(text,dueDate);
+  window.saveVaultTask=async function(text,dueDate,documentIds){
+    await createGeneralTask(text,dueDate,documentIds.length?documentIds:undefined);
     await loadGeneralTasks();
   };
+  var taskDialog=document.getElementById("taskDetails");
+  var taskPicker=document.getElementById("taskSourcePicker");
+  var taskSourceSelect=document.getElementById("taskSourceSelect");
+  var taskSourceStatus=document.getElementById("taskSourceStatus");
+  var taskSourceLinks=document.getElementById("taskSourceLinks");
+  var taskDetailsId;
+  var taskDialogVersion=0;
+  function taskDateLabel(date){
+    return new Date(date+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+  }
+  async function vaultTaskDocumentRequest(path){
+    var response=await fetch("/api/vault/"+path,{cache:"no-store"});
+    if(!response.ok)throw Error("Vault documents are unavailable");
+    return response.json();
+  }
+  async function renderTaskSources(task,version){
+    var ids=task.vaultDocumentIds;
+    document.getElementById("taskDetailsSources").hidden=!Array.isArray(ids);
+    taskSourceLinks.replaceChildren();
+    taskPicker.hidden=true;
+    taskSourceStatus.textContent="";
+    if(!Array.isArray(ids))return;
+    taskSourceStatus.textContent="Loading Vault documents…";
+    try{
+      var {documents}=await vaultTaskDocumentRequest("documents");
+      var titles=new Map(documents.map(doc=>[doc.id,doc.title]));
+      await Promise.all(ids.filter(id=>!titles.has(id)).map(async id=>{
+        try{titles.set(id,(await vaultTaskDocumentRequest("documents/"+encodeURIComponent(id))).document.title);}
+        catch{}
+      }));
+      if(version!==taskDialogVersion||!taskDialog.open)return;
+      for(var id of ids){
+        var item=document.createElement("li");
+        if(titles.has(id)){
+          var link=document.createElement("a");
+          link.href="/api/vault/files/"+encodeURIComponent(id);
+          link.textContent=titles.get(id);
+          item.append(link);
+        }else item.textContent="Vault document unavailable";
+        taskSourceLinks.append(item);
+      }
+      var choices=documents.filter(doc=>!ids.includes(doc.id));
+      taskSourceSelect.replaceChildren(new Option("Choose a document",""),...choices.map(doc=>new Option(doc.title,doc.id)));
+      taskPicker.hidden=!choices.length||ids.length>=10;
+      taskSourceStatus.textContent=ids.length?"":"No Vault documents linked.";
+    }catch(error){
+      if(version===taskDialogVersion&&taskDialog.open)taskSourceStatus.textContent=error.message;
+    }
+  }
+  function openTaskDetails(task){
+    taskDetailsId=task.id;
+    document.getElementById("taskDetailsTitle").textContent=task.text;
+    document.getElementById("taskDetailsStatus").textContent=task.done?"Completed":"Open";
+    document.getElementById("taskDetailsDue").textContent=task.dueDate?"Due "+taskDateLabel(task.dueDate):"No due date";
+    taskDialog.showModal();
+    renderTaskSources(task,++taskDialogVersion);
+  }
+  taskPicker.addEventListener("submit",async function(event){
+    event.preventDefault();
+    var task=generalTasks.find(task=>task.id===taskDetailsId);
+    var id=taskSourceSelect.value;
+    if(!task||!id||taskSourceSelect.disabled)return;
+    var version=taskDialogVersion;
+    taskSourceSelect.disabled=true;
+    taskPicker.querySelector("button").disabled=true;
+    try{
+      var updated=await generalTaskRequest("/"+encodeURIComponent(task.id),{
+        method:"PUT",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({addVaultDocumentId:id}),
+      });
+      task.vaultDocumentIds=updated.vaultDocumentIds;
+      if(version===taskDialogVersion&&taskDialog.open)await renderTaskSources(task,version);
+    }catch(error){
+      if(version===taskDialogVersion&&taskDialog.open)taskSourceStatus.textContent=error.message;
+    }finally{
+      taskSourceSelect.disabled=false;
+      taskPicker.querySelector("button").disabled=false;
+    }
+  });
   async function loadGeneralTasks(){
     try{generalTasks=await generalTaskRequest("");renderGeneralTasks();renderSearch();renderWeek(filteredEvents(Store.events));}
     catch(err){document.getElementById("generalTaskCount").textContent="—";document.getElementById("generalTaskList").textContent="Unable to load tasks: "+err.message;}
@@ -3317,7 +3422,8 @@
       var row=document.createElement("div");row.className="task-row";
       row.dataset.taskId=task.id;
       var toggle=document.createElement("input");toggle.type="checkbox";toggle.checked=task.done;toggle.setAttribute("aria-label","Complete "+task.text);
-      var label=document.createElement("span");label.textContent=task.text;label.className="task-title"+(task.done?" completed":"");
+      var label=document.createElement("button");label.type="button";label.textContent=task.text;label.className="task-title"+(task.done?" completed":"");
+      label.addEventListener("click",function(){openTaskDetails(task);});
       var del=document.createElement("button");del.type="button";del.className="btn btn-ghost";del.textContent="Delete";del.setAttribute("aria-label","Delete "+task.text);
       toggle.addEventListener("change",async function(){
         toggle.disabled=true;
@@ -3345,7 +3451,7 @@
         var dateText=document.createElement("small");
         var isToday=!task.done && task.dueDate===today;
         dateText.className="task-due-text"+(isToday?" today":"");
-        dateText.textContent=(overdue?"Overdue · ":isToday?"Due today · ":"Due · ")+new Date(task.dueDate+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"});
+        dateText.textContent=(overdue?"Overdue · ":isToday?"Due today · ":"Due · ")+taskDateLabel(task.dueDate);
         summary.appendChild(dateText);
       }
       var edit = document.createElement("button");
@@ -3405,7 +3511,10 @@
       form.append(input,dueLabel,editActions);
       var actions = document.createElement("div");
       actions.className = "task-actions";
-      actions.append(edit,del);
+      var view=document.createElement("button");
+      view.type="button";view.className="btn btn-ghost";view.textContent="View";
+      view.addEventListener("click",function(){menu.open=false;label.focus();openTaskDetails(task);});
+      actions.append(view,edit,del);
       var menu=document.createElement("details");
       menu.className="task-menu";
       var menuToggle=document.createElement("summary");
@@ -3643,6 +3752,6 @@
   });
 })();
 </script>
-<script src="./vault.js?v=answer-actions"></script>
+<script src="./vault.js?v=task-sources"></script>
 </body>
 </html>

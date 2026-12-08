@@ -123,6 +123,9 @@
 .vault-answer-actions { margin-top: 8px; }
 .vault-answer-actions .btn { min-height: 44px; }
 #vaultTaskStatus:empty { display: none; }
+#vaultTaskSources { min-width: 0; border: 1px solid var(--line); border-radius: 8px; }
+#vaultTaskSources label { display: flex; align-items: center; gap: 8px; padding-block: 4px; }
+#vaultTaskSources input { width: auto; }
 .vault-meta { color: var(--ink-soft); }
 .vault-card p { margin: 8px 0; }
 
