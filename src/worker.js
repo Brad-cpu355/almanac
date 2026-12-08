@@ -1,3 +1,4 @@
+import { verifiedAccessEmail } from "./budget-access.js";
 import { handleVault } from "./vault.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
@@ -31,6 +32,10 @@ export default {
     if (scans.some(scan => scan.status === "rejected")) throw new Error("A scheduled Gmail scan failed");
   },
   async fetch(request, env, ctx) {
+    if (env.VAULT_DEVELOPMENT === "true") {
+      const email = await verifiedAccessEmail(request, env.VAULT_ACCESS_ISSUER, env.VAULT_ACCESS_AUDIENCE);
+      if (!email || email.toLowerCase() !== env.VAULT_ALLOWED_EMAILS) return new Response("Forbidden", {status:403,headers:{"Cache-Control":"no-store"}});
+    }
     const url = new URL(request.url);
     if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
