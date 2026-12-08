@@ -601,7 +601,14 @@
 .planner-day .week-overdue,.planner-day .week-overdue .name,.planner-day .week-overdue small{color:var(--danger)}
 @media(min-width:801px){.planner-day .planner-multi{display:none}}
 @media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
-</style>
+  #view-vault .vault-card{padding:16px;margin-bottom:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow-wrap:anywhere}
+  #view-vault form{display:grid;gap:8px;margin:12px 0}
+  #view-vault input,#view-vault textarea,#view-vault select{max-width:100%;min-width:0;width:100%;box-sizing:border-box;padding:10px;font:inherit;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:8px}
+  #view-vault textarea{min-height:80px}
+  #view-vault .vault-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+  #vaultDocs{margin-top:12px}
+  #vaultAnswer{white-space:pre-wrap}
+  </style>
 <link rel="stylesheet" href="/budget-bills.css">
 <script type="module" src="/budget-bills.js"></script>
 </head>
@@ -635,6 +642,7 @@
         <button type="button" data-view="school" class="review-tab"><span>School</span><span id="schoolTabBadge" class="review-badge" hidden></span></button>
         <button type="button" data-view="personal" class="review-tab"><span>Personal</span><span id="personalTabBadge" class="review-badge" hidden></span></button>
         <button type="button" data-view="lists" class="review-tab"><span>Lists</span><span id="shoppingTabBadge" class="review-badge" aria-hidden="true" hidden></span></button>
+        <button type="button" data-view="vault">Vault</button>
       </div>
       <div class="quick-add">
         <button type="button" class="btn btn-primary" id="addBtn" aria-expanded="false" aria-controls="quickAddOptions">+ Add event/Task</button>
@@ -787,6 +795,20 @@
       </div>
     </section>
 
+    <section class="view" id="view-vault">
+      <section class="school-card vault-card">
+        <h2>Family Document Vault</h2>
+        <p id="vaultStatus" role="status" aria-live="polite"></p>
+        <form id="vaultAsk"><label for="vaultQuestion">Ask the Vault</label><textarea id="vaultQuestion" required maxlength="2000" placeholder="What paint code did we use in the kitchen?"></textarea><button class="btn btn-primary">Ask</button></form>
+        <div id="vaultAnswer" aria-live="polite"></div>
+      </section>
+      <section class="school-card vault-card">
+        <h2>Add a document</h2>
+        <form id="vaultUpload"><label for="vaultFile">Photo or file (up to 10 MB)</label><input id="vaultFile" name="file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp,text/plain" required><button class="btn btn-primary">Upload</button></form>
+        <form id="vaultNote"><label for="vaultNoteText">Quick note (keyboard dictation supported)</label><textarea id="vaultNoteText" required maxlength="50000"></textarea><button class="btn btn-primary">Save note</button></form>
+      </section>
+      <section class="school-card vault-card"><h2>Documents</h2><input id="vaultFilter" type="search" placeholder="Search documents" aria-label="Search documents"><select id="vaultCategory" aria-label="Category"><option value="">All categories</option></select><div id="vaultDocs"></div></section>
+    </section>
     <section class="view" id="view-lists">
       <section class="school-card" aria-labelledby="listsHeading">
         <h2 id="listsHeading">Lists</h2>
@@ -1299,8 +1321,10 @@
     el.viewSchool.classList.toggle("active", v==="school");
     el.viewPersonal.classList.toggle("active", v==="personal");
     document.getElementById("view-lists").classList.toggle("active", v==="lists");
-    document.getElementById("almanacSearch").closest("section").hidden = v==="lists";
-    el.mainFilters.hidden = v==="school" || v==="personal" || v==="lists";
+    document.getElementById("view-vault").classList.toggle("active", v==="vault");
+    if(v==="vault") window.refreshVault?.();
+    document.getElementById("almanacSearch").closest("section").hidden = v==="lists" || v==="vault";
+    el.mainFilters.hidden = v==="school" || v==="personal" || v==="lists" || v==="vault";
     document.getElementById("categoryFilters").hidden = el.mainFilters.hidden;
     if(v==="school") renderSchoolTab();
     if(v==="lists" || v==="agenda") {
@@ -3563,5 +3587,6 @@
   });
 })();
 </script>
+<script src="/vault.js"></script>
 </body>
 </html>
