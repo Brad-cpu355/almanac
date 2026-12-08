@@ -1,3 +1,4 @@
+import { handleVault } from "./vault.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
 
@@ -31,6 +32,7 @@ export default {
   },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
       try {
