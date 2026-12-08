@@ -1,11 +1,12 @@
-import { ingestVault, askVault } from "./vault-ai.js";
+import { askVault } from "./vault-ai.js";
+import { enqueueVault, vaultId, vaultJobsAvailable } from "./vault-jobs.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 
 const categories = new Set(["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Other"]);
 const types = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain"]);
 const limit = 10 * 1024 * 1024;
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
-const validId = /^[a-f0-9-]{36}$/i;
+const publicDocumentFields = "id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status,processing_error";
 
 export async function handleVault(request,env) {
   const url = new URL(request.url);
@@ -26,19 +27,27 @@ export async function handleVault(request,env) {
       return json(await askVault(env,body.question.trim()));
     }
     const retry = path.match(/^\/retry\/([^/]+)$/);
-    if (request.method === "POST" && retry && validId.test(retry[1])) {
-      if (!env.AI || !env.VAULT_INDEX) return json({error:"AI unavailable"},503);
-      const doc = await env.DB.prepare("SELECT status FROM vault_documents WHERE id=?").bind(retry[1]).first();
-      if (!doc) return json({error:"Not found"},404);
-      if (!["pending","failed"].includes(doc.status)) return json({error:"Document cannot be retried"},409);
-      await ingestVault(env,retry[1]);
-      return json(await env.DB.prepare("SELECT id,status FROM vault_documents WHERE id=?").bind(retry[1]).first());
+    if (request.method === "POST" && retry && vaultId.test(retry[1])) {
+      if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
+      const id = retry[1];
+      const job = await env.DB.prepare(`
+        UPDATE vault_documents SET status='pending',processing_attempts=0,processing_due_at=0,
+          processing_error=NULL,processing_token=NULL
+        WHERE id=? AND status='failed' RETURNING id,status
+      `).bind(id).first();
+      if (!job) {
+        const doc = await env.DB.prepare("SELECT status FROM vault_documents WHERE id=?").bind(id).first();
+        return doc ? json({error:"Only failed documents can be retried"},409) : json({error:"Not found"},404);
+      }
+      await enqueueVault(env,id);
+      return json(job,202);
     }
     if (request.method === "GET" && path === "/documents") {
-      const {results} = await env.DB.prepare("SELECT id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status FROM vault_documents WHERE status != 'deleting' ORDER BY created_at DESC LIMIT 200").all();
+      const {results} = await env.DB.prepare(`SELECT ${publicDocumentFields} FROM vault_documents WHERE status != 'deleting' ORDER BY created_at DESC LIMIT 200`).all();
       return json({documents:results});
     }
     if (request.method === "POST" && (path === "/upload" || path === "/note")) {
+      if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
       const length = Number(request.headers.get("Content-Length"));
       if (!Number.isFinite(length) || length <= 0 || length > limit + 65536) return json({error:"Invalid upload size"},413);
       let file;
@@ -61,12 +70,12 @@ export async function handleVault(request,env) {
         await env.VAULT_FILES.delete(key);
         throw error;
       }
-      if (env.AI && env.VAULT_INDEX) await ingestVault(env,id);
-      return json(await env.DB.prepare("SELECT id,status FROM vault_documents WHERE id=?").bind(id).first(),201);
+      await enqueueVault(env,id);
+      return json({id,status:"pending"},201);
     }
     const match = path.match(/^\/(files|documents)\/([^/]+)$/);
-    if (match && validId.test(match[2])) {
-      const doc = await env.DB.prepare("SELECT * FROM vault_documents WHERE id=?").bind(match[2]).first();
+    if (match && vaultId.test(match[2])) {
+      const doc = await env.DB.prepare(`SELECT ${publicDocumentFields},r2_key,updated_at,document_date,language FROM vault_documents WHERE id=?`).bind(match[2]).first();
       if (!doc) return json({error:"Not found"},404);
       if (request.method === "DELETE" && match[1] === "documents") {
         if (!env.VAULT_INDEX) return json({error:"Index unavailable"},503);
@@ -85,14 +94,14 @@ export async function handleVault(request,env) {
         return new Response(object.body,{headers:{"Content-Type":"application/octet-stream","Content-Disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(doc.original_filename || "document").replace(/['()*]/g,c=>"%"+c.charCodeAt(0).toString(16)),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"}});
       }
       if (request.method === "GET" && match[1] === "documents") {
-        const {r2_key,processing_error,...safe} = doc;
+        const {r2_key,...safe} = doc;
         return json({document:safe});
       }
       if (request.method === "PATCH" && match[1] === "documents") {
         const body = await request.json();
         const title = body.title ?? doc.title, category = body.category ?? doc.category, tags = body.tags ?? JSON.parse(doc.tags);
         if (typeof title !== "string" || !title.trim() || title.length > 240 || !categories.has(category) || !Array.isArray(tags) || tags.length > 30 || tags.some(t=>typeof t !== "string" || t.length > 80)) return json({error:"Invalid metadata"},400);
-        await env.DB.prepare("UPDATE vault_documents SET title=?,category=?,tags=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(title.trim(),category,JSON.stringify(tags),doc.id).run();
+        await env.DB.prepare("UPDATE vault_documents SET title=?,category=?,tags=?,metadata_edited=1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status!='deleting'").bind(title.trim(),category,JSON.stringify(tags),doc.id).run();
         return json({ok:true});
       }
     }

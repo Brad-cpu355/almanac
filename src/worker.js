@@ -1,5 +1,6 @@
 import { verifiedAccessEmail } from "./budget-access.js";
 import { handleVault } from "./vault.js";
+import { consumeVaultJobs, recoverVaultJobs } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
 
@@ -22,7 +23,11 @@ const CATEGORIES = new Set(["personal", "work", "family", "school", "lotta", "bi
 class ValidationError extends Error {}
 
 export default {
+  async queue(batch, env) {
+    await consumeVaultJobs(batch, env);
+  },
   async scheduled(event, env) {
+    if (env.VAULT_DEVELOPMENT === "true") return recoverVaultJobs(env);
     const hour = stockholmHour.format(event.scheduledTime);
     if (hour === "14") {
       await runWashSchedule(env, event.scheduledTime);

@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { handleVault } from "../src/vault.js";
+import { consumeVaultJobs, enqueueVault, recoverVaultJobs } from "../src/vault-jobs.js";
+import worker from "../src/worker.js";
+
+const id = "01000000-0000-4000-8000-000000000001";
+const setup = (t, status = "pending") => {
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  sql.exec(readFileSync(new URL("../migrations/0004_family_document_vault.sql", import.meta.url), "utf8"));
+  sql.prepare(`INSERT INTO vault_documents(id,title,r2_key,file_type,file_size,uploaded_by,status)
+    VALUES(?, 'Note.txt','vault/file','text/plain',10,'test@example.com',?)`).run(id,status);
+  sql.exec(readFileSync(new URL("../migrations/vault/0005_processing_jobs.sql", import.meta.url), "utf8"));
+  const prepare = query => ({
+    bind: (...args) => {
+      const stmt = sql.prepare(query);
+      return {
+        first: async () => stmt.get(...args),
+        all: async () => ({results:stmt.all(...args)}),
+        run: async () => ({meta:stmt.run(...args)}),
+      };
+    },
+  });
+  const queued = [], vectors = new Map();
+  const env = {
+    DB: {
+      prepare: query => ({ ...prepare(query), run: () => prepare(query).bind().run() }),
+      async batch(statements) { for (const statement of statements) await statement.run(); },
+    },
+    VAULT_FILES: { get: async () => ({ text: async () => "A family test note." }) },
+    VAULT_QUEUE: {
+      send: async body => queued.push(body),
+      sendBatch: async batch => queued.push(...batch.map(message => message.body)),
+    },
+    VAULT_INDEX: {
+      upsert: async batch => batch.forEach(vector => vectors.set(vector.id, vector)),
+      deleteByIds: async ids => ids.forEach(key => vectors.delete(key)),
+    },
+    AI: {
+      run: async (_model, input) => input.text
+        ? { data: input.text.map(() => Array(1024).fill(0.5)) }
+        : { response: '{"title":"Test","summary":"A summary"}' },
+    },
+  };
+  const consume = () => consumeVaultJobs({messages:[{
+    body:{id},
+    ack() {},
+    retry() { assert.fail("Unexpected queue retry"); },
+  }]},env);
+  const doc = () => sql.prepare("SELECT * FROM vault_documents WHERE id=?").get(id);
+  return {env,sql,queued,vectors,consume,doc};
+};
+
+test("recovery requeues a legacy stalled note and duplicate deliveries index it once", async t => {
+  const {env,sql,queued,vectors,consume,doc} = setup(t,"processing");
+  await recoverVaultJobs(env);
+  assert.deepEqual(queued,[{id}]);
+  await Promise.all([consume(),consume()]);
+  assert.equal(doc().status,"ready");
+  assert.equal(doc().title,"Test");
+  assert.equal(doc().processing_attempts,1);
+  assert.equal(vectors.size,1);
+  assert.equal(sql.prepare("SELECT count(*) AS total FROM vault_chunks").get().total,1);
+});
+
+test("transient indexing errors back off, then safely replace partially saved chunks", async t => {
+  const {env,sql,vectors,consume,doc} = setup(t);
+  const upsert = env.VAULT_INDEX.upsert;
+  env.VAULT_INDEX.upsert = async () => { throw new Error("private provider response"); };
+  await consume();
+  assert.equal(doc().status,"pending");
+  assert.match(doc().processing_error,/search index/);
+  assert.ok(doc().processing_due_at > Date.now());
+  await consume();
+  assert.equal(doc().processing_attempts,1);
+  sql.exec("UPDATE vault_documents SET processing_due_at=0");
+  env.VAULT_INDEX.upsert = upsert;
+  await consume();
+  assert.equal(doc().status,"ready");
+  assert.equal(doc().processing_error,null);
+  assert.equal(doc().processing_attempts,2);
+  assert.equal(vectors.size,1);
+});
+
+test("recovery preserves active claims and fails expired claims at the attempt limit", async t => {
+  const {env,sql,queued,doc} = setup(t,"processing");
+  sql.prepare("UPDATE vault_documents SET processing_attempts=3,processing_due_at=?").run(Date.now()+60_000);
+  await recoverVaultJobs(env);
+  assert.equal(doc().status,"processing");
+  sql.exec("UPDATE vault_documents SET processing_due_at=0");
+  await recoverVaultJobs(env);
+  assert.equal(doc().status,"failed");
+  assert.match(doc().processing_error,/stopped/);
+  assert.deepEqual(queued,[]);
+});
+
+test("failed queue sends stay recoverable and a missing original fails immediately", async t => {
+  const {env,queued,consume,doc} = setup(t);
+  env.VAULT_QUEUE.send = async () => { throw new Error(); };
+  await enqueueVault(env,id);
+  assert.match(doc().processing_error,/Queue unavailable/);
+  await recoverVaultJobs(env);
+  assert.deepEqual(queued,[{id}]);
+  env.VAULT_FILES.get = async () => null;
+  await consume();
+  assert.equal(doc().status,"failed");
+  assert.equal(doc().processing_attempts,1);
+  assert.match(doc().processing_error,/original file is missing/);
+});
+
+test("Vault API and development Worker deny requests without verified Access JWTs", async () => {
+  const env = {
+    VAULT_DEVELOPMENT:"true",
+    VAULT_ACCESS_ISSUER:"https://test.cloudflareaccess.com",
+    VAULT_ACCESS_AUDIENCE:"private-audience",
+    VAULT_ALLOWED_EMAILS:"test@example.com",
+  };
+  const request = new Request("https://example.com/api/vault/retry/"+id,{
+    method:"POST",
+    headers:{"Origin":"https://example.com","Cf-Access-Authenticated-User-Email":"test@example.com"},
+  });
+  assert.equal((await handleVault(request,env)).status,403);
+  assert.equal((await worker.fetch(request,env)).status,403);
+});

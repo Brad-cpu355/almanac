@@ -13,6 +13,7 @@ run_worker_first = true
 binding = "DB"
 database_name = "almanac-preview-db"
 database_id = "f50b5543-5c47-4956-930c-ba9473650b6f"
+migrations_dir = "migrations/vault"
 
 [[r2_buckets]]
 binding = "VAULT_FILES"
@@ -24,6 +25,19 @@ index_name = "almanac-vault-dev"
 
 [ai]
 binding = "AI"
+
+[[queues.producers]]
+binding = "VAULT_QUEUE"
+queue = "almanac-vault-dev"
+
+[[queues.consumers]]
+queue = "almanac-vault-dev"
+max_batch_size = 1
+max_batch_timeout = 1
+max_retries = 3
+
+[triggers]
+crons = ["* * * * *"]
 
 # No production cron triggers or service bindings.
 # Configure a dedicated Access-protected hostname before deployment.
