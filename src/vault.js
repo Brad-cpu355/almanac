@@ -1,4 +1,4 @@
-import { askVault } from "./vault-ai.js";
+import { askVault, vaultBudgetStatus } from "./vault-ai.js";
 import { enqueueVault, vaultId, vaultJobsAvailable } from "./vault-jobs.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 
@@ -25,6 +25,7 @@ export async function handleVault(request,env) {
     return json({error:"Invalid request origin"},403);
   try {
     const path = url.pathname.slice("/api/vault".length);
+    if(request.method==="GET" && path==="/ai-budget") return json(await vaultBudgetStatus(env));
     if (request.method === "POST" && path === "/ask") {
       if (!env.AI || !env.VAULT_INDEX) return json({error:"AI unavailable"},503);
       const body = await request.json();
