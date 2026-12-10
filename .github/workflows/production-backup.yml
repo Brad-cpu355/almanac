@@ -108,3 +108,5 @@ jobs:
       - name: Remove plaintext export
         if: always()
         run: rm -rf "$RUNNER_TEMP/almanac-backup"
+
+# Pre-release backup for Vault AI cost optimisation.
