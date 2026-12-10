@@ -116,6 +116,9 @@ $("vaultEngine").onchange=()=>{
  preferredEngine=$("vaultEngine").value;
  try{localStorage.setItem("almanacVaultEngine",preferredEngine);}catch{}
 };
+function vaultMoney(amount,currency,digits){
+ return currency==="USD"?"$"+amount.toFixed(digits):amount.toFixed(digits)+" kr";
+}
 async function refreshAiBudget(){
  const field=$("vaultAiSpend"), selector=$("vaultEngine");
  try {
@@ -125,7 +128,7 @@ async function refreshAiBudget(){
   field.replaceChildren();
   if(b.available){
    const month=new Intl.DateTimeFormat("en-GB",{month:"long",timeZone:"Europe/Stockholm"}).format(new Date());
-   field.append(node("span",month+" estimated AI usage: "+b.estimatedSpend.toFixed(2)+" / "+b.limit+" kr"));
+   field.append(node("span",month+" estimated OpenAI usage: "+vaultMoney(b.estimatedSpend,b.currency,2)+" / "+vaultMoney(b.limit,b.currency,2)));
    const meter=node("progress");meter.max=b.limit;meter.value=Math.min(b.limit,b.estimatedSpend);meter.setAttribute("aria-label","Monthly AI budget used");meter.style.cssText="display:block;width:100%;height:8px;margin:5px 0;accent-color:#80b5f5";field.append(meter);
    field.append(node("span",lastAiEngine?"Last answer: "+(lastAiEngine==="standard"?"Cloudflare":"OpenAI")+". ":""),node("span","Advanced and Deep Analysis send relevant excerpts to OpenAI."));
   }else field.textContent="Advanced AI unavailable; Standard AI remains available.";
@@ -232,7 +235,7 @@ function renderAnswer(result,question){
  }
  const panel=node("section");panel.className="vault-answer-panel";
  const heading=node("div");heading.className="vault-answer-heading";
- heading.append(node("strong","Vault answer"),node("small",(result.engine==="deep"?"Deep Analysis":result.engine==="advanced"?"Advanced AI":"Standard AI")+(Number.isFinite(result.estimatedQuestionCost)?" · Estimated cost: "+result.estimatedQuestionCost.toFixed(3)+" kr":"")));
+ heading.append(node("strong","Vault answer"),node("small",(result.engine==="deep"?"Deep Analysis":result.engine==="advanced"?"Advanced AI":"Standard AI")+(Number.isFinite(result.estimatedQuestionCost)?" · Estimated OpenAI cost: "+vaultMoney(result.estimatedQuestionCost,result.currency,result.currency==="USD"?5:3):"")));
  panel.append(heading,answer);
  out.replaceChildren(panel);
  out.append($("vaultAnswerActions"));
