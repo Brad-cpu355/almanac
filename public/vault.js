@@ -230,7 +230,12 @@ function renderAnswer(result,question){
   const quote=line.match(/^\s*>\s?(.*)$/);
   const p=node(quote?"blockquote":"p");inline(p,quote?quote[1]:line);answer.append(p);
  }
- out.replaceChildren(answer);
+ const panel=node("section");panel.className="vault-answer-panel";
+ const heading=node("div");heading.className="vault-answer-heading";
+ heading.append(node("strong","Vault answer"),node("small",result.engine==="advanced"?"Advanced AI":"Standard AI"));
+ panel.append(heading,answer);
+ out.replaceChildren(panel);
+ out.append($("vaultAnswerActions"));
  const byDocument=new Map();
  for(const source of sources.values()){
   if(cited.size&&!cited.has(source.source))continue;
@@ -259,6 +264,8 @@ function renderAnswer(result,question){
 }
 function resetAnswer(){
  currentAnswer=null;
+ const actions=$("vaultAnswerActions");
+ $("vaultAnswer").before(actions);
  $("vaultAnswer").replaceChildren();
  $("vaultAnswerTask").hidden=true;
  $("vaultAnswerNote").hidden=true;
