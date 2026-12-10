@@ -1,10 +1,14 @@
 name: Almanac production backup
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/production-backup.yml']
 permissions:
   contents: read
 jobs:
   backup:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[backup-production]'))
     runs-on: ubuntu-latest
     environment: vault-production
     concurrency: almanac-production
@@ -80,7 +84,7 @@ jobs:
           with tarfile.open(root/"vault.tar.gz","r:gz") as archive:
               for item in manifest:
                   assert hashlib.sha256(archive.extractfile("objects/"+item["file"]).read()).hexdigest()==item["sha256"]
-          print("Verified R2 objects:",len(manifest))
+          print("Verified R2 objects:", len(manifest))
           PY
       - name: Encrypt backup
         env:
