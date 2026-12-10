@@ -31,7 +31,7 @@ export async function handleVault(request,env) {
       if (typeof body.question !== "string" || !body.question.trim() || body.question.length > 2000) return json({error:"Invalid question"},400);
       const documentId=body.documentId??null;
       if(documentId!==null&&(typeof documentId!=="string"||!vaultId.test(documentId))) return json({error:"Invalid document"},400);
-      return json(await askVault(env,body.question.trim(),documentId));
+      return json(await askVault(env,body.question.trim(),documentId,body.engine === "advanced" ? "advanced" : "standard"));
     }
     const extracted = path.match(/^\/text\/([^/]+)$/);
     if(request.method==="GET" && extracted && vaultId.test(extracted[1])){
