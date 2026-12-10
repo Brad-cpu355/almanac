@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { advancedAnswer, vaultBudgetStatus, askVault } from "../src/vault-ai.js";
 function fixture(){
  const db=new DatabaseSync(":memory:");
- const env={VAULT_DEVELOPMENT:"true",OPENAI_API_KEY:"test",DB:{prepare(sql){
+ const env={VAULT_DEVELOPMENT:"true",OPENAI_API_KEY:"test",AI_BUDGET:{prepare(sql){
   const stmt=db.prepare(sql);
   const wrap=args=>({run:async()=>({meta:{changes:Number(stmt.run(...args).changes)}}),first:async()=>stmt.get(...args),all:async()=>({results:stmt.all(...args)})});
   return {...wrap([]),bind:(...args)=>wrap(args)};
@@ -35,6 +35,15 @@ test("failed requests retain reservation and production cannot call provider",as
  env.VAULT_DEVELOPMENT="false";
  assert.equal(await advancedAnswer(env,"s","q",async()=>{throw Error("must not call");}),null);
  assert.equal((await vaultBudgetStatus(env)).available,false);
+});
+test("two environments share a single spending ledger",async()=>{
+ const {env}=fixture();
+ const other={...env,DB:{prepare(){throw Error("document database must not be used for budget");}}};
+ await vaultBudgetStatus(env);
+ await advancedAnswer(env,"s","q",success);
+ await advancedAnswer(other,"s","q",success);
+ assert.equal((await vaultBudgetStatus(env)).estimatedSpend,0.0226);
+ assert.equal((await vaultBudgetStatus(other)).estimatedSpend,0.0226);
 });
 test("Stockholm month boundary excludes previous month spending",async()=>{
  const {env,db}=fixture();await vaultBudgetStatus(env);
