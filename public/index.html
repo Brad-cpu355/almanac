@@ -632,7 +632,7 @@
 @media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
   </style>
 <link rel="stylesheet" href="/budget-bills.css">
-<link rel="stylesheet" href="./vault.css?v=categories-and-ask">
+<link rel="stylesheet" href="./vault.css?v=ai-polish-20261210">
 <script type="module" src="/budget-bills.js"></script>
 </head>
 <body>
@@ -852,7 +852,7 @@
               <textarea id="vaultQuestion" rows="2" required maxlength="2000" placeholder="What NCS paint code did we use in the kitchen?"></textarea>
               <label for="vaultAskDocument">Search in</label>
               <select id="vaultAskDocument"><option value="">All Vault documents</option></select>
-              <label for="vaultEngine">AI engine</label><select id="vaultEngine"><option value="standard">Standard AI (Cloudflare)</option><option value="advanced">Advanced AI (OpenAI)</option></select><small id="vaultAiSpend" aria-live="polite">Advanced AI sends relevant document excerpts to OpenAI. Monthly estimated limit: 100 SEK.</small>
+              <label for="vaultEngine">AI engine</label><select id="vaultEngine"><option value="standard">Standard AI (Cloudflare)</option><option value="advanced" disabled>Advanced AI (OpenAI)</option></select><div id="vaultAiSpend" class="vault-meta" aria-live="polite">Checking AI availability…</div>
               <button id="vaultSend" class="btn btn-primary" type="submit">Ask the Vault</button>
             </form>
             <div class="vault-actions vault-answer-actions" id="vaultAnswerActions" hidden>
@@ -3883,6 +3883,6 @@
   });
 })();
 </script>
-<script src="./vault.js?v=categories-and-ask"></script>
+<script src="./vault.js?v=ai-polish-20261210"></script>
 </body>
 </html>
