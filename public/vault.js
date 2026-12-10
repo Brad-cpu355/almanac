@@ -15,7 +15,7 @@ const iconPaths={
  send:"m21 3-6 18-4-8-8-4 18-6ZM11 13l10-10",
  camera:"M3 7h4l2-3h6l2 3h4v13H3V7Zm9 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z",
  upload:"M12 16V3m-5 5 5-5 5 5M3 16v5h18v-5",
- mic:"M9 10V6a3 3 0 0 1 6 0v4a3 3 0 0 1-6 0Zm-3 0a6 6 0 0 0 12 0m-6 6v5m-4 0h8",
+ pencil:"m4 16-1 5 5-1L21 7l-4-4L4 16Zm11-11 4 4M4 16l4 4",
  file:"M6 3h9l4 4v14H6V3Zm8 0v5h5m-9 4h5m-5 4h5",
 };
 const $=id=>document.getElementById(id);
@@ -177,7 +177,7 @@ $("vaultTakePhoto").onclick=()=>chooseFile(true);
 $("vaultChooseFile").onclick=()=>chooseFile(false);
 $("vaultLock").append(icon("lock"));
 $("vaultSend").prepend(icon("send"));
-for(const [id,graphic] of [["vaultTakePhoto","camera"],["vaultChooseFile","upload"],["vaultQuickNote","mic"]]){
+for(const [id,graphic] of [["vaultTakePhoto","camera"],["vaultChooseFile","upload"],["vaultQuickNote","pencil"]]){
  $(id).prepend(icon(graphic));
 }
 function openNote(){
