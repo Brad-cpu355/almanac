@@ -18,6 +18,11 @@ migrations_dir = "migrations/vault"
 # Production already has the due_date column added by the development repair.
 migrations_pattern = "migrations/vault/{0005_processing_jobs,0007_task_vault_sources,0008_selected_category}.sql"
 
+[[d1_databases]]
+binding = "AI_BUDGET"
+database_name = "almanac-ai-budget"
+database_id = "70997c84-c927-4e7a-8f5c-7a79b38977f1"
+
 [[r2_buckets]]
 binding = "VAULT_FILES"
 bucket_name = "almanac-vault"
@@ -59,6 +64,7 @@ service = "family-budget-planner"
 entrypoint = "AlmanacBills"
 
 [vars]
+VAULT_ADVANCED_AI = "true"
 BUDGET_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"
 BUDGET_ACCESS_AUDIENCE = "19b6c207108c7bb66e94c8dd796ca862be9da2f39c767d13fb46bebb25d168e6"
 VAULT_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"

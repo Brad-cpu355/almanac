@@ -1,4 +1,4 @@
-import { askVault } from "./vault-ai.js";
+import { askVault, vaultBudgetStatus } from "./vault-ai.js";
 import { enqueueVault, vaultId, vaultJobsAvailable } from "./vault-jobs.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 
@@ -25,13 +25,21 @@ export async function handleVault(request,env) {
     return json({error:"Invalid request origin"},403);
   try {
     const path = url.pathname.slice("/api/vault".length);
+    if(request.method==="GET" && path==="/ai-budget") return json(await vaultBudgetStatus(env));
     if (request.method === "POST" && path === "/ask") {
       if (!env.AI || !env.VAULT_INDEX) return json({error:"AI unavailable"},503);
       const body = await request.json();
       if (typeof body.question !== "string" || !body.question.trim() || body.question.length > 2000) return json({error:"Invalid question"},400);
       const documentId=body.documentId??null;
       if(documentId!==null&&(typeof documentId!=="string"||!vaultId.test(documentId))) return json({error:"Invalid document"},400);
-      return json(await askVault(env,body.question.trim(),documentId));
+      return json(await askVault(env,body.question.trim(),documentId,body.engine === "advanced" ? "advanced" : "standard"));
+    }
+    const extracted = path.match(/^\/text\/([^/]+)$/);
+    if(request.method==="GET" && extracted && vaultId.test(extracted[1])){
+      const doc=await env.DB.prepare("SELECT title,status FROM vault_documents WHERE id=?").bind(extracted[1]).first();
+      if(!doc || doc.status!=="ready")return json({error:"Extracted text unavailable"},404);
+      const {results}=await env.DB.prepare("SELECT chunk_index,chunk_text,page_number FROM vault_chunks WHERE document_id=? ORDER BY chunk_index").bind(extracted[1]).all();
+      return json({title:doc.title,sections:results});
     }
     const retry = path.match(/^\/retry\/([^/]+)$/);
     if (request.method === "POST" && retry && vaultId.test(retry[1])) {
@@ -40,11 +48,11 @@ export async function handleVault(request,env) {
       const job = await env.DB.prepare(`
         UPDATE vault_documents SET status='pending',processing_attempts=0,processing_due_at=0,
           processing_error=NULL,processing_token=NULL
-        WHERE id=? AND status='failed' RETURNING id,status
+        WHERE id=? AND status IN ('failed','ready') RETURNING id,status
       `).bind(id).first();
       if (!job) {
         const doc = await env.DB.prepare("SELECT status FROM vault_documents WHERE id=?").bind(id).first();
-        return doc ? json({error:"Only failed documents can be retried"},409) : json({error:"Not found"},404);
+        return doc ? json({error:"Only ready or failed documents can be reprocessed"},409) : json({error:"Not found"},404);
       }
       await enqueueVault(env,id);
       return json(job,202);

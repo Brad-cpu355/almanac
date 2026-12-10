@@ -15,6 +15,11 @@ database_name = "almanac-preview-db"
 database_id = "f50b5543-5c47-4956-930c-ba9473650b6f"
 migrations_dir = "migrations/vault"
 
+[[d1_databases]]
+binding = "AI_BUDGET"
+database_name = "almanac-ai-budget"
+database_id = "70997c84-c927-4e7a-8f5c-7a79b38977f1"
+
 [[r2_buckets]]
 binding = "VAULT_FILES"
 bucket_name = "almanac-vault-dev"

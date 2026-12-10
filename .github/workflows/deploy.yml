@@ -19,7 +19,11 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - run: npm install --no-save --package-lock=false unpdf@1.4.0
       - run: node --test
+      - run: npx wrangler deploy --dry-run --config wrangler.toml
+      - name: Verify production OpenAI secret
+        run: npx wrangler secret list --config wrangler.toml | jq -e 'any(.[]; .name == "OPENAI_API_KEY")' > /dev/null
       - name: Verify the production Vault allowlist is configured
         run: npx wrangler secret list --config wrangler.toml | jq -e 'any(.[]; .name == "VAULT_ALLOWED_EMAILS")' > /dev/null
       - run: npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/0004_family_document_vault.sql

@@ -89,6 +89,8 @@ function render(){
   ask.type="button";ask.className="btn btn-ghost";
   ask.onclick=()=>{showView("ask");$("vaultAskDocument").value=d.id;$("vaultQuestion").focus();};
   actions.append(ask);
+  actions.append(button("Reprocess document",async()=>{if(confirm("Rebuild extracted text from the original file?")){await api("/retry/"+d.id,"POST");await load();}}));
+  actions.append(button("View extracted text",async()=>{const data=await api("/text/"+d.id);const dialog=node("dialog");const close=node("button","Close");close.type="button";close.onclick=()=>dialog.close();dialog.addEventListener("close",()=>dialog.remove());const pre=node("pre",data.sections.map(s=>"Section "+(s.chunk_index+1)+"\n"+s.chunk_text).join("\n\n"));pre.style.whiteSpace="pre-wrap";pre.style.overflowWrap="anywhere";dialog.style.maxWidth="90vw";dialog.style.maxHeight="85vh";dialog.append(node("h3",data.title),close,pre);document.body.append(dialog);dialog.showModal();}));
  }
  actions.append(button("Edit",async()=>{const title=prompt("Title",d.title);if(title===null)return;const value=prompt("Tags (comma separated)",tags.join(", "));if(value===null)return;await api("/documents/"+d.id,"PATCH",{title,tags:value.split(",").map(x=>x.trim()).filter(Boolean)});await load();}));
  if(d.status==="failed")actions.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
@@ -108,7 +110,29 @@ function schedulePoll(){
   finally{busy=false;}
  },3000);
 }
+let preferredEngine="advanced", lastAiEngine=null;
+try{if(localStorage.getItem("almanacVaultEngine")==="standard")preferredEngine="standard";}catch{}
+$("vaultEngine").onchange=()=>{
+ preferredEngine=$("vaultEngine").value;
+ try{localStorage.setItem("almanacVaultEngine",preferredEngine);}catch{}
+};
+async function refreshAiBudget(){
+ const field=$("vaultAiSpend"), selector=$("vaultEngine");
+ try {
+  const b=await api("/ai-budget");
+  selector.options[1].disabled=!b.available;
+  selector.value=b.available?preferredEngine:"standard";
+  field.replaceChildren();
+  if(b.available){
+   const month=new Intl.DateTimeFormat("en-GB",{month:"long",timeZone:"Europe/Stockholm"}).format(new Date());
+   field.append(node("span",month+" estimated AI usage: "+b.estimatedSpend.toFixed(2)+" / "+b.limit+" kr"));
+   const meter=node("progress");meter.max=b.limit;meter.value=Math.min(b.limit,b.estimatedSpend);meter.setAttribute("aria-label","Monthly AI budget used");meter.style.cssText="display:block;width:100%;height:8px;margin:5px 0;accent-color:#80b5f5";field.append(meter);
+   field.append(node("span",lastAiEngine?"Last answer: "+(lastAiEngine==="advanced"?"OpenAI":"Cloudflare")+". ":""),node("span","Advanced AI sends relevant excerpts to OpenAI."));
+  }else field.textContent="Advanced AI unavailable; Standard AI remains available.";
+ }catch{selector.options[1].disabled=true;selector.value="standard";field.textContent="AI spending status unavailable.";}
+}
 async function load(){
+ await refreshAiBudget();
  docs=(await api("/documents")).documents;
  const scope=$("vaultAskDocument");
  const selected=scope.value;
@@ -182,21 +206,36 @@ function renderAnswer(result,question){
  $("vaultAnswerTask").hidden=!currentAnswer;
  $("vaultAnswerNote").hidden=!currentAnswer;
  const out=$("vaultAnswer");
- const answer=node("p");
+ const answer=node("div");
  answer.className="vault-answer-text";
  const sources=new Map((result.sources||[]).map(source=>[source.source,source]));
  const cited=new Set();
  const text=result.answer||"No supporting documents found.";
- let index=0;
- for(const match of text.matchAll(/\[(\d+)\]/g)){
-  const source=sources.get(Number(match[1]));
-  if(!source)continue;
-  answer.append(text.slice(index,match.index),link(source.id,match[0]));
-  cited.add(source.source);
-  index=match.index+match[0].length;
+ function inline(parent,line){
+  let index=0;
+  for(const match of line.matchAll(/\*\*([^*\n]+)\*\*|\[(\d+)\]/g)){
+   parent.append(line.slice(index,match.index));
+   if(match[1]){const strong=node("strong");inline(strong,match[1]);parent.append(strong);}
+   else {const source=sources.get(Number(match[2]));if(source){parent.append(link(source.id,match[0]));cited.add(source.source);}else parent.append(match[0]);}
+   index=match.index+match[0].length;
+  }
+  parent.append(line.slice(index));
  }
- answer.append(text.slice(index));
- out.replaceChildren(answer);
+ let bulletList=null;
+ for(const line of text.split(/\r?\n/)){
+  if(!line.trim()){bulletList=null;continue;}
+  const bullet=line.match(/^\s*[-*]\s*(.+)$/);
+  if(bullet){if(!bulletList){bulletList=node("ul");answer.append(bulletList);}const li=node("li");inline(li,bullet[1]);bulletList.append(li);continue;}
+  bulletList=null;
+  const quote=line.match(/^\s*>\s?(.*)$/);
+  const p=node(quote?"blockquote":"p");inline(p,quote?quote[1]:line);answer.append(p);
+ }
+ const panel=node("section");panel.className="vault-answer-panel";
+ const heading=node("div");heading.className="vault-answer-heading";
+ heading.append(node("strong","Vault answer"),node("small",result.engine==="advanced"?"Advanced AI":"Standard AI"));
+ panel.append(heading,answer);
+ out.replaceChildren(panel);
+ out.append($("vaultAnswerActions"));
  const byDocument=new Map();
  for(const source of sources.values()){
   if(cited.size&&!cited.has(source.source))continue;
@@ -225,6 +264,8 @@ function renderAnswer(result,question){
 }
 function resetAnswer(){
  currentAnswer=null;
+ const actions=$("vaultAnswerActions");
+ $("vaultAnswer").before(actions);
  $("vaultAnswer").replaceChildren();
  $("vaultAnswerTask").hidden=true;
  $("vaultAnswerNote").hidden=true;
@@ -237,6 +278,7 @@ $("vaultClearAnswer").onclick=()=>{
  resetAnswer();
  $("vaultAnswerActions").hidden=true;
  $("vaultAsk").reset();
+ $("vaultEngine").value=$("vaultEngine").options[1].disabled?"standard":preferredEngine;
  status.textContent="";
  $("vaultQuestion").focus();
 };
@@ -313,8 +355,12 @@ $("vaultAsk").onsubmit=e=>{e.preventDefault();run(async()=>{
  resetAnswer();
  $("vaultAnswerActions").hidden=false;
  try{
-  const result=await api("/ask","POST",{question,documentId:$("vaultAskDocument").value||null});
-  if(request===answerRequest)renderAnswer(result,question);
+  const result=await api("/ask","POST",{question,documentId:$("vaultAskDocument").value||null,engine:$("vaultEngine").value});
+  if(request===answerRequest){
+   renderAnswer(result,question);
+   if(result.answer)lastAiEngine=result.engine;
+   await refreshAiBudget();
+  }
  }catch(error){
   if(request===answerRequest)throw error;
  }
