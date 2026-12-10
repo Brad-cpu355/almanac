@@ -19,7 +19,6 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
-      - run: npm install --no-save --package-lock=false unpdf@1.4.0
       - run: node --test
       - run: npx wrangler deploy --dry-run --config wrangler.toml
       - name: Verify production OpenAI secret

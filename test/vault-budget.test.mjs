@@ -64,3 +64,17 @@ test("advanced unavailable falls back to standard answer",async()=>{
  assert.equal(result.answer,"standard answer [1]");
  assert.equal(result.engine,"standard");
 });
+
+test("routine and deep use separate prices and output limits on one ledger",async()=>{
+ const {env}=fixture();
+ const requests=[], costs=[];
+ const provider=async(url,options)=>{requests.push(JSON.parse(options.body));return success();};
+ await advancedAnswer(env,"s","q",provider,"advanced",cost=>costs.push(cost));
+ await advancedAnswer(env,"s","q",provider,"deep",cost=>costs.push(cost));
+ assert.equal(requests[0].model,"gpt-6-luna");
+ assert.equal(requests[0].max_output_tokens,600);
+ assert.equal(requests[1].model,"gpt-6.2-sol");
+ assert.equal(requests[1].max_output_tokens,2000);
+ assert.deepEqual(costs,[0.0006,0.0113]);
+ assert.equal((await vaultBudgetStatus(env)).estimatedSpend,0.0119);
+});

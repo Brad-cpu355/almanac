@@ -1,0 +1,25 @@
+name: Lock Vault PDF dependency
+on:
+  push:
+    branches: [feature/vault-ai-cost-optimisation]
+    paths: ['.github/workflows/lock-vault-dependency.yml']
+permissions:
+  contents: write
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --save-exact --ignore-scripts unpdf@1.4.0
+      - run: npm ci
+      - run: node --test
+      - run: npx wrangler deploy --dry-run --config wrangler.dev.toml
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json
+          git commit -m "Pin PDF extraction dependency"
+          git push origin HEAD:feature/vault-ai-cost-optimisation
