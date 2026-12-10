@@ -19,6 +19,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - run: npm install --no-save --package-lock=false unpdf@1.4.0
       - run: |
           for f in src/*.js public/vault.js; do node --input-type=module --check < "$f"; done
       - run: node --test
@@ -38,6 +39,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci
+      - run: npm install --no-save --package-lock=false unpdf@1.4.0
       - run: npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/0004_family_document_vault.sql
       - run: npx wrangler d1 migrations apply almanac-preview-db --remote --config wrangler.dev.toml
       - name: Record legacy stalled notes for verification
