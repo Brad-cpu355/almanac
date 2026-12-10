@@ -71,6 +71,23 @@ jobs:
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --json \
             --command "SELECT id FROM vault_documents WHERE status='processing' AND processing_token IS NULL AND file_type='text/plain'" \
             > "$RUNNER_TEMP/vault-stalled-notes.json"
+      - name: Preserve legacy AI spending
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --json --command "CREATE TABLE IF NOT EXISTS vault_ai_budget (month TEXT PRIMARY KEY, used INTEGER NOT NULL CHECK(used>=0)); SELECT month, used FROM vault_ai_budget;" > "$RUNNER_TEMP/legacy-budget.json"
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          p=Path(os.environ["RUNNER_TEMP"])
+          rows=[r for s in json.loads((p/"legacy-budget.json").read_text()) for r in s.get("results",[]) if "month" in r]
+          sql=["CREATE TABLE IF NOT EXISTS vault_ai_budget (month TEXT PRIMARY KEY, used INTEGER NOT NULL CHECK(used>=0));"]
+          for r in rows:
+              m,u=r["month"],r["used"]
+              assert re.fullmatch(r"[0-9]{4}-[0-9]{2}",m) and type(u) is int and u>=0
+              sql.append(f"INSERT INTO vault_ai_budget(month,used) VALUES ('{m}',{u}) ON CONFLICT(month) DO UPDATE SET used=max(used,excluded.used);")
+          (p/"legacy-budget.sql").write_text("\n".join(sql))
+          PY
+          npx wrangler d1 execute almanac-ai-budget --remote --config wrangler.dev.toml --file "$RUNNER_TEMP/legacy-budget.sql"
       - run: npx wrangler deploy --config wrangler.dev.toml
       - name: Verify legacy stalled notes recover
         timeout-minutes: 22
