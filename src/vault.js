@@ -33,6 +33,13 @@ export async function handleVault(request,env) {
       if(documentId!==null&&(typeof documentId!=="string"||!vaultId.test(documentId))) return json({error:"Invalid document"},400);
       return json(await askVault(env,body.question.trim(),documentId));
     }
+    const extracted = path.match(/^\/text\/([^/]+)$/);
+    if(request.method==="GET" && extracted && vaultId.test(extracted[1])){
+      const doc=await env.DB.prepare("SELECT title,status FROM vault_documents WHERE id=?").bind(extracted[1]).first();
+      if(!doc || doc.status!=="ready")return json({error:"Extracted text unavailable"},404);
+      const {results}=await env.DB.prepare("SELECT chunk_index,chunk_text,page_number FROM vault_chunks WHERE document_id=? ORDER BY chunk_index").bind(extracted[1]).all();
+      return json({title:doc.title,sections:results});
+    }
     const retry = path.match(/^\/retry\/([^/]+)$/);
     if (request.method === "POST" && retry && vaultId.test(retry[1])) {
       if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
