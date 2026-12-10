@@ -47,11 +47,11 @@ export async function handleVault(request,env) {
       const job = await env.DB.prepare(`
         UPDATE vault_documents SET status='pending',processing_attempts=0,processing_due_at=0,
           processing_error=NULL,processing_token=NULL
-        WHERE id=? AND status='failed' RETURNING id,status
+        WHERE id=? AND status IN ('failed','ready') RETURNING id,status
       `).bind(id).first();
       if (!job) {
         const doc = await env.DB.prepare("SELECT status FROM vault_documents WHERE id=?").bind(id).first();
-        return doc ? json({error:"Only failed documents can be retried"},409) : json({error:"Not found"},404);
+        return doc ? json({error:"Only ready or failed documents can be reprocessed"},409) : json({error:"Not found"},404);
       }
       await enqueueVault(env,id);
       return json(job,202);
