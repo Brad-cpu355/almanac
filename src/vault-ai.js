@@ -147,8 +147,35 @@ export async function askVault(env,question,documentId=null) {
     if(identifier||term.length>=3)terms.set(term,Boolean(identifier||terms.get(term)));
   }
   if(/semester|holiday|vacation|annual leave/i.test(question))for(const term of ["semester","semesterdagar","semesterrätt","ledighet","holiday","vacation"])terms.set(term,false);
+  const contractIntent=/contract|employment agreement|anställningsavtal|anställningsvillkor/i.test(question);
+  const startIntent=/start date|commence|commencement|tillträde|anställningsdatum|börjar/i.test(question);
+  if(contractIntent)for(const t of ["anställningsavtal","employment contract","employment agreement","avtal"])terms.set(t,false);
+  if(startIntent)for(const t of ["tillträde","tillträdesdag","anställningsdatum","anställning","startdatum","start date"])terms.set(t,false);
+  const documentScores=new Map();
+  if(!documentId){
+    const docs=(await env.DB.prepare("SELECT id,title,original_filename,summary,tags FROM vault_documents WHERE status='ready'").all()).results;
+    for(const d of docs){
+      const name=(d.title+" "+d.original_filename).toLowerCase();
+      const meta=(name+" "+(d.summary||"")+" "+(d.tags||"")).toLowerCase();
+      let score=0;
+      for(const [term,identifier] of terms){
+        if(name.includes(term))score+=identifier?10:3;
+        else if(meta.includes(term))score+=identifier?5:1;
+      }
+      if(contractIntent&&/anställningsavtal|employment contract|employment agreement/.test(name))score+=18;
+      if(score>0)documentScores.set(d.id,score);
+    }
+    const selected=[...documentScores].sort((a,b)=>b[1]-a[1]).slice(0,4);
+    for(const [id,score] of selected){
+      const rows=await read(" AND d.id=? ORDER BY c.chunk_index LIMIT 60",id);
+      for(const row of rows){
+        const prior=candidates.get(row.chunk_id);
+        candidates.set(row.chunk_id,{...row,rank:(prior?.rank||0)+score});
+      }
+    }
+  }
   const exactDocs=new Set();
-  const prioritized=[...terms].sort((a,b)=>Number(b[1])-Number(a[1])).slice(0,10);
+  const prioritized=[...terms].sort((a,b)=>Number(b[1])-Number(a[1])).slice(0,24);
   const lexical=await Promise.all(prioritized.map(([term])=>read(
     " AND instr(lower(c.chunk_text),lower(?))>0 ORDER BY d.created_at DESC,c.chunk_index LIMIT 16",term)));
   for(const [index,rows] of lexical.entries()){
@@ -167,20 +194,36 @@ export async function askVault(env,question,documentId=null) {
   }
   const ranked=[...candidates.values()].filter(row=>!exactDocs.size||exactDocs.has(row.id))
     .sort((a,b)=>b.rank-a.rank||a.chunk_index-b.chunk_index);
-  const excerpts=new Map(ranked.slice(0,2).map(row=>[row.chunk_id,row]));
+  const excerpts=new Map();
+  let budget=24000;
+  if(!documentId&&ranked.length){
+    const docRanks=new Map();
+    for(const row of ranked)docRanks.set(row.id,Math.max(docRanks.get(row.id)||0,row.rank));
+    const top=[...docRanks].sort((a,b)=>b[1]-a[1]).slice(0,3);
+    for(const [id] of top){
+      const rows=await read(" AND d.id=? ORDER BY c.chunk_index LIMIT 61",id);
+      const size=rows.reduce((n,r)=>n+r.chunk_text.length,0);
+      if(rows.length<61&&size<=budget&&size<=12000){
+        for(const row of rows)excerpts.set(row.chunk_id,row);
+        budget-=size;
+      }
+    }
+  }
+  for(const row of ranked.slice(0,2))if(!excerpts.has(row.chunk_id)&&row.chunk_text.length<=budget){excerpts.set(row.chunk_id,row);budget-=row.chunk_text.length;}
   for(const row of ranked.slice(0,2)){
     const adjacent=await read(" AND d.id=? AND c.chunk_index IN (?,?) ORDER BY c.chunk_index",
       row.id,row.chunk_index-1,row.chunk_index+1);
-    for(const neighbor of adjacent)if(!excerpts.has(neighbor.chunk_id))excerpts.set(neighbor.chunk_id,neighbor);
+    for(const neighbor of adjacent)if(!excerpts.has(neighbor.chunk_id)&&neighbor.chunk_text.length<=budget){excerpts.set(neighbor.chunk_id,neighbor);budget-=neighbor.chunk_text.length;}
   }
   for(const row of ranked){
-    if(excerpts.size>=8)break;
-    if(!excerpts.has(row.chunk_id))excerpts.set(row.chunk_id,row);
+    if(excerpts.size>=16||budget<=0)break;
+    if(!excerpts.has(row.chunk_id)&&row.chunk_text.length<=budget){excerpts.set(row.chunk_id,row);budget-=row.chunk_text.length;}
   }
   const sources=[...excerpts.values()].map((row,i)=>({...row,source:i+1}));
   if(!sources.length)return {answer:null,sources:[]};
   const answer=await chat(env,[
     "Answer in the question language using only the supplied excerpts. Cite each factual claim using [1], [2], etc. Never invent sources.",
+    "Interpret English and Swedish equivalents, including anställningsavtal and tillträdesdatum. For contract start dates prioritize the signed employment agreement over CVs and unrelated invoices. Distinguish signature date from commencement date.",
     "Focus on the specific entity asked about. For employment dates, use dates explicitly associated with that employer in the same employment entry or in contiguous excerpts. Never substitute dates or roles from another employer.",
     "If dates are missing or unclear, report what is supported and say which dates you cannot establish. Preserve exact identifiers and flag conflicting dates.",
     "For invoices or payments, count a document as an invoice only if it requests payment.",
