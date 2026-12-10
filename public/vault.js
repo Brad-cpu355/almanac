@@ -110,13 +110,25 @@ function schedulePoll(){
   finally{busy=false;}
  },3000);
 }
+let preferredEngine="advanced", lastAiEngine=null;
+try{if(localStorage.getItem("almanacVaultEngine")==="standard")preferredEngine="standard";}catch{}
+$("vaultEngine").onchange=()=>{
+ preferredEngine=$("vaultEngine").value;
+ try{localStorage.setItem("almanacVaultEngine",preferredEngine);}catch{}
+};
 async function refreshAiBudget(){
  const field=$("vaultAiSpend"), selector=$("vaultEngine");
  try {
   const b=await api("/ai-budget");
   selector.options[1].disabled=!b.available;
-  if(!b.available)selector.value="standard";
-  field.textContent=b.available ? "Estimated monthly spend: "+b.estimatedSpend.toFixed(2)+" / "+b.limit+" SEK. Advanced AI sends relevant excerpts to OpenAI." : "Advanced AI unavailable; Standard AI remains available.";
+  selector.value=b.available?preferredEngine:"standard";
+  field.replaceChildren();
+  if(b.available){
+   const month=new Intl.DateTimeFormat("en-GB",{month:"long",timeZone:"Europe/Stockholm"}).format(new Date());
+   field.append(node("span",month+" estimated AI usage: "+b.estimatedSpend.toFixed(2)+" / "+b.limit+" kr"));
+   const meter=node("progress");meter.max=b.limit;meter.value=Math.min(b.limit,b.estimatedSpend);meter.setAttribute("aria-label","Monthly AI budget used");meter.style.cssText="display:block;width:100%;height:8px;margin:5px 0;accent-color:#80b5f5";field.append(meter);
+   field.append(node("span",lastAiEngine?"Last answer: "+(lastAiEngine==="advanced"?"OpenAI":"Cloudflare")+". ":""),node("span","Advanced AI sends relevant excerpts to OpenAI."));
+  }else field.textContent="Advanced AI unavailable; Standard AI remains available.";
  }catch{selector.options[1].disabled=true;selector.value="standard";field.textContent="AI spending status unavailable.";}
 }
 async function load(){
@@ -194,20 +206,30 @@ function renderAnswer(result,question){
  $("vaultAnswerTask").hidden=!currentAnswer;
  $("vaultAnswerNote").hidden=!currentAnswer;
  const out=$("vaultAnswer");
- const answer=node("p");
+ const answer=node("div");
  answer.className="vault-answer-text";
  const sources=new Map((result.sources||[]).map(source=>[source.source,source]));
  const cited=new Set();
  const text=result.answer||"No supporting documents found.";
- let index=0;
- for(const match of text.matchAll(/\[(\d+)\]/g)){
-  const source=sources.get(Number(match[1]));
-  if(!source)continue;
-  answer.append(text.slice(index,match.index),link(source.id,match[0]));
-  cited.add(source.source);
-  index=match.index+match[0].length;
+ function inline(parent,line){
+  let index=0;
+  for(const match of line.matchAll(/\*\*([^*\n]+)\*\*|\[(\d+)\]/g)){
+   parent.append(line.slice(index,match.index));
+   if(match[1]){const strong=node("strong");inline(strong,match[1]);parent.append(strong);}
+   else {const source=sources.get(Number(match[2]));if(source){parent.append(link(source.id,match[0]));cited.add(source.source);}else parent.append(match[0]);}
+   index=match.index+match[0].length;
+  }
+  parent.append(line.slice(index));
  }
- answer.append(text.slice(index));
+ let list=null;
+ for(const line of text.split(/\r?\n/)){
+  if(!line.trim()){list=null;continue;}
+  const bullet=line.match(/^\s*[-*]\s*(.+)$/);
+  if(bullet){if(!list){list=node("ul");answer.append(list);}const li=node("li");inline(li,bullet[1]);list.append(li);continue;}
+  list=null;
+  const quote=line.match(/^\s*>\s?(.*)$/);
+  const p=node(quote?"blockquote":"p");inline(p,quote?quote[1]:line);answer.append(p);
+ }
  out.replaceChildren(answer);
  const byDocument=new Map();
  for(const source of sources.values()){
@@ -249,6 +271,7 @@ $("vaultClearAnswer").onclick=()=>{
  resetAnswer();
  $("vaultAnswerActions").hidden=true;
  $("vaultAsk").reset();
+ $("vaultEngine").value=$("vaultEngine").options[1].disabled?"standard":preferredEngine;
  status.textContent="";
  $("vaultQuestion").focus();
 };
@@ -328,8 +351,8 @@ $("vaultAsk").onsubmit=e=>{e.preventDefault();run(async()=>{
   const result=await api("/ask","POST",{question,documentId:$("vaultAskDocument").value||null,engine:$("vaultEngine").value});
   if(request===answerRequest){
    renderAnswer(result,question);
+   if(result.answer)lastAiEngine=result.engine;
    await refreshAiBudget();
-   if(request===answerRequest&&result.answer)$("vaultAiSpend").textContent+=" Last answer: "+(result.engine==="advanced"?"Advanced AI":"Standard AI")+".";
   }
  }catch(error){
   if(request===answerRequest)throw error;
