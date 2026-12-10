@@ -259,4 +259,27 @@ test("authenticated development task links persist, deduplicate, and reject cros
   assert.ok(privateTasks.every(item=>!Object.hasOwn(item,"vaultDocumentIds")));
   const authorizedTasks=await (await worker.fetch(signedRequest("/api/tasks"),production)).json();
   assert.deepEqual(authorizedTasks.find(item=>item.id===existing.id).vaultDocumentIds,[id]);
+  await t.test("Ask the Vault counts inventory beyond the list limit without calling AI",async()=>{
+    sql.exec(`
+      WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<202)
+      INSERT INTO vault_documents(id,title,r2_key,file_type,file_size,uploaded_by,status)
+      SELECT 'inventory-'||i,'Document','inventory/'||i,'text/plain',1,'test@example.com',
+        CASE i WHEN 1 THEN 'deleting' WHEN 2 THEN 'processing' WHEN 3 THEN 'pending' ELSE 'ready' END
+      FROM n
+    `);
+    const ask=(question,engine="advanced",accessToken=token,requestOrigin=origin)=>worker.fetch(
+      new Request(origin+"/api/vault/ask",{
+        method:"POST",body:JSON.stringify({question,engine}),
+        headers:{"Content-Type":"application/json","Origin":requestOrigin,"Cf-Access-Jwt-Assertion":accessToken},
+      }),env);
+    assert.equal((await ask("How many documents are in the Vault?","advanced","")).status,403);
+    assert.equal((await ask("How many documents are in the Vault?","deep",token,"https://other.example.com")).status,403);
+    const total=await ask("How many documents are in the Vault?");
+    assert.equal(total.status,200);
+    assert.deepEqual(await total.json(),{answer:"There are 202 documents in the Vault.",engine:"database",sources:[]});
+    assert.equal((await ask("How many parking invoices are in the Vault?")).status,503);
+    sql.exec("UPDATE vault_documents SET status='deleting'");
+    const empty=await ask("How many documents in the vault?");
+    assert.equal((await empty.json()).answer,"There are 0 documents in the Vault.");
+  });
 });

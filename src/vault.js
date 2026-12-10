@@ -27,12 +27,18 @@ export async function handleVault(request,env) {
     const path = url.pathname.slice("/api/vault".length);
     if(request.method==="GET" && path==="/ai-budget") return json(await vaultBudgetStatus(env));
     if (request.method === "POST" && path === "/ask") {
-      if (!env.AI || !env.VAULT_INDEX) return json({error:"AI unavailable"},503);
       const body = await request.json();
       if (typeof body.question !== "string" || !body.question.trim() || body.question.length > 2000) return json({error:"Invalid question"},400);
       const documentId=body.documentId??null;
       if(documentId!==null&&(typeof documentId!=="string"||!vaultId.test(documentId))) return json({error:"Invalid document"},400);
-      return json(await askVault(env,body.question.trim(),documentId,["advanced","deep"].includes(body.engine) ? body.engine : "standard"));
+      const question = body.question.trim();
+      if (/^how\s+many\s+documents\s+(?:(?:are\s+there|are)\s+)?in\s+(?:the\s+)?vault[?.!]*$/i.test(question)) {
+        const { count } = await env.DB.prepare("SELECT COUNT(*) AS count FROM vault_documents WHERE status != 'deleting'").first();
+        const answer = count === 1 ? "There is 1 document in the Vault." : `There are ${count} documents in the Vault.`;
+        return json({ answer, engine: "database", sources: [] });
+      }
+      if (!env.AI || !env.VAULT_INDEX) return json({error:"AI unavailable"},503);
+      return json(await askVault(env,question,documentId,["advanced","deep"].includes(body.engine) ? body.engine : "standard"));
     }
     const extracted = path.match(/^\/text\/([^/]+)$/);
     if(request.method==="GET" && extracted && vaultId.test(extracted[1])){
