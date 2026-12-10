@@ -1,10 +1,14 @@
 name: Almanac production backup
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/production-backup.yml']
 permissions:
   contents: read
 jobs:
   backup:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[backup-production]'))
     runs-on: ubuntu-latest
     environment: vault-production
     concurrency: almanac-production
@@ -34,6 +38,54 @@ jobs:
           assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]>0
           print("Export restored in memory; integrity check passed.")
           PY
+      - name: Export and verify production R2 objects
+        run: |
+          umask 077
+          python - <<'PY'
+          import os, pathlib, urllib.request, urllib.parse, json, hashlib, tarfile
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"almanac-backup"
+          base="https://api.cloudflare.com/client/v4/accounts/"+os.environ["CLOUDFLARE_ACCOUNT_ID"]+"/r2/buckets/almanac-vault/objects"
+          def get(url):
+              return urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_API_TOKEN"]}), timeout=120)
+          def listing():
+              objects={}
+              cursor=None
+              while True:
+                  with get(base+("?"+urllib.parse.urlencode({"cursor":cursor}) if cursor else "")) as response:
+                      data=json.load(response)
+                  assert data["success"]
+                  result=data["result"]
+                  rows=result if isinstance(result,list) else result["objects"]
+                  for obj in rows:
+                      key=obj["key"]
+                      assert key not in objects
+                      objects[key]=obj
+                  info=data.get("result_info") or {}
+                  cursor=info.get("cursor") or (result.get("cursor") if isinstance(result,dict) else None)
+                  if not cursor:
+                      assert not info.get("is_truncated") and not (isinstance(result,dict) and result.get("truncated"))
+                      return objects
+          objects=listing()
+          assert objects, "Expected nonempty production bucket"
+          files=root/"objects"
+          files.mkdir()
+          manifest=[]
+          for i,(key,obj) in enumerate(sorted(objects.items())):
+              name=str(i)
+              with get(base+"/"+urllib.parse.quote(key,safe="")) as response:
+                  content=response.read()
+              assert len(content)==obj["size"]
+              (files/name).write_bytes(content)
+              manifest.append({"key":key,"file":name,"size":len(content),"sha256":hashlib.sha256(content).hexdigest(),"metadata":obj})
+          assert listing()==objects, "Bucket changed during backup"
+          (files/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False))
+          with tarfile.open(root/"vault.tar.gz","w:gz") as archive:
+              archive.add(files,arcname="objects")
+          with tarfile.open(root/"vault.tar.gz","r:gz") as archive:
+              for item in manifest:
+                  assert hashlib.sha256(archive.extractfile("objects/"+item["file"]).read()).hexdigest()==item["sha256"]
+          print("Verified R2 objects:", len(manifest))
+          PY
       - name: Encrypt backup
         env:
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
@@ -42,12 +94,15 @@ jobs:
           cd "$RUNNER_TEMP/almanac-backup"
           openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -in production.sql -out production.sql.enc -pass env:BACKUP_PASSPHRASE
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in production.sql.enc -pass env:BACKUP_PASSPHRASE | cmp production.sql -
-          sha256sum production.sql.enc > SHA256SUMS
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -in vault.tar.gz -out vault.tar.gz.enc -pass env:BACKUP_PASSPHRASE
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in vault.tar.gz.enc -pass env:BACKUP_PASSPHRASE | cmp vault.tar.gz -
+          sha256sum production.sql.enc vault.tar.gz.enc > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
           name: almanac-production-encrypted-backup
           path: |
             ${{ runner.temp }}/almanac-backup/production.sql.enc
+            ${{ runner.temp }}/almanac-backup/vault.tar.gz.enc
             ${{ runner.temp }}/almanac-backup/SHA256SUMS
           retention-days: 30
       - name: Remove plaintext export
