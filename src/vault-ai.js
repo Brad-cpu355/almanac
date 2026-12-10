@@ -1,3 +1,4 @@
+import { extractText, getDocumentProxy } from "unpdf";
 const embeddingModel = "@cf/baai/bge-m3";
 const categories = ["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Other"];
 const answerModel = env => env.VAULT_TEXT_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast";
@@ -50,6 +51,17 @@ export async function ingestVault(env,doc) {
     stage = "extraction";
     let text;
     if(doc.file_type==="text/plain") text=await object.text();
+    else if(doc.file_type==="application/pdf"){
+      const bytes=new Uint8Array(await object.arrayBuffer());
+      const pdf=await getDocumentProxy(bytes);
+      try {
+        const native=await extractText(pdf,{mergePages:false});
+        const pages=native.text;
+        if(!Array.isArray(pages)||!pages.length)throw new Error("No PDF pages");
+        if(pages.some(p=>!p.trim()))throw new VaultProcessingError(stage,"At least one PDF page has no embedded text. Visual OCR is required.",false);
+        text=pages.map((p,i)=>"### Page "+(i+1)+"\n"+p).join("\n\n");
+      } finally {await pdf.destroy();}
+    }
     else {
       if(typeof env.AI.toMarkdown !== "function") throw new Error("Extraction unavailable");
       const converted=await env.AI.toMarkdown([{name:doc.original_filename,blob:new Blob([await object.arrayBuffer()],{type:doc.file_type})}]);
@@ -68,16 +80,17 @@ export async function ingestVault(env,doc) {
     const summary=typeof meta?.summary==="string"?meta.summary.slice(0,2000):"";
     const category=categories.includes(meta?.category)?meta.category:"Other";
     const tags=Array.isArray(meta?.tags)?meta.tags.filter(t=>typeof t==="string").slice(0,20).map(t=>t.slice(0,80)):[];
-    const chunks=splitText(text);
+    const pageSections=doc.file_type==="application/pdf"?text.split(/^### Page (\d+)\n/gm):null;
+    const chunks=pageSections?pageSections.slice(1).flatMap((p,i)=>i%2===0?splitText(pageSections[i+2]).map(chunk=>({text:chunk,page:Number(p)})):[]):splitText(text).map(chunk=>({text:chunk,page:null}));
     for(let i=0;i<chunks.length;i+=8){
       const group = chunks.slice(i, i+8);
       stage = "embedding";
-      const vectors=await embed(env,group);
+      const vectors=await embed(env,group.map(c=>c.text));
       stage = "save-chunks";
       await env.DB.batch(group.map((chunk, offset) => env.DB.prepare(`
-        INSERT INTO vault_chunks(chunk_id,document_id,chunk_text,chunk_index) VALUES(?,?,?,?)
-        ON CONFLICT(chunk_id) DO UPDATE SET chunk_text=excluded.chunk_text
-      `).bind(id+":"+(i+offset),id,chunk,i+offset)));
+        INSERT INTO vault_chunks(chunk_id,document_id,chunk_text,chunk_index,page_number) VALUES(?,?,?,?,?)
+        ON CONFLICT(chunk_id) DO UPDATE SET chunk_text=excluded.chunk_text,page_number=excluded.page_number
+      `).bind(id+":"+(i+offset),id,chunk.text,i+offset,chunk.page)));
       stage = "vector-index";
       await env.VAULT_INDEX.upsert(vectors.map((values, offset) => ({id:id+":"+(i+offset),values})));
     }
