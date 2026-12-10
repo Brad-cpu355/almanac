@@ -634,6 +634,17 @@
 <link rel="stylesheet" href="/budget-bills.css">
 <link rel="stylesheet" href="./vault.css?v=ai-polish-20261210">
 <script type="module" src="/budget-bills.js"></script>
+<style>
+.vault-answer-panel{background:var(--surface-2);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:16px;margin:16px 0 12px;color:var(--ink);overflow-wrap:anywhere}
+.vault-answer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;color:var(--accent-strong)}
+.vault-answer-heading small{font-size:.75rem;color:var(--ink-soft);font-weight:500}
+.vault-answer-panel .vault-answer-text{font-size:1.05rem;line-height:1.55;margin:0}
+.vault-answer-panel p{margin:0 0 .65em}
+.vault-answer-panel p:last-child{margin-bottom:0}
+.vault-answer-panel ul{padding-left:1.3em;margin:.5em 0}
+.vault-answer-panel blockquote{margin:.75em 0;padding-left:12px;border-left:2px solid var(--line);color:var(--ink-soft)}
+#vaultAnswer .vault-answer-actions{margin:12px 0 16px}
+</style>
 </head>
 <body>
 
@@ -3883,6 +3894,6 @@
   });
 })();
 </script>
-<script src="./vault.js?v=ai-polish-20261210"></script>
+<script src="./vault.js?v=answer-panel-20261210"></script>
 </body>
 </html>
