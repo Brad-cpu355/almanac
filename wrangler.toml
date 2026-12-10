@@ -65,6 +65,7 @@ entrypoint = "AlmanacBills"
 
 [vars]
 VAULT_ADVANCED_AI = "true"
+VAULT_MONTHLY_LIMIT_USD = "5.00"
 BUDGET_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"
 BUDGET_ACCESS_AUDIENCE = "19b6c207108c7bb66e94c8dd796ca862be9da2f39c767d13fb46bebb25d168e6"
 VAULT_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"

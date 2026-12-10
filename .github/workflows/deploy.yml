@@ -25,6 +25,21 @@ jobs:
         run: npx wrangler secret list --config wrangler.toml | jq -e 'any(.[]; .name == "OPENAI_API_KEY")' > /dev/null
       - name: Verify the production Vault allowlist is configured
         run: npx wrangler secret list --config wrangler.toml | jq -e 'any(.[]; .name == "VAULT_ALLOWED_EMAILS")' > /dev/null
+      - name: Record shared Vault ledger months
+        run: |
+          npx wrangler d1 execute AI_BUDGET --remote --config wrangler.toml --json \
+            --command "SELECT 'SEK:' || month AS ledger_month FROM vault_ai_budget UNION SELECT 'USD:' || month FROM vault_ai_usd_reservations" \
+            > "$RUNNER_TEMP/vault-ledger-before.json"
+          jq -e '.[0].success == true and (.[0].results | type == "array")' "$RUNNER_TEMP/vault-ledger-before.json" > /dev/null
       - run: npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/0004_family_document_vault.sql
       - run: npx wrangler d1 migrations apply almanac-db --remote --config wrangler.toml
       - run: npx wrangler deploy --config wrangler.toml
+      - name: Verify Vault ledger continuity
+        run: |
+          npx wrangler d1 execute AI_BUDGET --remote --config wrangler.toml --json \
+            --command "SELECT 'SEK:' || month AS ledger_month FROM vault_ai_budget UNION SELECT 'USD:' || month FROM vault_ai_usd_reservations" \
+            > "$RUNNER_TEMP/vault-ledger-after.json"
+          jq -e --slurpfile before "$RUNNER_TEMP/vault-ledger-before.json" '
+            .[0].success == true and
+            (([$before[0][0].results[].ledger_month] - [.[0].results[].ledger_month]) | length == 0)
+          ' "$RUNNER_TEMP/vault-ledger-after.json" > /dev/null
