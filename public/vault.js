@@ -110,7 +110,17 @@ function schedulePoll(){
   finally{busy=false;}
  },3000);
 }
+async function refreshAiBudget(){
+ const field=$("vaultAiSpend"), selector=$("vaultEngine");
+ try {
+  const b=await api("/ai-budget");
+  selector.options[1].disabled=!b.available;
+  if(!b.available)selector.value="standard";
+  field.textContent=b.available ? "Estimated monthly spend: "+b.estimatedSpend.toFixed(2)+" / "+b.limit+" SEK. Advanced AI sends relevant excerpts to OpenAI." : "Advanced AI unavailable; Standard AI remains available.";
+ }catch{selector.options[1].disabled=true;selector.value="standard";field.textContent="AI spending status unavailable.";}
+}
 async function load(){
+ await refreshAiBudget();
  docs=(await api("/documents")).documents;
  const scope=$("vaultAskDocument");
  const selected=scope.value;
@@ -315,8 +325,12 @@ $("vaultAsk").onsubmit=e=>{e.preventDefault();run(async()=>{
  resetAnswer();
  $("vaultAnswerActions").hidden=false;
  try{
-  const result=await api("/ask","POST",{question,documentId:$("vaultAskDocument").value||null});
-  if(request===answerRequest)renderAnswer(result,question);
+  const result=await api("/ask","POST",{question,documentId:$("vaultAskDocument").value||null,engine:$("vaultEngine").value});
+  if(request===answerRequest){
+   renderAnswer(result,question);
+   await refreshAiBudget();
+   if(request===answerRequest&&result.answer)$("vaultAiSpend").textContent+=" Last answer: "+(result.engine==="advanced"?"Advanced AI":"Standard AI")+".";
+  }
  }catch(error){
   if(request===answerRequest)throw error;
  }
