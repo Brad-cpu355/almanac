@@ -38,7 +38,7 @@ test("failed requests retain reservation and production cannot call provider",as
 });
 test("two environments share a single spending ledger",async()=>{
  const {env}=fixture();
- const other={...env,DB:{prepare(){throw Error("document database must not be used for budget");}}};
+ const other={...env,VAULT_DEVELOPMENT:"false",VAULT_ADVANCED_AI:"true",DB:{prepare(){throw Error("document database must not be used for budget");}}};
  await vaultBudgetStatus(env);
  await advancedAnswer(env,"s","q",success);
  await advancedAnswer(other,"s","q",success);
