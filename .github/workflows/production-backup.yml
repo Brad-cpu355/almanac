@@ -1,0 +1,55 @@
+name: Almanac production backup
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: vault-production
+    concurrency: almanac-production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Export production database
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/almanac-backup"
+          npx wrangler d1 export almanac-db --remote --config wrangler.toml --output "$RUNNER_TEMP/almanac-backup/production.sql"
+          test -s "$RUNNER_TEMP/almanac-backup/production.sql"
+      - name: Verify database export locally
+        run: |
+          python - <<'PY'
+          import sqlite3, os, pathlib
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"almanac-backup"
+          db=sqlite3.connect(":memory:")
+          db.executescript((p/"production.sql").read_text())
+          assert db.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+          assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]>0
+          print("Export restored in memory; integrity check passed.")
+          PY
+      - name: Encrypt backup
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          test -n "$BACKUP_PASSPHRASE"
+          cd "$RUNNER_TEMP/almanac-backup"
+          openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -in production.sql -out production.sql.enc -pass env:BACKUP_PASSPHRASE
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in production.sql.enc -pass env:BACKUP_PASSPHRASE | cmp production.sql -
+          sha256sum production.sql.enc > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: almanac-production-encrypted-backup
+          path: |
+            ${{ runner.temp }}/almanac-backup/production.sql.enc
+            ${{ runner.temp }}/almanac-backup/SHA256SUMS
+          retention-days: 30
+      - name: Remove plaintext export
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/almanac-backup"
