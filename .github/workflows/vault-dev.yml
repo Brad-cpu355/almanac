@@ -71,6 +71,7 @@ jobs:
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --json \
             --command "SELECT id FROM vault_documents WHERE status='processing' AND processing_token IS NULL AND file_type='text/plain'" \
             > "$RUNNER_TEMP/vault-stalled-notes.json"
+      # Preserve the existing monthly balance before switching the development Worker.
       - name: Preserve legacy AI spending
         run: |
           set -euo pipefail
