@@ -221,12 +221,12 @@ function renderAnswer(result,question){
   }
   parent.append(line.slice(index));
  }
- let list=null;
+ let bulletList=null;
  for(const line of text.split(/\r?\n/)){
-  if(!line.trim()){list=null;continue;}
+  if(!line.trim()){bulletList=null;continue;}
   const bullet=line.match(/^\s*[-*]\s*(.+)$/);
-  if(bullet){if(!list){list=node("ul");answer.append(list);}const li=node("li");inline(li,bullet[1]);list.append(li);continue;}
-  list=null;
+  if(bullet){if(!bulletList){bulletList=node("ul");answer.append(bulletList);}const li=node("li");inline(li,bullet[1]);bulletList.append(li);continue;}
+  bulletList=null;
   const quote=line.match(/^\s*>\s?(.*)$/);
   const p=node(quote?"blockquote":"p");inline(p,quote?quote[1]:line);answer.append(p);
  }
