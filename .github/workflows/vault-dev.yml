@@ -11,6 +11,30 @@ on:
 permissions:
   contents: read
 jobs:
+  provision-budget:
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[provision-ai-budget]')
+    runs-on: ubuntu-latest
+    environment: vault-development
+    concurrency: almanac-ai-budget-provision
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Locate or create dedicated budget database
+        run: |
+          set -euo pipefail
+          npx wrangler d1 list --json --config wrangler.dev.toml > "$RUNNER_TEMP/databases.json"
+          id=$(jq -r '.[] | select(.name == "almanac-ai-budget") | .uuid' "$RUNNER_TEMP/databases.json")
+          if [ -z "$id" ]; then
+            npx wrangler d1 create almanac-ai-budget --config wrangler.dev.toml
+          else
+            echo "Budget database ID: $id"
+          fi
   validate:
     runs-on: ubuntu-latest
     steps:
