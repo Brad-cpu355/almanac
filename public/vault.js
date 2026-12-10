@@ -89,6 +89,7 @@ function render(){
   ask.type="button";ask.className="btn btn-ghost";
   ask.onclick=()=>{showView("ask");$("vaultAskDocument").value=d.id;$("vaultQuestion").focus();};
   actions.append(ask);
+  actions.append(button("View extracted text",async()=>{const data=await api("/text/"+d.id);const dialog=node("dialog");const close=node("button","Close");close.type="button";close.onclick=()=>dialog.close();dialog.addEventListener("close",()=>dialog.remove());const pre=node("pre",data.sections.map(s=>"Section "+(s.chunk_index+1)+"\n"+s.chunk_text).join("\n\n"));pre.style.whiteSpace="pre-wrap";pre.style.overflowWrap="anywhere";dialog.style.maxWidth="90vw";dialog.style.maxHeight="85vh";dialog.append(node("h3",data.title),close,pre);document.body.append(dialog);dialog.showModal();}));
  }
  actions.append(button("Edit",async()=>{const title=prompt("Title",d.title);if(title===null)return;const value=prompt("Tags (comma separated)",tags.join(", "));if(value===null)return;await api("/documents/"+d.id,"PATCH",{title,tags:value.split(",").map(x=>x.trim()).filter(Boolean)});await load();}));
  if(d.status==="failed")actions.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
