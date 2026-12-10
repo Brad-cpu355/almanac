@@ -18,7 +18,7 @@ async function chat(env,system,user) {
 
 // Budget amounts are integer micro-SEK. Reserve conservatively before any paid call.
 export async function advancedAnswer(env,system,user,request=fetch) {
-  if(env.VAULT_DEVELOPMENT!=="true" && env.VAULT_DEVELOPMENT!==true) return null;
+  if(env.VAULT_DEVELOPMENT!=="true" && env.VAULT_DEVELOPMENT!==true && env.VAULT_ADVANCED_AI!=="true") return null;
   if(!env.OPENAI_API_KEY) return null;
   const month=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit"}).format(new Date()).slice(0,7);
   const inputBound=new TextEncoder().encode(system+user).length+1024;
@@ -42,7 +42,7 @@ export async function advancedAnswer(env,system,user,request=fetch) {
 }
 
 export async function vaultBudgetStatus(env) {
-  const available=(env.VAULT_DEVELOPMENT==="true"||env.VAULT_DEVELOPMENT===true)&&Boolean(env.OPENAI_API_KEY);
+  const available=(env.VAULT_DEVELOPMENT==="true"||env.VAULT_DEVELOPMENT===true||env.VAULT_ADVANCED_AI==="true")&&Boolean(env.OPENAI_API_KEY&&env.AI_BUDGET);
   if(!available)return {available:false,estimatedSpend:null,limit:100};
   try {
     await env.AI_BUDGET.prepare("CREATE TABLE IF NOT EXISTS vault_ai_budget (month TEXT PRIMARY KEY, used INTEGER NOT NULL CHECK(used>=0))").run();
