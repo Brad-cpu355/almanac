@@ -153,7 +153,7 @@ export async function askVault(env,question,documentId=null) {
   if(startIntent)for(const t of ["tillträde","tillträdesdag","anställningsdatum","anställning","startdatum","start date"])terms.set(t,false);
   const documentScores=new Map();
   if(!documentId){
-    const docs=(await env.DB.prepare("SELECT id,title,original_filename,summary,tags FROM vault_documents WHERE status='ready'").all()).results;
+    const docs=(await env.DB.prepare("SELECT id,title,original_filename,summary,tags FROM vault_documents WHERE status='ready'").bind().all()).results;
     for(const d of docs){
       const name=(d.title+" "+d.original_filename).toLowerCase();
       const meta=(name+" "+(d.summary||"")+" "+(d.tags||"")).toLowerCase();
