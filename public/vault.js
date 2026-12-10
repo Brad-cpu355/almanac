@@ -120,16 +120,16 @@ async function refreshAiBudget(){
  const field=$("vaultAiSpend"), selector=$("vaultEngine");
  try {
   const b=await api("/ai-budget");
-  selector.options[1].disabled=!b.available;
+  selector.options[1].disabled=!b.available;selector.options[2].disabled=!b.available;
   selector.value=b.available?preferredEngine:"standard";
   field.replaceChildren();
   if(b.available){
    const month=new Intl.DateTimeFormat("en-GB",{month:"long",timeZone:"Europe/Stockholm"}).format(new Date());
    field.append(node("span",month+" estimated AI usage: "+b.estimatedSpend.toFixed(2)+" / "+b.limit+" kr"));
    const meter=node("progress");meter.max=b.limit;meter.value=Math.min(b.limit,b.estimatedSpend);meter.setAttribute("aria-label","Monthly AI budget used");meter.style.cssText="display:block;width:100%;height:8px;margin:5px 0;accent-color:#80b5f5";field.append(meter);
-   field.append(node("span",lastAiEngine?"Last answer: "+(lastAiEngine==="advanced"?"OpenAI":"Cloudflare")+". ":""),node("span","Advanced AI sends relevant excerpts to OpenAI."));
+   field.append(node("span",lastAiEngine?"Last answer: "+(lastAiEngine==="standard"?"Cloudflare":"OpenAI")+". ":""),node("span","Advanced and Deep Analysis send relevant excerpts to OpenAI."));
   }else field.textContent="Advanced AI unavailable; Standard AI remains available.";
- }catch{selector.options[1].disabled=true;selector.value="standard";field.textContent="AI spending status unavailable.";}
+ }catch{selector.options[1].disabled=true;selector.options[2].disabled=true;selector.value="standard";field.textContent="AI spending status unavailable.";}
 }
 async function load(){
  await refreshAiBudget();
@@ -232,7 +232,7 @@ function renderAnswer(result,question){
  }
  const panel=node("section");panel.className="vault-answer-panel";
  const heading=node("div");heading.className="vault-answer-heading";
- heading.append(node("strong","Vault answer"),node("small",result.engine==="advanced"?"Advanced AI":"Standard AI"));
+ heading.append(node("strong","Vault answer"),node("small",(result.engine==="deep"?"Deep Analysis":result.engine==="advanced"?"Advanced AI":"Standard AI")+(Number.isFinite(result.estimatedQuestionCost)?" · Estimated cost: "+result.estimatedQuestionCost.toFixed(3)+" kr":"")));
  panel.append(heading,answer);
  out.replaceChildren(panel);
  out.append($("vaultAnswerActions"));
