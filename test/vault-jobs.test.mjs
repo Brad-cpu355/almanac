@@ -289,6 +289,46 @@ test("authenticated development task links persist, deduplicate, and reject cros
     assert.equal((await empty.json()).answer,"There are 0 documents in the Vault.");
     assert.deepEqual((await inventory()).storage,{files:0,bytes:0});
   });
+  await t.test("book inventory is complete and counts files once across AI settings",async()=>{
+    sql.exec(readFileSync(new URL("../migrations/vault/0009_book_and_health_categories.sql", import.meta.url), "utf8"));
+    const insert = sql.prepare(`
+      INSERT INTO vault_documents(id,title,category,r2_key,file_type,file_size,uploaded_by,status)
+      VALUES (?,?,?,?,'image/png',1,'test@example.com',?)
+    `);
+    const chunks = sql.prepare("INSERT INTO vault_chunks(chunk_id,document_id,chunk_text,chunk_index) VALUES (?,?,?,?)");
+    for(let n=1;n<=9;n++){
+      const book = "book-"+n;
+      insert.run(book,"Title "+n,"Books",book,n===9?"pending":"ready");
+      chunks.run(book+":0",book,"Excerpt mentioning Title "+n,0);
+      chunks.run(book+":1",book,"Another excerpt about Title "+n,1);
+    }
+    insert.run("other","Title outside Books","Other","other","ready");
+    insert.run("removed-book","Deleting book","Books","removed-book","deleting");
+    const ask = (question,engine,documentId=null) => worker.fetch(new Request(origin+"/api/vault/ask",{
+      method:"POST",body:JSON.stringify({question,engine,documentId}),
+      headers:{"Content-Type":"application/json","Origin":origin,"Cf-Access-Jwt-Assertion":token},
+    }),env);
+    for(const engine of ["standard","advanced","deep"]){
+      const count = await ask("How many books are listed?",engine);
+      assert.equal(count.status,200);
+      assert.deepEqual(await count.json(),{
+        answer:"There are 9 files in the Vault’s Books category.",engine:"database",sources:[],
+      });
+      const response = await ask("Provide a list of my books",engine);
+      assert.equal(response.status,200);
+      const list = await response.json();
+      assert.equal(list.engine,"database");
+      assert.deepEqual(list.sources.map(source=>source.id),Array.from({length:9},(_,n)=>"book-"+(n+1)));
+      assert.equal(list.answer.split("\n").filter(line=>line.startsWith("- ")).length,9);
+      assert.equal(list.sources[0].url,"/api/vault/files/book-1");
+    }
+    assert.equal((await ask("Which books are about finance?","advanced")).status,503);
+    assert.equal((await ask("How many books are listed?","standard",id)).status,503);
+    sql.exec("UPDATE vault_documents SET status='deleting' WHERE category='Books'");
+    assert.deepEqual(await (await ask("What books do I have?","standard")).json(),{
+      answer:"There are no files in the Vault’s Books category.",engine:"database",sources:[],
+    });
+  });
 });
 
 test("category migration preserves document records, search chunks, and cascading cleanup", t => {
