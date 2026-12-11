@@ -26,4 +26,10 @@ function check(dir) {
   }
 }
 check('src');
-console.log('Development binding and backend syntax checks passed.');
+for (const entry of readdirSync('public',{withFileTypes:true})) {
+  if(entry.isFile() && /\.(js|mjs|cjs)$/.test(entry.name)) {
+    const path=join('public',entry.name);
+    if(spawnSync(process.execPath,['--check',path],{stdio:'inherit'}).status!==0) throw new Error('Frontend syntax check failed: '+path);
+  }
+}
+console.log('Development binding, backend and frontend syntax checks passed.');
