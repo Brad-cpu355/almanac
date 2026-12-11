@@ -8,6 +8,32 @@ const limit = 10 * 1024 * 1024;
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
 const publicDocumentFields = "id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status,processing_error";
 
+function bookInventoryRequest(question) {
+  const clean = question.toLowerCase().replace(/\s+/g," ").replace(/[?.!]+$/,"").trim();
+  if (/^how many books(?: (?:are (?:there|listed)|do i have|have i saved))?(?: in (?:the |my )?vault)?$/.test(clean))
+    return "count";
+  if (/^(?:(?:please )?(?:list|show me|give me a list of|provide (?:me )?(?:with )?a list of) (?:all (?:of )?)?(?:(?:my|the) )?books|(?:what|which) books (?:do i have|are listed|are there|have i saved))(?: in (?:the |my )?vault)?$/.test(clean))
+    return "list";
+  return null;
+}
+
+async function bookInventory(db, request) {
+  const where = "FROM vault_documents WHERE category='Books' AND status!='deleting'";
+  if (request === "count") {
+    const {count} = await db.prepare("SELECT COUNT(*) AS count " + where).first();
+    const answer = count === 1 ? "There is 1 file in the Vault’s Books category."
+      : `There are ${count} files in the Vault’s Books category.`;
+    return {answer, engine:"database", sources:[]};
+  }
+  const {results} = await db.prepare("SELECT id,title " + where + " ORDER BY title COLLATE NOCASE,id").all();
+  const sources = results.map(({id,title}, index) => ({id,title,source:index+1,url:"/api/vault/files/"+id}));
+  const answer = sources.length
+    ? ["Files in the Vault’s Books category:", ...sources.map(({title,source}) =>
+        "- "+title.replace(/\s+/g," ").trim()+" ["+source+"]")].join("\n")
+    : "There are no files in the Vault’s Books category.";
+  return {answer, engine:"database", sources};
+}
+
 export async function vaultAccess(request,env) {
   const allowed = new Set((env.VAULT_ALLOWED_EMAILS || "").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
   if (!env.VAULT_ACCESS_ISSUER || !env.VAULT_ACCESS_AUDIENCE || allowed.size !== 1)
@@ -32,6 +58,8 @@ export async function handleVault(request,env) {
       const documentId=body.documentId??null;
       if(documentId!==null&&(typeof documentId!=="string"||!vaultId.test(documentId))) return json({error:"Invalid document"},400);
       const question = body.question.trim();
+      const books = documentId === null ? bookInventoryRequest(question) : null;
+      if (books) return json(await bookInventory(env.DB,books));
       if (/^how\s+many\s+documents\s+(?:(?:are\s+there|are)\s+)?in\s+(?:the\s+)?vault[?.!]*$/i.test(question)) {
         const { count } = await env.DB.prepare("SELECT COUNT(*) AS count FROM vault_documents WHERE status != 'deleting'").first();
         const answer = count === 1 ? "There is 1 document in the Vault." : `There are ${count} documents in the Vault.`;
