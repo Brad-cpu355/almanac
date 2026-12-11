@@ -259,7 +259,7 @@ test("authenticated development task links persist, deduplicate, and reject cros
   assert.ok(privateTasks.every(item=>!Object.hasOwn(item,"vaultDocumentIds")));
   const authorizedTasks=await (await worker.fetch(signedRequest("/api/tasks"),production)).json();
   assert.deepEqual(authorizedTasks.find(item=>item.id===existing.id).vaultDocumentIds,[id]);
-  await t.test("Ask the Vault counts inventory beyond the list limit without calling AI",async()=>{
+  await t.test("Vault count and storage cover the full inventory without calling AI",async()=>{
     sql.exec(`
       WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<202)
       INSERT INTO vault_documents(id,title,r2_key,file_type,file_size,uploaded_by,status)
@@ -278,9 +278,16 @@ test("authenticated development task links persist, deduplicate, and reject cros
     assert.equal(total.status,200);
     assert.deepEqual(await total.json(),{answer:"There are 202 documents in the Vault.",engine:"database",sources:[]});
     assert.equal((await ask("How many parking invoices are in the Vault?")).status,503);
+    const listUrl = origin + "/api/vault/documents";
+    assert.equal((await worker.fetch(new Request(listUrl),env)).status,403);
+    const inventory = async () => (await worker.fetch(signedRequest("/api/vault/documents"),env)).json();
+    const listed = await inventory();
+    assert.equal(listed.documents.length,200);
+    assert.deepEqual(listed.storage,{files:202,bytes:211});
     sql.exec("UPDATE vault_documents SET status='deleting'");
     const empty=await ask("How many documents in the vault?");
     assert.equal((await empty.json()).answer,"There are 0 documents in the Vault.");
+    assert.deepEqual((await inventory()).storage,{files:0,bytes:0});
   });
 });
 

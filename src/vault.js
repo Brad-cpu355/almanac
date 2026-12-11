@@ -83,8 +83,11 @@ export async function handleVault(request,env) {
         `).bind(...terms,terms[0]).all();
         return json({documents:results});
       }
-      const {results} = await env.DB.prepare(`SELECT ${publicDocumentFields} FROM vault_documents WHERE status != 'deleting' ORDER BY created_at DESC LIMIT 200`).all();
-      return json({documents:results});
+      const [{results}, storage] = await Promise.all([
+        env.DB.prepare(`SELECT ${publicDocumentFields} FROM vault_documents WHERE status != 'deleting' ORDER BY created_at DESC LIMIT 200`).all(),
+        env.DB.prepare("SELECT COUNT(*) AS files, COALESCE(SUM(file_size),0) AS bytes FROM vault_documents WHERE status != 'deleting'").first(),
+      ]);
+      return json({documents:results,storage});
     }
     if (request.method === "POST" && (path === "/upload" || path === "/note")) {
       if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);

@@ -136,9 +136,23 @@ async function refreshAiBudget(){
   }else field.textContent="Advanced AI unavailable; Standard AI remains available.";
  }catch{selector.options[1].disabled=true;selector.options[2].disabled=true;selector.value="standard";field.textContent="AI spending status unavailable.";}
 }
+function storageText(storage){
+ if(!storage)return "Storage usage unavailable.";
+ const units=["B","KB","MB","GB","TB","PB"];
+ let size=storage.bytes, index=0;
+ while(size>=1000 && index<units.length-1){size/=1000;index++;}
+ const count=storage.files.toLocaleString();
+ const formatted=size.toLocaleString(undefined,{maximumFractionDigits:index===0?0:2});
+ return "Storage used · "+count+(storage.files===1?" file":" files")+" · "+formatted+" "+units[index];
+}
 async function load(){
  await refreshAiBudget();
- docs=(await api("/documents")).documents;
+ const result=await api("/documents").catch(error=>{
+  $("vaultStorage").textContent=storageText();
+  throw error;
+ });
+ docs=result.documents;
+ $("vaultStorage").textContent=storageText(result.storage);
  const scope=$("vaultAskDocument");
  const selected=scope.value;
  scope.replaceChildren(new Option("All Vault documents",""),...docs.filter(doc=>doc.status==="ready").map(doc=>new Option(doc.title,doc.id)));
