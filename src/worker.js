@@ -863,13 +863,20 @@ async function searchVaultGmail(request, env, url) {
   const reply = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
   const query = (url.searchParams.get("q") || "").trim();
   if (!query || query.length > 300) return reply({error:"Enter a search query of up to 300 characters"},400);
+  let stage = "configuration";
   try {
+    const missing = ["GMAIL_CLIENT_ID","GMAIL_CLIENT_SECRET","GMAIL_TOKEN_KEY"].filter(key=>!env[key]);
+    if (missing.length) return reply({error:"Gmail configuration missing",missing},503);
+    stage = "database";
     await ensureGmailTables(env.DB);
+    stage = "authorization";
     const token = await gmailAccessToken(env);
+    stage = "message search";
     const params = new URLSearchParams({q:"has:attachment ("+query+")",maxResults:"10"});
     const page = url.searchParams.get("page");
     if (page) { if(page.length>512) return reply({error:"Invalid page"},400); params.set("pageToken",page); }
     const list = await gmailRequest(token,"messages?"+params);
+    stage = "message retrieval";
     const messages = await Promise.all((list.messages || []).map(item=>gmailRequest(token,"messages/"+encodeURIComponent(item.id)+"?format=full")));
     const attachments = [];
     for (const message of messages) {
@@ -886,7 +893,7 @@ async function searchVaultGmail(request, env, url) {
     }
     return reply({attachments,nextPageToken:list.nextPageToken || null});
   } catch (error) {
-    return reply({error:error instanceof ValidationError ? error.message : "Gmail search failed"},502);
+    return reply({error:error instanceof ValidationError ? error.message : "Gmail search failed",stage, ...( /^Gmail API returned [0-9]{3}$/.test(error.message || "") ? {detail:error.message} : {})},502);
   }
 }
 
