@@ -11,6 +11,8 @@ export function vaultJobsAvailable(env) {
 }
 
 export async function enqueueVault(env, id) {
+  const eligible = await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND ai_processing_enabled=1 AND status='pending'").bind(id).first();
+  if (!eligible) return;
   try {
     await env.VAULT_QUEUE.send({ id });
   } catch {
@@ -28,10 +30,10 @@ export async function recoverVaultJobs(env) {
     UPDATE vault_documents
     SET status=CASE WHEN processing_attempts >= ? THEN 'failed' ELSE 'pending' END,
         processing_token=NULL, processing_due_at=0, processing_error=?
-    WHERE status='processing' AND processing_due_at <= ?
+    WHERE ai_processing_enabled=1 AND status='processing' AND processing_due_at <= ?
   `).bind(maxAttempts, stalled, now).run();
   const { results } = await env.DB.prepare(`
-    SELECT id FROM vault_documents WHERE status='pending' AND processing_due_at <= ?
+    SELECT id FROM vault_documents WHERE ai_processing_enabled=1 AND status='pending' AND processing_due_at <= ?
     ORDER BY processing_due_at, created_at LIMIT 50
   `).bind(now).all();
   if (results.length) await env.VAULT_QUEUE.sendBatch(results.map(({ id }) => ({ body: { id } })));
@@ -43,7 +45,7 @@ async function processVaultJob(env, id) {
   const doc = await env.DB.prepare(`
     UPDATE vault_documents SET status='processing', processing_token=?,
       processing_attempts=processing_attempts+1, processing_error=NULL, processing_due_at=?
-    WHERE id=? AND status='pending' AND processing_due_at <= ? AND processing_attempts < ?
+    WHERE id=? AND ai_processing_enabled=1 AND status='pending' AND processing_due_at <= ? AND processing_attempts < ?
     RETURNING *
   `).bind(token, now + leaseMs, id, now, maxAttempts).first();
   if (!doc) return;
