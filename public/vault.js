@@ -400,6 +400,64 @@ $("vaultAsk").onsubmit=e=>{e.preventDefault();run(async()=>{
   if(request===answerRequest)throw error;
  }
 });};
+
+const gmailButton=node("button","Import from Gmail");
+gmailButton.type="button";gmailButton.className="btn btn-ghost";
+$("vaultChooseFile").after(gmailButton);
+gmailButton.onclick=()=>{
+ const dialog=node("dialog");dialog.style.width="min(760px,94vw)";dialog.style.maxHeight="85vh";dialog.style.overflow="auto";
+ const form=node("form"),query=node("input"),search=node("button","Search"),close=node("button","Close"),results=node("div"),notice=node("p"),category=node("select"),more=node("button","More results"),importButton=node("button","Import selected");
+ query.placeholder="Keywords, filename, or Gmail search filters";query.required=true;query.maxLength=300;query.style.width="100%";
+ search.type="submit";close.type=more.type=importButton.type="button";
+ for(const b of [search,close,more,importButton])b.className="btn btn-ghost";
+ category.append(new Option("Automatic category",""),...cats.map(c=>new Option(c,c)));
+ const label=node("label","Category ");label.append(category);
+ const selected=new Map();let next=null,activeQuery="",working=false;
+ more.hidden=true;importButton.disabled=true;
+ const setBusy=value=>{working=value;search.disabled=more.disabled=query.disabled=category.disabled=close.disabled=value;importButton.disabled=value||!selected.size;};
+ async function searchPage(reset){
+  if(working)return;
+  if(reset){selected.clear();results.replaceChildren();activeQuery=query.value.trim();next=null;more.hidden=true;}
+  setBusy(true);notice.textContent="Searching Gmail…";
+  try{
+   const params=new URLSearchParams({q:activeQuery});if(next)params.set("page",next);
+   const data=await api("/gmail/search?"+params);
+   for(const a of data.attachments){
+    const row=node("article");row.className="vault-card";
+    const check=node("input");check.type="checkbox";
+    const key=a.messageId+":"+a.partId;
+    const supported=["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(a.mimeType)&&a.size>0&&a.size<=10485760;
+    check.disabled=!supported;check.checked=selected.has(key);
+    const title=node("label");title.append(check,node("span"," "+a.filename));
+    const detail=node("p",[a.subject,a.sender,a.date,Math.ceil(a.size/1024)+" KB"].join(" · "));detail.className="vault-meta";
+    const state=node("p",supported?"Not checked":"Unsupported file type or size");
+    check.onchange=()=>{if(check.checked)selected.set(key,{a,state,check});else selected.delete(key);importButton.disabled=working||!selected.size;};
+    row.append(title,detail,state);results.append(row);
+   }
+   next=data.nextPageToken;more.hidden=!next;notice.textContent=results.children.length+" attachments found";
+  }catch(e){notice.textContent=e.message;}finally{setBusy(false);}
+ }
+ form.onsubmit=e=>{e.preventDefault();searchPage(true);};more.onclick=()=>searchPage(false);
+ importButton.onclick=async()=>{
+  if(working||!selected.size||!confirm("Import "+selected.size+" selected attachments? New files will enter Vault AI processing."))return;
+  setBusy(true);let added=0,skipped=0,failed=0;
+  try{
+   for(const [key,{a,state,check}] of selected){
+    state.textContent="Checking and importing…";
+    try{
+     const data=await api("/gmail/import","POST",{messageId:a.messageId,partId:a.partId,category:category.value});
+     state.textContent=data.duplicate?"Already in Vault: "+data.title:"Imported — queued";data.duplicate?skipped++:added++;
+     check.checked=false;check.disabled=true;selected.delete(key);
+    }catch(e){state.textContent=e.message;failed++;}
+   }
+   notice.textContent=added+" imported, "+skipped+" duplicates, "+failed+" failed.";
+   await load();
+  }catch(e){notice.textContent+=" "+e.message;}finally{setBusy(false);}
+ };
+ close.onclick=()=>dialog.close();dialog.addEventListener("cancel",e=>{if(working)e.preventDefault();});dialog.addEventListener("close",()=>dialog.remove());
+ form.append(query,search);dialog.append(node("h2","Import from Gmail"),close,form,label,notice,results,more,importButton);document.body.append(dialog);dialog.showModal();query.focus();
+};
+
 window.refreshVault=()=>{
  if(location.protocol==="file:"){render();return;}
  run(load);
