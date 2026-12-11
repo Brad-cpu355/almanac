@@ -412,9 +412,12 @@ gmailButton.onclick=()=>{
  for(const b of [search,close,more,importButton])b.className="btn btn-ghost";
  category.append(new Option("Automatic category",""),...cats.map(c=>new Option(c,c)));
  const label=node("label","Category ");label.append(category);
- const filter=node("input");filter.placeholder="Filter results by filename";filter.setAttribute("aria-label","Filter attachments by filename");filter.style.width="100%";const verify=node("button","Check selected for duplicates");verify.type="button";verify.className="btn btn-ghost";verify.disabled=true;const selected=new Map();let next=null,activeQuery="",working=false;
+ const filter=node("input");filter.placeholder="Filter results by filename";filter.setAttribute("aria-label","Filter attachments by filename");filter.style.width="100%";const verify=node("button","Check selected for duplicates");verify.type="button";verify.className="btn btn-ghost";verify.disabled=true;const selected=new Map();const selectAll=node("button","Select all visible"),deselectAll=node("button","Deselect all"),counter=node("span","0 selected");for(const button of [selectAll,deselectAll]){button.type="button";button.className="btn btn-ghost";}const selectionBar=node("div");selectionBar.style.cssText="display:flex;flex-wrap:wrap;gap:8px;align-items:center";selectionBar.append(selectAll,deselectAll,counter);let next=null,activeQuery="",working=false;
  more.hidden=true;importButton.disabled=true;
- const setBusy=value=>{working=value;search.disabled=more.disabled=query.disabled=category.disabled=close.disabled=value;importButton.disabled=verify.disabled=value||!selected.size;};
+ const updateSelection=()=>{counter.textContent=selected.size+" selected";importButton.disabled=verify.disabled=working||!selected.size;selectAll.disabled=deselectAll.disabled=working;};
+ selectAll.onclick=()=>{if(working)return;for(const row of results.children){const check=row.querySelector("input[type=checkbox]");if(!row.hidden&&check&&!check.disabled&&!check.checked){check.checked=true;check.onchange();}}updateSelection();};
+ deselectAll.onclick=()=>{if(working)return;for(const {check} of selected.values())check.checked=false;selected.clear();updateSelection();};
+ const setBusy=value=>{working=value;search.disabled=more.disabled=query.disabled=category.disabled=close.disabled=value;updateSelection();};
  async function searchPage(reset){
   if(working)return;
   if(reset){selected.clear();results.replaceChildren();activeQuery=query.value.trim();next=null;more.hidden=true;}
@@ -431,7 +434,7 @@ gmailButton.onclick=()=>{
     const title=node("label");title.append(check,node("span"," "+a.filename));
     const detail=node("p",[a.subject,a.sender,a.date,Math.ceil(a.size/1024)+" KB"].join(" · "));detail.className="vault-meta";
     const state=node("p",supported?"Not checked":"Unsupported file type or size");state.setAttribute("role","status");
-    check.onchange=()=>{if(check.checked)selected.set(key,{a,state,check});else selected.delete(key);importButton.disabled=verify.disabled=working||!selected.size;};
+    check.onchange=()=>{if(working){check.checked=selected.has(key);return;}if(check.checked)selected.set(key,{a,state,check});else selected.delete(key);updateSelection();};
     row.append(title,detail,state);results.append(row);
    }
    filter.oninput();next=data.nextPageToken;more.hidden=!next;notice.textContent=results.children.length+" attachments found";
@@ -471,7 +474,7 @@ gmailButton.onclick=()=>{
   }catch(e){notice.textContent+=" "+e.message;}finally{setBusy(false);}
  };
  close.onclick=()=>dialog.close();dialog.addEventListener("cancel",e=>{if(working)e.preventDefault();});dialog.addEventListener("close",()=>dialog.remove());
- form.append(query,search);const controls=node("div");controls.style.cssText="position:sticky;top:0;z-index:2;background:Canvas;color:CanvasText;padding:8px;display:grid;gap:8px";controls.append(node("h2","Import from Gmail"),close,form,filter,label,verify,importButton,notice);dialog.append(controls,results,more);document.body.append(dialog);dialog.showModal();query.focus();
+ form.append(query,search);const controls=node("div");controls.style.cssText="position:sticky;top:0;z-index:2;background:Canvas;color:CanvasText;padding:8px;display:grid;gap:8px";controls.append(node("h2","Import from Gmail"),close,form,filter,label,selectionBar,verify,importButton,notice);dialog.append(controls,results,more);document.body.append(dialog);dialog.showModal();query.focus();
 };
 
 window.refreshVault=()=>{
