@@ -406,9 +406,10 @@
   .school-card .btn{margin-top:4px;}
   .school-card .hint{font-size:.73rem;color:var(--ink-faint);margin:10px 0 0;}
   .school-notice-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr));gap:10px;}
-  .school-notice{border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;overflow-wrap:anywhere;}
+  .school-notice{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;overflow-wrap:anywhere;}
   .school-notice p{margin:4px 0;}
   .school-notice-actions,.school-email-actions,.school-email-fields,.school-notice-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .school-notice-actions{margin-top:auto;padding-top:6px;}
   .school-notice-header{justify-content:space-between;margin-bottom:12px;}
   .school-notice-header h2,.school-notice-header .btn,.school-email-actions .btn{margin:0;}
   .school-notice-history{margin-top:12px;}
@@ -2207,7 +2208,12 @@
       if(n.linkedEventId){var linked=document.createElement("p");linked.textContent="Linked to calendar · "+(n.recordType||"school event");box.appendChild(linked);}
       var actions=document.createElement("div");actions.className="school-notice-actions";box.appendChild(actions);
       var edit=document.createElement("button");edit.type="button";edit.className="btn btn-ghost";edit.textContent="Edit";edit.addEventListener("click",function(){openNotice(n);});actions.appendChild(edit);
-      if(n.status!=="completed"){
+      if(n.status==="completed"){
+        var remove=document.createElement("button");remove.type="button";remove.className="btn btn-danger";remove.textContent="Delete";
+        remove.setAttribute("aria-label","Delete notice: "+n.title);
+        remove.addEventListener("click",function(){deleteNotice(n.id,remove);});
+        actions.appendChild(remove);
+      }else{
         var done=document.createElement("button");done.type="button";done.className="btn btn-ghost";done.textContent="Mark completed";
         done.addEventListener("click",async function(){
           done.disabled=true;
@@ -2259,14 +2265,19 @@
       el.noticeOverlay.hidden=true;showToast("Notice saved");
     }catch(err){showToast(err.message,true);}finally{el.noticeSave.disabled=false;}
   });
-  el.noticeDelete.addEventListener("click",async function(){
-    if(!editingNoticeId||!confirm("Delete this school notice?"))return;
-    el.noticeDelete.disabled=true;
+  async function deleteNotice(id,button){
+    if(!id||button.disabled||!confirm("Permanently delete this school notice? Any linked calendar event will stay in the calendar."))return false;
+    button.disabled=true;
     try{
-      var res=await fetch("/api/school-notices/"+encodeURIComponent(editingNoticeId),{method:"DELETE"});
+      var res=await fetch("/api/school-notices/"+encodeURIComponent(id),{method:"DELETE"});
       if(!res.ok)throw new Error("Could not delete notice");
-      el.noticeOverlay.hidden=true;await loadSchoolNotices();showToast("Notice deleted");
-    }catch(err){showToast(err.message,true);}finally{el.noticeDelete.disabled=false;}
+      await loadSchoolNotices();
+      showToast("Notice deleted");
+      return true;
+    }catch(err){showToast(err.message,true);return false;}finally{button.disabled=false;}
+  }
+  el.noticeDelete.addEventListener("click",async function(){
+    if(await deleteNotice(editingNoticeId,el.noticeDelete))el.noticeOverlay.hidden=true;
   });
   loadSchoolNotices();
 
