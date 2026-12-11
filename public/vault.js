@@ -186,7 +186,7 @@ function chooseFile(photo){
  const field=$("vaultFile");
  $("vaultNote").hidden=true;
  $("vaultUpload").hidden=false;
- field.accept=photo?"image/*":"application/pdf,image/jpeg,image/png,image/webp,text/plain";
+ field.accept=photo?"image/*":"application/pdf,image/jpeg,image/png,image/webp,text/plain,.docx";
  if(photo)field.setAttribute("capture","environment");
  else field.removeAttribute("capture");
  $("vaultFileLabel").textContent=photo?"Photo up to 10 MB":"File up to 10 MB";

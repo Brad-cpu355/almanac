@@ -3,7 +3,7 @@ import { enqueueVault, vaultId, vaultJobsAvailable } from "./vault-jobs.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 
 const categories = new Set(["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Books","Health & Medical","Other"]);
-const types = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain"]);
+const types = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
 const limit = 10 * 1024 * 1024;
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
 const publicDocumentFields = "id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status,processing_error";
