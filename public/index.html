@@ -958,16 +958,6 @@
         </form>
         <div id="listContents" hidden>
           <h3 id="listName"></h3>
-          <details class="field" id="bookListAsk" hidden>
-            <summary>Ask the Book List</summary>
-            <form class="list-form" id="bookListAskForm">
-              <label for="bookListQuestion">Question about your books</label>
-              <textarea id="bookListQuestion" rows="2" required maxlength="1000"></textarea>
-              <p class="hint">Cloudflare AI uses entries from this list to answer.</p>
-              <button type="submit" class="btn btn-primary" id="bookListAskButton">Ask</button>
-              <output id="bookListAnswer" role="status" style="white-space:pre-wrap"></output>
-            </form>
-          </details>
           <form id="listItemForm" class="list-form">
             <textarea id="listItemInput" rows="2" aria-label="Items to add" placeholder="Add items, one per line" required></textarea>
             <button class="btn btn-primary" type="submit">Add</button>
@@ -1504,22 +1494,7 @@
   var sendListShare = document.getElementById("sendListShare");
   var copyListShare = document.getElementById("copyListShare");
 
-  var bookListAsk = document.getElementById("bookListAsk");
-  var bookListQuestion = document.getElementById("bookListQuestion");
-  var bookListAnswer = document.getElementById("bookListAnswer");
-  var bookListAskButton = document.getElementById("bookListAskButton");
-  var bookListAskRequest = 0;
-
-  function resetBookListAsk(){
-    ++bookListAskRequest;
-    bookListAsk.open = false;
-    bookListQuestion.value = "";
-    bookListAnswer.textContent = "";
-    bookListAskButton.disabled = false;
-  }
-
   function forgetListUnlock(){
-    resetBookListAsk();
     ++listPrivacyVersion;
     ++listRequest;
     clearTimeout(listUnlockTimer);
@@ -1554,23 +1529,6 @@
     if(!response.ok) throw new Error(result.error || "Lists are unavailable");
     return result;
   }
-
-  document.getElementById("bookListAskForm").addEventListener("submit", async function(event){
-    event.preventDefault();
-    var question = bookListQuestion.value.trim();
-    if(!question || bookListAsk.hidden || bookListAskButton.disabled) return;
-    var request = ++bookListAskRequest;
-    bookListAskButton.disabled = true;
-    bookListAnswer.textContent = "Asking…";
-    try{
-      var result = await listApi("/" + activeListId + "/ask", "POST", {question:question});
-      if(request === bookListAskRequest) bookListAnswer.textContent = result.answer;
-    }catch(error){
-      if(request === bookListAskRequest) bookListAnswer.textContent = error.message;
-    }finally{
-      if(request === bookListAskRequest) bookListAskButton.disabled = false;
-    }
-  });
 
   async function refreshLists(){
     var request = ++listRequest;
@@ -1632,9 +1590,6 @@
     var needsPassword = selected?.locked && !selected.unlocked;
     document.getElementById("listContents").hidden = !selected || needsPassword;
     listUnlockForm.hidden = !needsPassword;
-    var showBookAsk = !needsPassword && selected?.name?.trim().toLowerCase() === "book list";
-    if(!bookListAsk.hidden && (!showBookAsk || selected.id !== activeListId)) resetBookListAsk();
-    bookListAsk.hidden = !showBookAsk;
     if(!selected || needsPassword) listShare.open = false;
     if(!selected) {
       refreshListShare();
