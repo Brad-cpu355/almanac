@@ -482,21 +482,21 @@ gmailButton.onclick=()=>{
  const scroll=node("section");scroll.className="gmail-results";scroll.append(results,more);
  const footer=node("footer");footer.className="gmail-footer";const actions=node("div");actions.className="gmail-actions";actions.append(verify,importButton);footer.append(notice,selectionBar,actions);
  const css=node("style");css.textContent=`
- .vault-gmail-dialog{box-sizing:border-box;width:min(820px,94vw);max-width:94vw;height:min(780px,90dvh);max-height:90dvh;padding:0;border:1px solid #718096;border-radius:16px;background:Canvas;color:CanvasText;font:inherit;overflow:hidden}
+ .vault-gmail-dialog{box-sizing:border-box;width:min(820px,94vw);max-width:94vw;height:min(780px,90dvh);max-height:90dvh;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);font:inherit;line-height:1.45;overflow:hidden}
  .vault-gmail-dialog[open]{display:flex;flex-direction:column}
  .vault-gmail-dialog::backdrop{background:rgba(0,0,0,.55)}
  .vault-gmail-dialog *{box-sizing:border-box}
  .gmail-header,.gmail-footer{padding:12px 16px;flex:none;display:grid;gap:8px}
- .gmail-header{border-bottom:1px solid #71809666}.gmail-footer{border-top:1px solid #71809666}
+ .gmail-header{border-bottom:1px solid var(--line)}.gmail-footer{border-top:1px solid var(--line)}
  .gmail-heading,.gmail-search,.gmail-actions{display:flex;align-items:center;gap:8px}
  .gmail-heading{justify-content:space-between}.gmail-heading h2{font:inherit;font-size:1.2rem;font-weight:700;margin:0}
- .vault-gmail-dialog input:not([type=checkbox]),.vault-gmail-dialog select{font:inherit;font-size:16px;min-height:42px;border:1px solid #718096;border-radius:8px;padding:8px;background:Canvas;color:CanvasText;min-width:0}
+ .vault-gmail-dialog input:not([type=checkbox]),.vault-gmail-dialog select{font:inherit;font-size:16px;min-height:42px;border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--surface-2);color:var(--ink);min-width:0}
  .gmail-search input{flex:1}.gmail-filters summary{cursor:pointer;padding:6px 0}.gmail-filters[open] label{display:flex;align-items:center;gap:8px;margin-top:8px}.gmail-filters select{flex:1}
- .vault-gmail-dialog button{min-height:40px;padding:8px 12px;font:inherit;font-size:.85rem;white-space:normal;cursor:pointer}
+ .vault-gmail-dialog button{min-height:40px;padding:8px 12px;font:inherit;font-size:.85rem;white-space:normal;cursor:pointer;text-align:center;justify-content:center;align-items:center}
  .vault-gmail-dialog button:disabled{opacity:.45;cursor:default}
  .gmail-results{flex:1;min-height:0;overflow:auto;padding:12px 16px;overscroll-behavior:contain}
- .gmail-result{margin-bottom:8px;padding:12px;overflow-wrap:anywhere}.gmail-result label{display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer;min-height:32px}.gmail-result input[type=checkbox]{width:20px;height:20px;flex:none}.gmail-result p{margin:6px 0;font-size:.85rem}
- .gmail-footer p{margin:0;font-size:.85rem}.gmail-actions button{flex:1}.gmail-actions button:last-child{background:#245b9e;color:white;border:1px solid #5689c5}
+ .gmail-result{margin-bottom:8px;padding:12px;overflow-wrap:anywhere;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;line-height:1.45}.gmail-result label{display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer;min-height:32px;line-height:1.4;margin:0}.gmail-result input[type=checkbox]{width:20px;height:20px;flex:none}.gmail-result p{margin:8px 0 0;font-size:.85rem;line-height:1.5}
+ .gmail-footer p{margin:0;font-size:.85rem}.gmail-actions button{flex:1;display:flex;text-align:center;justify-content:center;align-items:center;line-height:1.35}.gmail-actions button:last-child{background:var(--accent);color:var(--accent-contrast);border:1px solid var(--accent)}
  @media(max-width:600px){.vault-gmail-dialog{width:100%;max-width:100%;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0}.gmail-header,.gmail-footer{padding:10px 12px}.gmail-footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}.gmail-results{padding:8px 12px}.gmail-actions button{min-height:44px}.gmail-heading h2{font-size:1.1rem}}
  `;
  dialog.append(css,controls,scroll,footer);document.body.append(dialog);dialog.showModal();query.focus();
