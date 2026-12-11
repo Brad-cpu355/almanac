@@ -59,6 +59,18 @@ function showRecent(){
  recent.hidden=false;
  recent.textContent=doc.title+" · "+statusNames[doc.status]+(doc.processing_error?" — "+doc.processing_error:"");
 }
+const vaultTimestampFormatter = new Intl.DateTimeFormat("en-GB", {
+ timeZone:"Europe/Stockholm", day:"numeric", month:"short", year:"numeric",
+ hour:"2-digit", minute:"2-digit", hourCycle:"h23", timeZoneName:"short",
+});
+function formatVaultTimestamp(value){
+ if(!value)return "";
+ // D1 CURRENT_TIMESTAMP is UTC without an explicit offset.
+ const utc=/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)
+  ? value.replace(" ","T")+"Z" : value;
+ const date=new Date(utc);
+ return Number.isNaN(date.getTime()) ? value : vaultTimestampFormatter.format(date);
+}
 function render(){
  const list=$("vaultDocs");list.replaceChildren();
  const q=$("vaultFilter").value.toLowerCase(),cat=$("vaultCategory").value;
@@ -67,7 +79,7 @@ function render(){
  const meta=node("p",statusNames[d.status]);meta.className="vault-meta";
  card.append(node("h3",d.title),meta);
  if(d.summary)card.append(node("p",d.summary));
- const attribution=node("p",d.uploaded_by+" · "+d.created_at);attribution.className="vault-meta";
+ const attribution=node("p",[d.uploaded_by,formatVaultTimestamp(d.created_at)].filter(Boolean).join(" · "));attribution.className="vault-meta";
  card.append(attribution);
  if(d.processing_error)card.append(node("p",d.status==="pending"?d.processing_error+" Automatic retry is scheduled.":d.processing_error));
  let tags=[];try{tags=JSON.parse(d.tags);}catch{}
@@ -186,7 +198,7 @@ function chooseFile(photo){
  const field=$("vaultFile");
  $("vaultNote").hidden=true;
  $("vaultUpload").hidden=false;
- field.accept=photo?"image/*":"application/pdf,image/jpeg,image/png,image/webp,text/plain";
+ field.accept=photo?"image/*":"application/pdf,image/jpeg,image/png,image/webp,text/plain,.docx";
  if(photo)field.setAttribute("capture","environment");
  else field.removeAttribute("capture");
  $("vaultFileLabel").textContent=photo?"Photo up to 10 MB":"File up to 10 MB";
