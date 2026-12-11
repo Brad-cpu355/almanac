@@ -68,6 +68,29 @@ export async function handleVault(request,env) {
       if (!env.AI || !env.VAULT_INDEX) return json({error:"AI unavailable"},503);
       return json(await askVault(env,question,documentId,["advanced","deep"].includes(body.engine) ? body.engine : "standard"));
     }
+    const thumbnail=path.match(/^\/thumbnail\/([^/]+)$/);
+    if(thumbnail && vaultId.test(thumbnail[1])){
+      const doc=await env.DB.prepare("SELECT id,r2_key,file_type FROM vault_documents WHERE id=? AND status!='deleting'").bind(thumbnail[1]).first();
+      if(!doc || !["image/jpeg","image/png","image/webp","application/pdf"].includes(doc.file_type))return json({error:"Thumbnail unavailable"},404);
+      const key="vault-thumbnails/"+doc.id;
+      if(request.method==="GET"){
+        const object=await env.VAULT_FILES.get(key);
+        if(!object)return json({error:"Thumbnail not generated"},404);
+        return new Response(object.body,{headers:{"Content-Type":"image/webp","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"}});
+      }
+      if(request.method==="PUT"){
+        if(request.headers.get("Content-Type")!=="image/webp" || Number(request.headers.get("Content-Length"))>65536)return json({error:"Invalid thumbnail"},400);
+        const reader=request.body?.getReader();if(!reader)return json({error:"Missing thumbnail"},400);
+        const chunks=[];let size=0;
+        while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>65536){await reader.cancel();return json({error:"Thumbnail too large"},413);}chunks.push(value);}
+        const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+        if(size<12||String.fromCharCode(...bytes.slice(0,4))!=="RIFF"||String.fromCharCode(...bytes.slice(8,12))!=="WEBP")return json({error:"Invalid thumbnail"},400);
+        await env.VAULT_FILES.put(key,bytes,{httpMetadata:{contentType:"image/webp"}});
+        if(!await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status!='deleting'").bind(doc.id).first()){await env.VAULT_FILES.delete(key);return json({error:"Document removed"},409);}
+        return json({ok:true});
+      }
+      return json({error:"Method not allowed"},405);
+    }
     const extracted = path.match(/^\/text\/([^/]+)$/);
     if(request.method==="GET" && extracted && vaultId.test(extracted[1])){
       const doc=await env.DB.prepare("SELECT title,status FROM vault_documents WHERE id=?").bind(extracted[1]).first();
@@ -159,6 +182,7 @@ export async function handleVault(request,env) {
         const {results}=await env.DB.prepare("SELECT chunk_id FROM vault_chunks WHERE document_id=?").bind(doc.id).all();
         if(results.length) await env.VAULT_INDEX.deleteByIds(results.map(c=>c.chunk_id));
         await env.VAULT_FILES.delete(doc.r2_key);
+        await env.VAULT_FILES.delete("vault-thumbnails/"+doc.id);
         await env.DB.batch([env.DB.prepare("DELETE FROM vault_chunks WHERE document_id=?").bind(doc.id),env.DB.prepare("DELETE FROM vault_documents WHERE id=?").bind(doc.id)]);
         return json({ok:true});
       }
