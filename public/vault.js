@@ -402,10 +402,10 @@ $("vaultAsk").onsubmit=e=>{e.preventDefault();run(async()=>{
 });};
 
 const gmailButton=node("button","Import from Gmail");
-gmailButton.type="button";gmailButton.className="btn btn-ghost";
+gmailButton.type="button";gmailButton.className=$("vaultChooseFile").className;gmailButton.replaceChildren(icon("file"),node("span","Import from Gmail"));
 $("vaultChooseFile").after(gmailButton);
 gmailButton.onclick=()=>{
- const dialog=node("dialog");dialog.style.width="min(760px,94vw)";dialog.style.maxHeight="85vh";dialog.style.overflow="auto";
+ const dialog=node("dialog");dialog.className="vault-gmail-dialog";
  const form=node("form"),query=node("input"),search=node("button","Search"),close=node("button","Close"),results=node("div"),notice=node("p"),category=node("select"),more=node("button","More results"),importButton=node("button","Import selected");
  query.placeholder="Keywords, filename, or Gmail search filters";query.required=true;query.maxLength=300;query.style.width="100%";
  search.type="submit";close.type=more.type=importButton.type="button";
@@ -426,7 +426,7 @@ gmailButton.onclick=()=>{
    const params=new URLSearchParams({q:activeQuery});if(next)params.set("page",next);
    const data=await api("/gmail/search?"+params);
    for(const a of data.attachments){
-    const row=node("article");row.className="vault-card";row.dataset.filename=a.filename.toLowerCase();
+    const row=node("article");row.className="vault-card gmail-result";row.dataset.filename=a.filename.toLowerCase();
     const check=node("input");check.type="checkbox";
     const key=a.messageId+":"+a.partId;
     const supported=["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(a.mimeType)&&a.size>0&&a.size<=10485760;
@@ -469,12 +469,37 @@ gmailButton.onclick=()=>{
      check.checked=false;check.disabled=true;selected.delete(key);
     }catch(e){state.textContent=e.message;failed++;}
    }
-   notice.textContent=added+" imported, "+skipped+" duplicates skipped, "+failed+" failed.";if(skipped)notice.textContent+=" Duplicate files were not imported.";notice.style.fontWeight="bold";notice.setAttribute("role","status");notice.scrollIntoView({block:"nearest"});
+   notice.textContent=added+" imported, "+skipped+" duplicates skipped, "+failed+" failed.";if(skipped)notice.textContent+=" Duplicate files were not imported.";notice.style.fontWeight="bold";notice.setAttribute("role","status");
    await load();
   }catch(e){notice.textContent+=" "+e.message;}finally{setBusy(false);}
  };
  close.onclick=()=>dialog.close();dialog.addEventListener("cancel",e=>{if(working)e.preventDefault();});dialog.addEventListener("close",()=>dialog.remove());
- form.append(query,search);const controls=node("div");controls.style.cssText="position:sticky;top:0;z-index:2;background:Canvas;color:CanvasText;padding:8px;display:grid;gap:8px";controls.append(node("h2","Import from Gmail"),close,form,filter,label,selectionBar,verify,importButton,notice);dialog.append(controls,results,more);document.body.append(dialog);dialog.showModal();query.focus();
+ form.className="gmail-search";form.append(query,search);
+ const controls=node("header");controls.className="gmail-header";
+ const heading=node("div");heading.className="gmail-heading";heading.append(node("h2","Import from Gmail"),close);
+ const filters=node("details");filters.className="gmail-filters";filters.append(node("summary","Filters & category"),filter,label);
+ controls.append(heading,form,filters);
+ const scroll=node("section");scroll.className="gmail-results";scroll.append(results,more);
+ const footer=node("footer");footer.className="gmail-footer";const actions=node("div");actions.className="gmail-actions";actions.append(verify,importButton);footer.append(notice,selectionBar,actions);
+ const css=node("style");css.textContent=`
+ .vault-gmail-dialog{box-sizing:border-box;width:min(820px,94vw);max-width:94vw;height:min(780px,90dvh);max-height:90dvh;padding:0;border:1px solid #718096;border-radius:16px;background:Canvas;color:CanvasText;font:inherit;overflow:hidden}
+ .vault-gmail-dialog[open]{display:flex;flex-direction:column}
+ .vault-gmail-dialog::backdrop{background:rgba(0,0,0,.55)}
+ .vault-gmail-dialog *{box-sizing:border-box}
+ .gmail-header,.gmail-footer{padding:12px 16px;flex:none;display:grid;gap:8px}
+ .gmail-header{border-bottom:1px solid #71809666}.gmail-footer{border-top:1px solid #71809666}
+ .gmail-heading,.gmail-search,.gmail-actions{display:flex;align-items:center;gap:8px}
+ .gmail-heading{justify-content:space-between}.gmail-heading h2{font:inherit;font-size:1.2rem;font-weight:700;margin:0}
+ .vault-gmail-dialog input:not([type=checkbox]),.vault-gmail-dialog select{font:inherit;font-size:16px;min-height:42px;border:1px solid #718096;border-radius:8px;padding:8px;background:Canvas;color:CanvasText;min-width:0}
+ .gmail-search input{flex:1}.gmail-filters summary{cursor:pointer;padding:6px 0}.gmail-filters[open] label{display:flex;align-items:center;gap:8px;margin-top:8px}.gmail-filters select{flex:1}
+ .vault-gmail-dialog button{min-height:40px;padding:8px 12px;font:inherit;font-size:.85rem;white-space:normal;cursor:pointer}
+ .vault-gmail-dialog button:disabled{opacity:.45;cursor:default}
+ .gmail-results{flex:1;min-height:0;overflow:auto;padding:12px 16px;overscroll-behavior:contain}
+ .gmail-result{margin-bottom:8px;padding:12px;overflow-wrap:anywhere}.gmail-result label{display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer;min-height:32px}.gmail-result input[type=checkbox]{width:20px;height:20px;flex:none}.gmail-result p{margin:6px 0;font-size:.85rem}
+ .gmail-footer p{margin:0;font-size:.85rem}.gmail-actions button{flex:1}.gmail-actions button:last-child{background:#245b9e;color:white;border:1px solid #5689c5}
+ @media(max-width:600px){.vault-gmail-dialog{width:100%;max-width:100%;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0}.gmail-header,.gmail-footer{padding:10px 12px}.gmail-footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}.gmail-results{padding:8px 12px}.gmail-actions button{min-height:44px}.gmail-heading h2{font-size:1.1rem}}
+ `;
+ dialog.append(css,controls,scroll,footer);document.body.append(dialog);dialog.showModal();query.focus();
 };
 
 window.refreshVault=()=>{
