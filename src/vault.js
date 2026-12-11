@@ -170,7 +170,10 @@ export async function handleVault(request,env) {
       }
       if (request.method === "GET" && match[1] === "documents") {
         const {r2_key,...safe} = doc;
-        return json({document:safe});
+        const object=await env.VAULT_FILES.head(r2_key);
+        const meta=object?.customMetadata;
+        const source=meta?.source==="gmail" && /^[a-f0-9]{1,64}$/i.test(meta.messageId||"") ? {type:"gmail",messageId:meta.messageId,sender:meta.sender||"",subject:meta.subject||"",date:meta.date||""} : null;
+        return json({document:safe,source});
       }
       if (request.method === "PATCH" && match[1] === "documents") {
         const body = await request.json();
