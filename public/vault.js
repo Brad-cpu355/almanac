@@ -110,8 +110,9 @@ async function imageThumb(d){
   const url=URL.createObjectURL(blob);thumbCache.set(d.id,url);return url;
  })();thumbPending.set(d.id,task);try{return await task;}finally{thumbPending.delete(d.id);}
 }
-async function previewVaultImage(d){
- const response=await fetch("/api/vault/files/"+encodeURIComponent(d.id));if(!response.ok)throw Error("Preview unavailable");
+async function previewVaultImage(d,attachment=null){
+ const response=attachment?await fetch("/api/vault/gmail/preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({messageId:attachment.messageId,partId:attachment.partId})}):await fetch("/api/vault/files/"+encodeURIComponent(d.id));if(!response.ok)throw Error("Preview unavailable");
+ if(d.file_type==="text/plain"){const dialog=node("dialog");dialog.style.cssText="background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(900px,92vw);max-height:90vh;overflow:auto;padding:16px";const close=node("button","Close");close.type="button";close.className="btn btn-ghost";close.onclick=()=>dialog.close();const pre=node("pre",(await response.text()).slice(0,200000));pre.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere";dialog.append(node("h3",d.title),close,pre);dialog.addEventListener("close",()=>dialog.remove());document.body.append(dialog);dialog.showModal();return;}
  if(d.file_type==="application/pdf"){
   const bytes=new Uint8Array(await response.arrayBuffer());
   const dialog=node("dialog");dialog.style.cssText="background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(900px,92vw);max-height:90vh;overflow:auto;padding:16px";
@@ -513,7 +514,9 @@ gmailButton.onclick=()=>{
     const detail=node("p",[a.subject,a.sender,a.date,Math.ceil(a.size/1024)+" KB"].join(" · "));detail.className="vault-meta";
     const state=node("p",a.duplicate?"Duplicate — already in Vault: "+a.existingTitle:supported?"Not checked":"Unsupported file type or size");if(a.duplicate){row.dataset.inVault="true";state.style.color="#d97706";state.style.fontWeight="bold";}state.setAttribute("role","status");
     check.onchange=()=>{if(working){check.checked=selected.has(key);return;}if(check.checked)selected.set(key,{a,state,check});else selected.delete(key);updateSelection();};
-    row.append(title,detail,state);results.append(row);
+    row.append(title,detail,state);
+    if(supported&&["application/pdf","image/jpeg","image/png","image/webp","text/plain"].includes(a.mimeType)){const preview=node("button","Preview");preview.type="button";preview.className="btn btn-ghost";preview.onclick=async()=>{if(working)return;preview.disabled=true;try{await previewVaultImage({title:a.filename,file_type:a.mimeType},a);}catch(e){notice.textContent=e.message;}finally{preview.disabled=false;}};row.append(preview);}
+    results.append(row);
    }
    filter.oninput();next=data.nextPageToken;more.hidden=!next;notice.textContent=results.children.length+" attachments found";
   }catch(e){notice.textContent=e.message;}finally{filter.oninput();setBusy(false);}
