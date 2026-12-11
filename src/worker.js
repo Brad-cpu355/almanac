@@ -46,7 +46,7 @@ export default {
       }
     }
     const url = new URL(request.url);
-    if (["/api/vault/gmail/check","/api/vault/gmail/import"].includes(url.pathname)) return checkVaultGmail(request, env, url);
+    if (["/api/vault/gmail/check","/api/vault/gmail/import","/api/vault/gmail/preview"].includes(url.pathname)) return checkVaultGmail(request, env, url);
     if (url.pathname === "/api/vault/gmail/search") return searchVaultGmail(request, env, url);
     if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
@@ -885,6 +885,10 @@ async function checkVaultGmail(request, env, url) {
     if (typeof data !== "string" || data.length > 14000000) return reply({error:"Invalid attachment data"},400);
     const bytes=unb64url(data);
     if (bytes.length !== part.body.size) return reply({error:"Attachment size mismatch"},502);
+    if(url.pathname.endsWith("/preview")){
+      if(!["application/pdf","image/jpeg","image/png","image/webp","text/plain"].includes(part.mimeType)) return reply({error:"Preview unavailable for this file type"},400);
+      return new Response(bytes,{headers:{"Content-Type":"application/octet-stream","Content-Disposition":"attachment","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox"}});
+    }
     const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",value)),b=>b.toString(16).padStart(2,"0")).join("");
     const hash=await digest(bytes);
     const {results}=await env.DB.prepare("SELECT id,title,r2_key FROM vault_documents WHERE file_size=? AND status!='deleting' LIMIT 101").bind(bytes.length).all();
