@@ -952,6 +952,24 @@ async function searchVaultGmail(request, env, url) {
       }
       visit(message.payload);
     }
+    // Read stored source metadata only for existing documents of matching sizes.
+    const sizes=[...new Set(attachments.map(a=>a.size).filter(n=>Number.isInteger(n)&&n>0))];
+    if(sizes.length){
+      const known=new Map();
+      for(let offset=0;offset<sizes.length;offset+=50){
+        const batch=sizes.slice(offset,offset+50);
+        const {results}=await env.DB.prepare("SELECT id,title,r2_key FROM vault_documents WHERE status!='deleting' AND file_size IN ("+batch.map(()=>"?").join(",")+") LIMIT 100").bind(...batch).all();
+        for(const doc of results){
+          const object=await env.VAULT_FILES.head(doc.r2_key);
+          const meta=object?.customMetadata;
+          if(meta?.source==="gmail")known.set(meta.messageId+":"+meta.partId,doc);
+        }
+      }
+      for(const attachment of attachments){
+        const doc=known.get(attachment.messageId+":"+attachment.partId);
+        if(doc){attachment.duplicate=true;attachment.documentId=doc.id;attachment.existingTitle=doc.title;}
+      }
+    }
     return reply({attachments,nextPageToken:list.nextPageToken || null});
   } catch (error) {
     return reply({error:error instanceof ValidationError ? error.message : "Gmail search failed",stage, ...( /^Gmail API returned [0-9]{3}$/.test(error.message || "") ? {detail:error.message} : {})},502);
