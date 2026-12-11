@@ -1,15 +1,17 @@
 (() => {
 const root=document.getElementById("view-vault");
 if(!root)return;
-const cats=["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Other"];
-const categoryIcons=["house","school","car","paw","wallet","folder"];
-const categoryColors=["personal","school","work","family","lotta","other"];
+const cats=["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Books","Health & Medical","Other"];
+const categoryIcons=["house","school","car","paw","wallet","book","medical","folder"];
+const categoryColors=["personal","school","work","family","lotta","school","personal","other"];
 const iconPaths={
  house:"m3 10 9-7 9 7M5 9v12h5v-6h4v6h5V9",
  school:"m2 9 10-5 10 5-10 5-10-5Zm4 2v5c3 3 9 3 12 0v-5m4-2v7",
  car:"m5 8 2-4h10l2 4M5 17v2m14-2v2M4 17h16a1 1 0 0 0 1-1v-4l-2-4H5l-2 4v4a1 1 0 0 0 1 1Zm2-4h2m8 0h2",
  paw:"M6 17c0-2 2-5 6-5s6 3 6 5c0 3-3 3-6 2-3 1-6 1-6-2ZM5 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm5-4a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm5 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4Zm5 4a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
  wallet:"M20 8V5H5a2 2 0 0 0 0 4h15v11H5a2 2 0 0 1-2-2V7m17 5h-5a2 2 0 0 0 0 4h5",
+ book:"M12 5c-2-2-6-2-9-1v15c3-1 7-1 9 1 2-2 6-2 9-1V4c-3-1-7-1-9 1Zm0 0v15",
+ medical:"M4 7h16v13H4ZM9 7V4h6v3m-3 3v7m-3.5-3.5h7",
  folder:"M3 19V5h6l2 3h10v11H3Z",
  lock:"M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5V10Zm7 4v3",
  send:"m21 3-6 18-4-8-8-4 18-6ZM11 13l10-10",
@@ -134,9 +136,27 @@ async function refreshAiBudget(){
   }else field.textContent="Advanced AI unavailable; Standard AI remains available.";
  }catch{selector.options[1].disabled=true;selector.options[2].disabled=true;selector.value="standard";field.textContent="AI spending status unavailable.";}
 }
+function storageText(storage){
+ if(!storage)return "Storage usage unavailable.";
+ const units=["B","KB","MB","GB","TB","PB"];
+ let size=storage.bytes, index=0;
+ while(size>=1000 && index<units.length-1){size/=1000;index++;}
+ const count=storage.files.toLocaleString();
+ const formatted=size.toLocaleString(undefined,{maximumFractionDigits:index===0?0:2});
+ const referenceBytes=10_000_000_000;
+ const percentage=(storage.bytes/referenceBytes).toLocaleString(undefined,{
+  style:"percent",minimumFractionDigits:1,maximumFractionDigits:1,
+ });
+ return "Storage used · "+count+(storage.files===1?" file":" files")+" · "+formatted+" "+units[index]+" of 10 GB ("+percentage+")";
+}
 async function load(){
  await refreshAiBudget();
- docs=(await api("/documents")).documents;
+ const result=await api("/documents").catch(error=>{
+  $("vaultStorage").textContent=storageText();
+  throw error;
+ });
+ docs=result.documents;
+ $("vaultStorage").textContent=storageText(result.storage);
  const scope=$("vaultAskDocument");
  const selected=scope.value;
  scope.replaceChildren(new Option("All Vault documents",""),...docs.filter(doc=>doc.status==="ready").map(doc=>new Option(doc.title,doc.id)));

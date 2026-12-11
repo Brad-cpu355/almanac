@@ -32,6 +32,9 @@ jobs:
             > "$RUNNER_TEMP/vault-ledger-before.json"
           jq -e '.[0].success == true and (.[0].results | type == "array")' "$RUNNER_TEMP/vault-ledger-before.json" > /dev/null
       - run: npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/0004_family_document_vault.sql
+      - name: Record D1 recovery bookmark before the Vault category migration
+        if: contains(github.event.head_commit.message, '[vault-category-migration]')
+        run: npx wrangler d1 time-travel info almanac-db --config wrangler.toml
       - run: npx wrangler d1 migrations apply almanac-db --remote --config wrangler.toml
       - run: npx wrangler deploy --config wrangler.toml
       - name: Verify Vault ledger continuity

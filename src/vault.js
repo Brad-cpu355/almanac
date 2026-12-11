@@ -2,7 +2,7 @@ import { askVault, vaultBudgetStatus } from "./vault-ai.js";
 import { enqueueVault, vaultId, vaultJobsAvailable } from "./vault-jobs.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 
-const categories = new Set(["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Other"]);
+const categories = new Set(["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Books","Health & Medical","Other"]);
 const types = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain"]);
 const limit = 10 * 1024 * 1024;
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
@@ -83,8 +83,11 @@ export async function handleVault(request,env) {
         `).bind(...terms,terms[0]).all();
         return json({documents:results});
       }
-      const {results} = await env.DB.prepare(`SELECT ${publicDocumentFields} FROM vault_documents WHERE status != 'deleting' ORDER BY created_at DESC LIMIT 200`).all();
-      return json({documents:results});
+      const [{results}, storage] = await Promise.all([
+        env.DB.prepare(`SELECT ${publicDocumentFields} FROM vault_documents WHERE status != 'deleting' ORDER BY created_at DESC LIMIT 200`).all(),
+        env.DB.prepare("SELECT COUNT(*) AS files, COALESCE(SUM(file_size),0) AS bytes FROM vault_documents WHERE status != 'deleting'").first(),
+      ]);
+      return json({documents:results,storage});
     }
     if (request.method === "POST" && (path === "/upload" || path === "/note")) {
       if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);

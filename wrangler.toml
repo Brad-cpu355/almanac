@@ -16,7 +16,7 @@ database_name = "almanac-db"
 database_id = "0ccee185-278b-482c-a17b-5e53f8735a30"
 migrations_dir = "migrations/vault"
 # Production already has the due_date column added by the development repair.
-migrations_pattern = "migrations/vault/{0005_processing_jobs,0007_task_vault_sources,0008_selected_category}.sql"
+migrations_pattern = "migrations/vault/{0005_processing_jobs,0007_task_vault_sources,0008_selected_category,0009_book_and_health_categories}.sql"
 
 [[d1_databases]]
 binding = "AI_BUDGET"
