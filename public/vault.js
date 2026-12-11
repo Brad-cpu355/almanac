@@ -24,7 +24,16 @@ const $=id=>document.getElementById(id);
 const status=$("vaultStatus");
 const statusNames={pending:"Queued",processing:"Processing",ready:"Ready",failed:"Failed"};
 const displayStatus=d=>d.ai_processing_enabled===0?"Stored — no AI":statusNames[d.status];
-function aiChoice(){const label=node("label"),check=node("input");check.type="checkbox";check.checked=true;label.style.cssText="display:flex;align-items:center;gap:8px;margin:8px 0;line-height:1.45";label.append(check,node("span","Process with AI (uncheck to store only)"));return {label,check};}
+function aiChoice(){
+ const label=node("div"),heading=node("label","Document processing"),check=node("select");
+ check.id="vault-processing-"+crypto.randomUUID();heading.htmlFor=check.id;
+ label.style.cssText="display:grid;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);margin:8px 0;grid-column:1/-1;width:100%;box-sizing:border-box";
+ heading.style.fontWeight="600";check.style.cssText="width:100%;min-height:40px";
+ check.append(new Option("Process with AI","ai"),new Option("Store only — no AI","store"));check.value="ai";
+ const hint=node("small","Extract text and make the document searchable.");hint.style.opacity=".8";
+ check.onchange=()=>{hint.textContent=check.value==="ai"?"Extract text and make the document searchable.":"No AI usage. Process later if needed.";};
+ label.append(heading,check,hint);return {label,check};
+}
 let docs=[],busy=false,pollTimer,recentUpload,currentAnswer,answerRequest=0;
 function node(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
 function icon(name){
@@ -299,16 +308,17 @@ $("vaultFilter").oninput=render;$("vaultCategory").onchange=render;
 const uploadAI=aiChoice(),noteAI=aiChoice();
 $("vaultUpload").prepend(uploadAI.label);$("vaultNote").prepend(noteAI.label);
 $("vaultUpload").onsubmit=e=>{e.preventDefault();run(async()=>{
- const form=new FormData(e.target);form.set("processAI",String(uploadAI.check.checked));
- const job=await api("/upload","POST",form);
+ const form=new FormData(e.target);form.set("processAI",String((uploadAI.check.value==="ai")));
+ let job;try{job=await api("/upload","POST",form);}catch(e){if(/Identical document already stored|Identical document already stored or upload in progress/i.test(e.message)){const warning=node("dialog");warning.style.cssText="background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:20px;width:min(420px,90vw);box-sizing:border-box";const close=node("button","OK");close.type="button";close.className="btn btn-ghost";close.onclick=()=>warning.close();warning.append(node("h3","Duplicate document"),node("p","An identical document already exists in the Vault or is currently being uploaded. No additional copy was stored."),close);warning.addEventListener("close",()=>warning.remove());document.body.append(warning);warning.showModal();return;}throw e;}
  recentUpload={...job,title:form.get("file").name};
  showRecent();
  e.target.reset();
+ for(const choice of [uploadAI,noteAI]){choice.check.value="ai";choice.check.onchange();}
  e.target.hidden=true;
  await load();
 });};
 $("vaultNote").onsubmit=e=>{e.preventDefault();run(async()=>{
- const job=await api("/note","POST",{text:$("vaultNoteText").value,category:$("vaultNoteCategory").value,processAI:noteAI.check.checked});
+ const job=await api("/note","POST",{text:$("vaultNoteText").value,category:$("vaultNoteCategory").value,processAI:(noteAI.check.value==="ai")});
  recentUpload={...job,title:"Note"};
  showRecent();
  e.target.reset();
@@ -546,7 +556,7 @@ gmailButton.onclick=()=>{
    for(const [key,{a,state,check}] of selected){
     state.textContent="Checking and importing…";
     try{
-     const data=await api("/gmail/import","POST",{messageId:a.messageId,partId:a.partId,category:category.value,processAI:gmailAI.check.checked});
+     const data=await api("/gmail/import","POST",{messageId:a.messageId,partId:a.partId,category:category.value,processAI:(gmailAI.check.value==="ai")});
      state.textContent=data.duplicate?"Duplicate — already in Vault: "+data.title:"Imported — queued";if(data.duplicate){state.style.color="#d97706";state.style.fontWeight="bold";}data.duplicate?skipped++:added++;
      check.checked=false;check.disabled=true;selected.delete(key);
     }catch(e){state.textContent=e.message;failed++;}
