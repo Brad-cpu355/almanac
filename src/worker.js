@@ -46,6 +46,7 @@ export default {
       }
     }
     const url = new URL(request.url);
+    if (url.pathname === "/api/vault/gmail/search") return searchVaultGmail(request, env, url);
     if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
@@ -855,6 +856,40 @@ async function gmailRequest(token,path) {
   if(!response.ok) throw new Error("Gmail API returned "+response.status);
   return response.json();
 }
+async function searchVaultGmail(request, env, url) {
+  const email = await vaultAccess(request, env);
+  if (email instanceof Response) return email;
+  if (request.method !== "GET") return Response.json({error:"Method not allowed"},{status:405});
+  const reply = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+  const query = (url.searchParams.get("q") || "").trim();
+  if (!query || query.length > 300) return reply({error:"Enter a search query of up to 300 characters"},400);
+  try {
+    await ensureGmailTables(env.DB);
+    const token = await gmailAccessToken(env);
+    const params = new URLSearchParams({q:"has:attachment ("+query+")",maxResults:"10"});
+    const page = url.searchParams.get("page");
+    if (page) { if(page.length>512) return reply({error:"Invalid page"},400); params.set("pageToken",page); }
+    const list = await gmailRequest(token,"messages?"+params);
+    const messages = await Promise.all((list.messages || []).map(item=>gmailRequest(token,"messages/"+encodeURIComponent(item.id)+"?format=full")));
+    const attachments = [];
+    for (const message of messages) {
+      const header = name => (message.payload?.headers || []).find(h=>h.name.toLowerCase()===name)?.value || "";
+      function visit(part) {
+        if (!part) return;
+        if (part.filename && (part.body?.attachmentId || part.body?.data)) attachments.push({
+          messageId:message.id,partId:part.partId,filename:part.filename,mimeType:part.mimeType,
+          size:part.body.size,subject:header("subject"),sender:header("from"),date:header("date")
+        });
+        for (const child of part.parts || []) visit(child);
+      }
+      visit(message.payload);
+    }
+    return reply({attachments,nextPageToken:list.nextPageToken || null});
+  } catch (error) {
+    return reply({error:error instanceof ValidationError ? error.message : "Gmail search failed"},502);
+  }
+}
+
 async function ensureSchoolEmail(db) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS school_email_suggestions (
     message_id TEXT PRIMARY KEY, subject TEXT NOT NULL, sender TEXT NOT NULL,
