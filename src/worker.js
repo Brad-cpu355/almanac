@@ -563,7 +563,7 @@ async function handleTasks(request, env, id) {
  */
 const GMAIL_PREVIEW_HOST = "feature-school-family-calendar-almanac.brad11man.workers.dev";
 const GMAIL_PRODUCTION_HOST = "almanac.brad11man.workers.dev";
-const GMAIL_ALLOWED_HOSTS = new Set([GMAIL_PREVIEW_HOST, GMAIL_PRODUCTION_HOST]);
+const GMAIL_ALLOWED_HOSTS = new Set([GMAIL_PREVIEW_HOST, GMAIL_PRODUCTION_HOST, "almanac-dev.brad11man.workers.dev"]);
 function gmailAllowedOrigin(url) {
   return url.protocol === "https:" && GMAIL_ALLOWED_HOSTS.has(url.hostname)
     ? "https://" + url.hostname : null;
