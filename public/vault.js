@@ -71,8 +71,39 @@ function formatVaultTimestamp(value){
  const date=new Date(utc);
  return Number.isNaN(date.getTime()) ? value : vaultTimestampFormatter.format(date);
 }
+let thumbMode="adaptive";try{thumbMode=localStorage.getItem("vaultThumbMode")||"adaptive";}catch{}
+const thumbCache=new Map(),thumbPending=new Map();
+const thumbObserver=new IntersectionObserver(entries=>{for(const entry of entries){if(entry.isIntersecting){thumbObserver.unobserve(entry.target);entry.target.loadThumb();}}},{rootMargin:"80px"});
+async function imageThumb(d){
+ if(thumbCache.has(d.id))return thumbCache.get(d.id);
+ if(thumbPending.has(d.id))return thumbPending.get(d.id);
+ const task=(async()=>{
+  const endpoint="/api/vault/thumbnail/"+encodeURIComponent(d.id);
+  let response=await fetch(endpoint),blob;
+  if(response.ok)blob=await response.blob();
+  else if(response.status===404){
+   response=await fetch("/api/vault/files/"+encodeURIComponent(d.id));if(!response.ok)throw Error("Image unavailable");
+   const bitmap=await createImageBitmap(await response.blob());
+   const scale=Math.min(1,200/Math.max(bitmap.width,bitmap.height));
+   const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+   blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",0.75));
+   if(!blob||blob.type!=="image/webp")throw Error("Thumbnail unsupported");
+   await fetch(endpoint,{method:"PUT",headers:{"Content-Type":"image/webp"},body:blob});
+  }else throw Error("Thumbnail unavailable");
+  const url=URL.createObjectURL(blob);thumbCache.set(d.id,url);return url;
+ })();thumbPending.set(d.id,task);try{return await task;}finally{thumbPending.delete(d.id);}
+}
+async function previewVaultImage(d){
+ const response=await fetch("/api/vault/files/"+encodeURIComponent(d.id));if(!response.ok)throw Error("Preview unavailable");
+ const url=URL.createObjectURL(new Blob([await response.blob()],{type:d.file_type}));
+ const dialog=node("dialog");dialog.style.cssText="background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(900px,92vw);max-height:90vh;overflow:auto;padding:16px";
+ const close=node("button","Close");close.className="btn btn-ghost";close.onclick=()=>dialog.close();
+ const img=node("img");img.src=url;img.alt=d.title;img.style.cssText="display:block;width:100%;height:auto;margin-top:12px";
+ dialog.append(node("h3",d.title),close,img);dialog.addEventListener("close",()=>{URL.revokeObjectURL(url);dialog.remove();});document.body.append(dialog);dialog.showModal();
+}
 function render(){
- const list=$("vaultDocs");list.replaceChildren();
+ const list=$("vaultDocs");thumbObserver.disconnect();list.replaceChildren();
+ if(!$("vaultThumbMode")){const label=node("label","Thumbnails ");const select=node("select");select.id="vaultThumbMode";select.append(new Option("Adaptive","adaptive"),new Option("Desktop only","desktop"),new Option("Off","off"));select.value=thumbMode;select.onchange=()=>{thumbMode=select.value;try{localStorage.setItem("vaultThumbMode",thumbMode);}catch{}render();};label.append(select);label.style.cssText="display:flex;align-items:center;gap:8px;margin:8px 0";list.before(label);}
  const q=$("vaultFilter").value.toLowerCase(),cat=$("vaultCategory").value;
  for(const d of docs.filter(d=>(!cat||d.category===cat)&&[d.title,d.summary,d.tags,d.original_filename].join(" ").toLowerCase().includes(q))){
  const card=node("article");card.className="vault-card";
@@ -96,6 +127,12 @@ function render(){
  };
  categoryLabel.append(categorySelect);
  card.append(categoryLabel);
+ if(thumbMode!=="off" && (thumbMode!=="desktop"||matchMedia("(min-width: 700px)").matches) && ["image/jpeg","image/png","image/webp"].includes(d.file_type)){
+  const content=node("div");content.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start";
+  const details=node("div");details.style.minWidth="0";while(card.firstChild)details.append(card.firstChild);
+  const thumb=node("button");thumb.type="button";thumb.title="Preview "+d.title;thumb.setAttribute("aria-label",thumb.title);thumb.style.cssText="width:clamp(52px,12vw,120px);min-height:40px;padding:0;border:0;background:transparent;cursor:pointer";
+  const img=node("img");img.alt="";img.style.cssText="width:100%;max-height:150px;object-fit:contain;border-radius:4px";thumb.append(img);thumb.onclick=()=>run(()=>previewVaultImage(d));thumb.loadThumb=async()=>{try{img.src=await imageThumb(d);}catch{thumb.hidden=true;}};content.append(details,thumb);card.append(content);thumbObserver.observe(thumb);
+ }
  const actions=node("div");actions.className="vault-actions";
  actions.append(link(d.id,"Download original"));
  actions.append(button("Source",async()=>{
