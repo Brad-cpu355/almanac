@@ -162,12 +162,22 @@ export async function handleVault(request,env) {
       if (processAI && !vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
       const id = crypto.randomUUID(), key = "vault/"+id;
       const filename = file.name.slice(0,240);
-      await env.VAULT_FILES.put(key,file.stream(),{httpMetadata:{contentType:file.type}});
+      const bytes=await file.arrayBuffer();
+      const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",value)),b=>b.toString(16).padStart(2,"0")).join("");
+      const hash=await digest(bytes);
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS vault_gmail_claims (hash TEXT PRIMARY KEY, document_id TEXT NOT NULL)").run();
+      const claim=await env.DB.prepare("INSERT OR IGNORE INTO vault_gmail_claims(hash,document_id) VALUES (?,?)").bind(hash,id).run();
+      if(!claim.meta.changes) return json({error:"Identical document already stored or upload in progress"},409);
       try {
+        const {results}=await env.DB.prepare("SELECT id,r2_key FROM vault_documents WHERE file_size=? AND status!='deleting' LIMIT 101").bind(file.size).all();
+        if(results.length>100) throw new Error("Too many matching-size files to verify");
+        for(const existing of results){const object=await env.VAULT_FILES.get(existing.r2_key);if(!object)throw new Error("Existing file unavailable");if(await digest(await object.arrayBuffer())===hash){await env.DB.prepare("DELETE FROM vault_gmail_claims WHERE hash=? AND document_id=?").bind(hash,id).run();return json({error:"Identical document already stored"},409);}}
+        await env.VAULT_FILES.put(key,bytes,{httpMetadata:{contentType:file.type},customMetadata:{sha256:hash}});
         await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected,ai_processing_enabled,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
           .bind(id,filename,key,filename,file.type,file.size,email,category||"Other",Number(Boolean(category)),Number(processAI),processAI?'pending':'failed').run();
       } catch (error) {
         await env.VAULT_FILES.delete(key);
+        await env.DB.prepare("DELETE FROM vault_gmail_claims WHERE hash=? AND document_id=?").bind(hash,id).run();
         throw error;
       }
       if(processAI) await enqueueVault(env,id);
