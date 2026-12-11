@@ -74,6 +74,19 @@ function formatVaultTimestamp(value){
 let thumbMode="adaptive";try{thumbMode=localStorage.getItem("vaultThumbMode")||"adaptive";}catch{}
 const thumbCache=new Map(),thumbPending=new Map();
 const thumbObserver=new IntersectionObserver(entries=>{for(const entry of entries){if(entry.isIntersecting){thumbObserver.unobserve(entry.target);entry.target.loadThumb();}}},{rootMargin:"80px"});
+let pdfModule;
+async function renderPdfPage(bytes,maxSize,pageNumber=1){
+ const lib=await (pdfModule??=import("/vendor/pdfjs/pdf.mjs"));
+ lib.GlobalWorkerOptions.workerSrc="/vendor/pdfjs/pdf.worker.mjs";
+ const task=lib.getDocument({data:bytes,isEvalSupported:false,enableXfa:false});
+ try{
+  const pdf=await task.promise;const page=await pdf.getPage(pageNumber);
+  const base=page.getViewport({scale:1});const viewport=page.getViewport({scale:Math.min(3,maxSize/Math.max(base.width,base.height))});
+  const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
+  await page.render({canvasContext:canvas.getContext("2d"),viewport}).promise;
+  return {canvas,pages:pdf.numPages};
+ }finally{await task.destroy();}
+}
 async function imageThumb(d){
  if(thumbCache.has(d.id))return thumbCache.get(d.id);
  if(thumbPending.has(d.id))return thumbPending.get(d.id);
@@ -83,9 +96,11 @@ async function imageThumb(d){
   if(response.ok)blob=await response.blob();
   else if(response.status===404){
    response=await fetch("/api/vault/files/"+encodeURIComponent(d.id));if(!response.ok)throw Error("Image unavailable");
+   let canvas;
+   if(d.file_type==="application/pdf"){({canvas}=await renderPdfPage(new Uint8Array(await response.arrayBuffer()),200));}else{
    const bitmap=await createImageBitmap(await response.blob());
    const scale=Math.min(1,200/Math.max(bitmap.width,bitmap.height));
-   const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+   canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext("2d").drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();}
    blob=await new Promise(resolve=>canvas.toBlob(resolve,"image/webp",0.75));
    if(!blob||blob.type!=="image/webp")throw Error("Thumbnail unsupported");
    await fetch(endpoint,{method:"PUT",headers:{"Content-Type":"image/webp"},body:blob});
@@ -95,6 +110,15 @@ async function imageThumb(d){
 }
 async function previewVaultImage(d){
  const response=await fetch("/api/vault/files/"+encodeURIComponent(d.id));if(!response.ok)throw Error("Preview unavailable");
+ if(d.file_type==="application/pdf"){
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  const dialog=node("dialog");dialog.style.cssText="background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(900px,92vw);max-height:90vh;overflow:auto;padding:16px";
+  const close=node("button","Close"),prev=node("button","Previous"),next=node("button","Next"),label=node("span"),area=node("div");let page=1,pages=1;
+  for(const b of [close,prev,next]){b.type="button";b.className="btn btn-ghost";}
+  async function show(){prev.disabled=next.disabled=true;try{const result=await renderPdfPage(bytes.slice(),1600,page);pages=result.pages;result.canvas.style.cssText="display:block;width:100%;height:auto";area.replaceChildren(result.canvas);label.textContent="Page "+page+" of "+pages;}catch{area.textContent="PDF preview unavailable";}finally{prev.disabled=page<=1;next.disabled=page>=pages;}}
+  close.onclick=()=>dialog.close();prev.onclick=()=>{if(page>1){page--;show();}};next.onclick=()=>{if(page<pages){page++;show();}};
+  const controls=node("div");controls.style.cssText="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0";controls.append(prev,label,next,close);dialog.append(node("h3",d.title),controls,area);dialog.addEventListener("close",()=>dialog.remove());document.body.append(dialog);dialog.showModal();await show();return;
+ }
  const url=URL.createObjectURL(new Blob([await response.blob()],{type:d.file_type}));
  const dialog=node("dialog");dialog.style.cssText="background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(900px,92vw);max-height:90vh;overflow:auto;padding:16px";
  const close=node("button","Close");close.className="btn btn-ghost";close.onclick=()=>dialog.close();
@@ -127,7 +151,7 @@ function render(){
  };
  categoryLabel.append(categorySelect);
  card.append(categoryLabel);
- if(thumbMode!=="off" && (thumbMode!=="desktop"||matchMedia("(min-width: 700px)").matches) && ["image/jpeg","image/png","image/webp"].includes(d.file_type)){
+ if(thumbMode!=="off" && (thumbMode!=="desktop"||matchMedia("(min-width: 700px)").matches) && ["image/jpeg","image/png","image/webp","application/pdf"].includes(d.file_type)){
   const content=node("div");content.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start";
   const details=node("div");details.style.minWidth="0";while(card.firstChild)details.append(card.firstChild);
   const thumb=node("button");thumb.type="button";thumb.title="Preview "+d.title;thumb.setAttribute("aria-label",thumb.title);thumb.style.cssText="width:clamp(52px,12vw,120px);min-height:40px;padding:0;border:0;background:transparent;cursor:pointer";
