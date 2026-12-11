@@ -909,14 +909,14 @@ async function checkVaultGmail(request, env, url) {
     const header=name=>(message.payload?.headers||[]).find(h=>h.name.toLowerCase()===name)?.value||"";
     try {
       await env.VAULT_FILES.put(key,bytes,{httpMetadata:{contentType:part.mimeType},customMetadata:{source:"gmail",messageId,partId,sha256:hash,subject:header("subject").slice(0,200),sender:header("from").slice(0,200),date:header("date").slice(0,100)}});
-      await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected,ai_processing_enabled) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(id,filename,key,filename,part.mimeType,bytes.length,email,category||"Other",Number(Boolean(category)),Number(processAI)).run();
+      await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected,ai_processing_enabled,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(id,filename,key,filename,part.mimeType,bytes.length,email,category||"Other",Number(Boolean(category)),Number(processAI),processAI?'pending':'failed').run();
     } catch(error) {
       await env.VAULT_FILES.delete(key);
       await env.DB.prepare("DELETE FROM vault_gmail_claims WHERE hash=? AND document_id=?").bind(hash,id).run();
       throw error;
     }
     if(processAI) await enqueueVault(env,id);
-    return reply({id,status:"pending",ai_processing_enabled:Number(processAI),duplicate:false},201);
+    return reply({id,status:processAI?"pending":"failed",ai_processing_enabled:Number(processAI),duplicate:false},201);
   } catch(error) {
     return reply({error:error instanceof ValidationError ? error.message : "Attachment verification failed"},502);
   }
