@@ -164,14 +164,14 @@ export async function handleVault(request,env) {
       const filename = file.name.slice(0,240);
       await env.VAULT_FILES.put(key,file.stream(),{httpMetadata:{contentType:file.type}});
       try {
-        await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected,ai_processing_enabled) VALUES (?,?,?,?,?,?,?,?,?,?)")
-          .bind(id,filename,key,filename,file.type,file.size,email,category||"Other",Number(Boolean(category)),Number(processAI)).run();
+        await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected,ai_processing_enabled,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(id,filename,key,filename,file.type,file.size,email,category||"Other",Number(Boolean(category)),Number(processAI),processAI?'pending':'failed').run();
       } catch (error) {
         await env.VAULT_FILES.delete(key);
         throw error;
       }
       if(processAI) await enqueueVault(env,id);
-      return json({id,status:"pending",ai_processing_enabled:Number(processAI)},201);
+      return json({id,status:processAI?"pending":"failed",ai_processing_enabled:Number(processAI)},201);
     }
     const match = path.match(/^\/(files|documents)\/([^/]+)$/);
     if (match && vaultId.test(match[2])) {
