@@ -98,6 +98,18 @@ function render(){
  card.append(categoryLabel);
  const actions=node("div");actions.className="vault-actions";
  actions.append(link(d.id,"Download original"));
+ actions.append(button("Source",async()=>{
+  const data=await api("/documents/"+d.id);
+  const dialog=node("dialog");dialog.style.width="min(560px,90vw)";dialog.style.maxHeight="85vh";dialog.style.overflowWrap="anywhere";
+  const close=node("button","Close");close.type="button";close.className="btn btn-ghost";close.onclick=()=>dialog.close();
+  dialog.addEventListener("close",()=>dialog.remove());
+  dialog.append(node("h3","Document source"),node("p",data.document.original_filename||d.title));
+  if(data.source?.type==="gmail"){
+   for(const [label,value] of [["Sender",data.source.sender],["Subject",data.source.subject],["Date",data.source.date]]){const p=node("p");p.append(node("strong",label+": "),document.createTextNode(value||"Unknown"));dialog.append(p);}
+   const emailLink=node("a","Open original email");emailLink.href="https://mail.google.com/mail/u/0/#all/"+encodeURIComponent(data.source.messageId);emailLink.target="_blank";emailLink.rel="noopener noreferrer";emailLink.className="btn btn-ghost";dialog.append(emailLink);
+  }else dialog.append(node("p","No Gmail source recorded for this document."));
+  dialog.append(close);document.body.append(dialog);dialog.showModal();
+ }));
  if(d.status==="ready"){
   const ask=node("button","Ask about this document");
   ask.type="button";ask.className="btn btn-ghost";
