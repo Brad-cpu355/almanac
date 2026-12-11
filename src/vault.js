@@ -185,7 +185,8 @@ export async function handleVault(request,env) {
         if(results.length) await env.VAULT_INDEX.deleteByIds(results.map(c=>c.chunk_id));
         await env.VAULT_FILES.delete(doc.r2_key);
         await env.VAULT_FILES.delete("vault-thumbnails/"+doc.id);
-        await env.DB.batch([env.DB.prepare("DELETE FROM vault_chunks WHERE document_id=?").bind(doc.id),env.DB.prepare("DELETE FROM vault_documents WHERE id=?").bind(doc.id)]);
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS vault_gmail_claims (hash TEXT PRIMARY KEY, document_id TEXT NOT NULL)").run();
+        await env.DB.batch([env.DB.prepare("DELETE FROM vault_chunks WHERE document_id=?").bind(doc.id),env.DB.prepare("DELETE FROM vault_gmail_claims WHERE document_id=?").bind(doc.id),env.DB.prepare("DELETE FROM vault_documents WHERE id=?").bind(doc.id)]);
         return json({ok:true});
       }
       if (doc.status === "deleting") return json({error:"Deletion pending"},409);
