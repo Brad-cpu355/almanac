@@ -430,7 +430,7 @@ gmailButton.onclick=()=>{
     check.disabled=!supported;check.checked=selected.has(key);
     const title=node("label");title.append(check,node("span"," "+a.filename));
     const detail=node("p",[a.subject,a.sender,a.date,Math.ceil(a.size/1024)+" KB"].join(" · "));detail.className="vault-meta";
-    const state=node("p",supported?"Not checked":"Unsupported file type or size");
+    const state=node("p",supported?"Not checked":"Unsupported file type or size");state.setAttribute("role","status");
     check.onchange=()=>{if(check.checked)selected.set(key,{a,state,check});else selected.delete(key);importButton.disabled=working||!selected.size;};
     row.append(title,detail,state);results.append(row);
    }
@@ -446,16 +446,16 @@ gmailButton.onclick=()=>{
     state.textContent="Checking and importing…";
     try{
      const data=await api("/gmail/import","POST",{messageId:a.messageId,partId:a.partId,category:category.value});
-     state.textContent=data.duplicate?"Already in Vault: "+data.title:"Imported — queued";data.duplicate?skipped++:added++;
+     state.textContent=data.duplicate?"Duplicate — already in Vault: "+data.title:"Imported — queued";if(data.duplicate){state.style.color="#d97706";state.style.fontWeight="bold";}data.duplicate?skipped++:added++;
      check.checked=false;check.disabled=true;selected.delete(key);
     }catch(e){state.textContent=e.message;failed++;}
    }
-   notice.textContent=added+" imported, "+skipped+" duplicates, "+failed+" failed.";
+   notice.textContent=added+" imported, "+skipped+" duplicates skipped, "+failed+" failed.";if(skipped)notice.textContent+=" Duplicate files were not imported.";notice.style.fontWeight="bold";notice.setAttribute("role","status");notice.scrollIntoView({block:"nearest"});
    await load();
   }catch(e){notice.textContent+=" "+e.message;}finally{setBusy(false);}
  };
  close.onclick=()=>dialog.close();dialog.addEventListener("cancel",e=>{if(working)e.preventDefault();});dialog.addEventListener("close",()=>dialog.remove());
- form.append(query,search);dialog.append(node("h2","Import from Gmail"),close,form,label,notice,results,more,importButton);document.body.append(dialog);dialog.showModal();query.focus();
+ form.append(query,search);const controls=node("div");controls.style.cssText="position:sticky;top:0;z-index:2;background:Canvas;color:CanvasText;padding:8px;display:grid;gap:8px";controls.append(node("h2","Import from Gmail"),close,form,label,importButton,notice);dialog.append(controls,results,more);document.body.append(dialog);dialog.showModal();query.focus();
 };
 
 window.refreshVault=()=>{
