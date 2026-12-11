@@ -2,7 +2,7 @@ import { askVault, vaultBudgetStatus } from "./vault-ai.js";
 import { enqueueVault, vaultId, vaultJobsAvailable } from "./vault-jobs.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 
-const categories = new Set(["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Other"]);
+const categories = new Set(["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Books","Health & Medical","Other"]);
 const types = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain"]);
 const limit = 10 * 1024 * 1024;
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});

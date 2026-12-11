@@ -283,3 +283,57 @@ test("authenticated development task links persist, deduplicate, and reject cros
     assert.equal((await empty.json()).answer,"There are 0 documents in the Vault.");
   });
 });
+
+test("category migration preserves document records, search chunks, and cascading cleanup", t => {
+  const {sql,doc} = setup(t, "ready");
+  sql.exec("PRAGMA foreign_keys=ON");
+  sql.exec("UPDATE vault_documents SET category='Car', category_selected=1, processing_attempts=2");
+  sql.prepare("INSERT INTO vault_chunks VALUES (?,?,?,?,?)").run(id+":0",id,"Existing searchable text",0,7);
+  const original = doc();
+  sql.exec(readFileSync(new URL("../migrations/vault/0009_book_and_health_categories.sql", import.meta.url), "utf8"));
+  assert.deepEqual(doc(),original);
+  assert.equal(sql.prepare("SELECT page_number FROM vault_chunks").get().page_number,7);
+  assert.deepEqual(sql.prepare("PRAGMA foreign_key_check").all(),[]);
+  const category = sql.prepare("UPDATE vault_documents SET category=? WHERE id=?");
+  for (const name of ["Books","Health & Medical"]) {
+    category.run(name,id);
+    assert.equal(doc().category,name);
+  }
+  assert.throws(() => category.run("Invalid",id),/CHECK constraint failed/);
+  sql.prepare("DELETE FROM vault_documents WHERE id=?").run(id);
+  assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM vault_chunks").get().count,0);
+});
+
+test("Vault indexes a book screenshot and assigns the Books category", async t => {
+  const {env,sql,vectors,consume,doc} = setup(t);
+  sql.exec(readFileSync(new URL("../migrations/vault/0009_book_and_health_categories.sql", import.meta.url), "utf8"));
+  sql.exec("UPDATE vault_documents SET file_type='image/png', original_filename='screenshot.png'");
+  env.VAULT_FILES.get = async () => ({arrayBuffer:async () => new Uint8Array([1,2,3]).buffer});
+  env.AI.toMarkdown = async ([file]) => {
+    assert.equal(file.name,"screenshot.png");
+    assert.equal(file.blob.type,"image/png");
+    return [{data:"The Summer Book by Tove Jansson",format:"markdown"}];
+  };
+  const run = env.AI.run;
+  env.AI.run = async (model,input) => {
+    if (input.text) return run(model,input);
+    assert.match(input.messages[0].content,/Books, Health & Medical/);
+    assert.match(input.messages[1].content,/The Summer Book by Tove Jansson/);
+    return {response:'{"title":"The Summer Book","category":"Books"}'};
+  };
+  await consume();
+  assert.equal(doc().status,"ready");
+  assert.equal(doc().category,"Books");
+  assert.equal(doc().title,"The Summer Book");
+  assert.equal(sql.prepare("SELECT chunk_text FROM vault_chunks").get().chunk_text,"The Summer Book by Tove Jansson");
+  assert.equal(vectors.size,1);
+  env.VAULT_INDEX.query = async () => ({matches:[]});
+  env.AI.run = async (model,input) => {
+    if (input.text) return run(model,input);
+    assert.match(input.messages[1].content,/The Summer Book by Tove Jansson/);
+    return {response:"The Summer Book is by Tove Jansson [1]."};
+  };
+  const result = await askVault(env,"Who wrote The Summer Book?");
+  assert.match(result.answer,/Tove Jansson/);
+  assert.equal(result.sources[0].id,id);
+});
