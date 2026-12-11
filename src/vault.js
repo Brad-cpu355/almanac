@@ -6,7 +6,7 @@ const categories = new Set(["Renovation & House","Kids & School","Car","Dog","In
 const types = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
 const limit = 10 * 1024 * 1024;
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
-const publicDocumentFields = "id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status,processing_error";
+const publicDocumentFields = "id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status,processing_error,ai_processing_enabled";
 
 function bookInventoryRequest(question) {
   const clean = question.toLowerCase().replace(/\s+/g," ").replace(/[?.!]+$/,"").trim();
@@ -103,9 +103,9 @@ export async function handleVault(request,env) {
       if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
       const id = retry[1];
       const job = await env.DB.prepare(`
-        UPDATE vault_documents SET status='pending',processing_attempts=0,processing_due_at=0,
+        UPDATE vault_documents SET ai_processing_enabled=1,status='pending',processing_attempts=0,processing_due_at=0,
           processing_error=NULL,processing_token=NULL
-        WHERE id=? AND status IN ('failed','ready') RETURNING id,status
+        WHERE id=? AND (status IN ('failed','ready') OR (status='pending' AND ai_processing_enabled=0)) RETURNING id,status
       `).bind(id).first();
       if (!job) {
         const doc = await env.DB.prepare("SELECT status FROM vault_documents WHERE id=?").bind(id).first();
@@ -141,35 +141,37 @@ export async function handleVault(request,env) {
       return json({documents:results,storage});
     }
     if (request.method === "POST" && (path === "/upload" || path === "/note")) {
-      if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
       const length = Number(request.headers.get("Content-Length"));
       if (!Number.isFinite(length) || length <= 0 || length > limit + 65536) return json({error:"Invalid upload size"},413);
-      let file, category;
+      let file, category, processAI=true;
       if (path === "/note") {
         const body = await request.json();
         if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 50000) return json({error:"Invalid note"},400);
         file = new File([body.text],"Note.txt",{type:"text/plain"});
         category = body.category;
+        processAI = body.processAI !== false;
       } else {
         const form = await request.formData();
         file = form.get("file");
         category = form.get("category");
+        processAI = form.get("processAI") !== "false";
       }
       if (!(file instanceof File) || !types.has(file.type) || !file.size || file.size > limit)
         return json({error:"Unsupported file or file too large"},400);
       if (category != null && category !== "" && !categories.has(category)) return json({error:"Invalid category"},400);
+      if (processAI && !vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
       const id = crypto.randomUUID(), key = "vault/"+id;
       const filename = file.name.slice(0,240);
       await env.VAULT_FILES.put(key,file.stream(),{httpMetadata:{contentType:file.type}});
       try {
-        await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected) VALUES (?,?,?,?,?,?,?,?,?)")
-          .bind(id,filename,key,filename,file.type,file.size,email,category||"Other",Number(Boolean(category))).run();
+        await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected,ai_processing_enabled) VALUES (?,?,?,?,?,?,?,?,?,?)")
+          .bind(id,filename,key,filename,file.type,file.size,email,category||"Other",Number(Boolean(category)),Number(processAI)).run();
       } catch (error) {
         await env.VAULT_FILES.delete(key);
         throw error;
       }
-      await enqueueVault(env,id);
-      return json({id,status:"pending"},201);
+      if(processAI) await enqueueVault(env,id);
+      return json({id,status:"pending",ai_processing_enabled:Number(processAI)},201);
     }
     const match = path.match(/^\/(files|documents)\/([^/]+)$/);
     if (match && vaultId.test(match[2])) {
