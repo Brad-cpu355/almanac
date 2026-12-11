@@ -1,6 +1,6 @@
 import { verifiedAccessEmail } from "./budget-access.js";
 import { handleVault, vaultAccess } from "./vault.js";
-import { consumeVaultJobs, recoverVaultJobs, vaultId } from "./vault-jobs.js";
+import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueueVault } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
 
@@ -46,6 +46,8 @@ export default {
       }
     }
     const url = new URL(request.url);
+    if (["/api/vault/gmail/check","/api/vault/gmail/import","/api/vault/gmail/preview"].includes(url.pathname)) return checkVaultGmail(request, env, url);
+    if (url.pathname === "/api/vault/gmail/search") return searchVaultGmail(request, env, url);
     if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
@@ -562,7 +564,7 @@ async function handleTasks(request, env, id) {
  */
 const GMAIL_PREVIEW_HOST = "feature-school-family-calendar-almanac.brad11man.workers.dev";
 const GMAIL_PRODUCTION_HOST = "almanac.brad11man.workers.dev";
-const GMAIL_ALLOWED_HOSTS = new Set([GMAIL_PREVIEW_HOST, GMAIL_PRODUCTION_HOST]);
+const GMAIL_ALLOWED_HOSTS = new Set([GMAIL_PREVIEW_HOST, GMAIL_PRODUCTION_HOST, "almanac-dev.brad11man.workers.dev"]);
 function gmailAllowedOrigin(url) {
   return url.protocol === "https:" && GMAIL_ALLOWED_HOSTS.has(url.hostname)
     ? "https://" + url.hostname : null;
@@ -855,6 +857,130 @@ async function gmailRequest(token,path) {
   if(!response.ok) throw new Error("Gmail API returned "+response.status);
   return response.json();
 }
+async function checkVaultGmail(request, env, url) {
+  const email = await vaultAccess(request, env);
+  if (email instanceof Response) return email;
+  const reply = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+  if (request.method !== "POST") return reply({error:"Method not allowed"},405);
+  if (request.headers.get("Origin") !== url.origin) return reply({error:"Invalid request origin"},403);
+  try {
+    const {messageId,partId,category,processAI=true} = await request.json();
+    if(typeof processAI !== 'boolean') return reply({error:'Invalid processing preference'},400);
+    const importing = url.pathname.endsWith('/import');
+    if (importing && category != null && category !== '' && !new Set(['Renovation & House','Kids & School','Car','Dog','Insurance & Finance','Books','Health & Medical','Other']).has(category)) return reply({error:'Invalid category'},400);
+    if (typeof messageId !== "string" || !/^[a-f0-9]{1,64}$/i.test(messageId) || typeof partId !== "string" || !/^[0-9.]{0,80}$/.test(partId)) return reply({error:"Invalid attachment reference"},400);
+    const token = await gmailAccessToken(env);
+    const message = await gmailRequest(token,"messages/"+encodeURIComponent(messageId)+"?format=full");
+    function locate(part) {
+      if (!part) return null;
+      if (part.partId === partId && part.filename) return part;
+      for (const child of part.parts || []) { const found=locate(child); if(found) return found; }
+      return null;
+    }
+    const part=locate(message.payload);
+    if (!part) return reply({error:"Attachment not found"},404);
+    const allowed = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
+    if (!allowed.has(part.mimeType) || !part.body?.size || part.body.size > 10*1024*1024) return reply({error:"Unsupported attachment or size"},400);
+    const data=part.body.attachmentId ? (await gmailRequest(token,"messages/"+encodeURIComponent(messageId)+"/attachments/"+encodeURIComponent(part.body.attachmentId))).data : part.body.data;
+    if (typeof data !== "string" || data.length > 14000000) return reply({error:"Invalid attachment data"},400);
+    const bytes=unb64url(data);
+    if (bytes.length !== part.body.size) return reply({error:"Attachment size mismatch"},502);
+    if(url.pathname.endsWith("/preview")){
+      if(!["application/pdf","image/jpeg","image/png","image/webp","text/plain"].includes(part.mimeType)) return reply({error:"Preview unavailable for this file type"},400);
+      return new Response(bytes,{headers:{"Content-Type":"application/octet-stream","Content-Disposition":"attachment","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"sandbox"}});
+    }
+    const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",value)),b=>b.toString(16).padStart(2,"0")).join("");
+    const hash=await digest(bytes);
+    const {results}=await env.DB.prepare("SELECT id,title,r2_key FROM vault_documents WHERE file_size=? AND status!='deleting' LIMIT 101").bind(bytes.length).all();
+    if(results.length>100) return reply({error:"Too many matching-size files to verify"},503);
+    for(const doc of results){
+      const object=await env.VAULT_FILES.get(doc.r2_key);
+      if(!object) return reply({error:"Existing file unavailable; duplicate check incomplete"},503);
+      if(await digest(await object.arrayBuffer())===hash) return reply({duplicate:true,documentId:doc.id,title:doc.title});
+    }
+    if (!importing) return reply({duplicate:false});
+    if (processAI && !vaultJobsAvailable(env)) return reply({error:"Document processing unavailable"},503);
+    // Serialize Gmail imports by content hash using a unique D1 claim.
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS vault_gmail_claims (hash TEXT PRIMARY KEY, document_id TEXT NOT NULL)").run();
+    const id=crypto.randomUUID(), key="vault/"+id;
+    const claim=await env.DB.prepare("INSERT OR IGNORE INTO vault_gmail_claims(hash,document_id) VALUES (?,?)").bind(hash,id).run();
+    if (!claim.meta.changes) return reply({error:"Identical attachment already imported or import in progress"},409);
+    const filename=part.filename.slice(0,240);
+    const header=name=>(message.payload?.headers||[]).find(h=>h.name.toLowerCase()===name)?.value||"";
+    try {
+      await env.VAULT_FILES.put(key,bytes,{httpMetadata:{contentType:part.mimeType},customMetadata:{source:"gmail",messageId,partId,sha256:hash,subject:header("subject").slice(0,200),sender:header("from").slice(0,200),date:header("date").slice(0,100)}});
+      await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected,ai_processing_enabled,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(id,filename,key,filename,part.mimeType,bytes.length,email,category||"Other",Number(Boolean(category)),Number(processAI),processAI?'pending':'failed').run();
+    } catch(error) {
+      await env.VAULT_FILES.delete(key);
+      await env.DB.prepare("DELETE FROM vault_gmail_claims WHERE hash=? AND document_id=?").bind(hash,id).run();
+      throw error;
+    }
+    if(processAI) await enqueueVault(env,id);
+    return reply({id,status:processAI?"pending":"failed",ai_processing_enabled:Number(processAI),duplicate:false},201);
+  } catch(error) {
+    return reply({error:error instanceof ValidationError ? error.message : "Attachment verification failed"},502);
+  }
+}
+
+async function searchVaultGmail(request, env, url) {
+  const email = await vaultAccess(request, env);
+  if (email instanceof Response) return email;
+  if (request.method !== "GET") return Response.json({error:"Method not allowed"},{status:405});
+  const reply = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+  const query = (url.searchParams.get("q") || "").trim();
+  if (!query || query.length > 300) return reply({error:"Enter a search query of up to 300 characters"},400);
+  let stage = "configuration";
+  try {
+    const missing = ["GMAIL_CLIENT_ID","GMAIL_CLIENT_SECRET","GMAIL_TOKEN_KEY"].filter(key=>!env[key]);
+    if (missing.length) return reply({error:"Gmail configuration missing",missing},503);
+    stage = "database";
+    await ensureGmailTables(env.DB);
+    stage = "authorization";
+    const token = await gmailAccessToken(env);
+    stage = "message search";
+    const params = new URLSearchParams({q:"has:attachment ("+query+")",maxResults:"10"});
+    const page = url.searchParams.get("page");
+    if (page) { if(page.length>512) return reply({error:"Invalid page"},400); params.set("pageToken",page); }
+    const list = await gmailRequest(token,"messages?"+params);
+    stage = "message retrieval";
+    const messages = await Promise.all((list.messages || []).map(item=>gmailRequest(token,"messages/"+encodeURIComponent(item.id)+"?format=full")));
+    const attachments = [];
+    for (const message of messages) {
+      const header = name => (message.payload?.headers || []).find(h=>h.name.toLowerCase()===name)?.value || "";
+      function visit(part) {
+        if (!part) return;
+        if (part.filename && (part.body?.attachmentId || part.body?.data)) attachments.push({
+          messageId:message.id,partId:part.partId,filename:part.filename,mimeType:part.mimeType,
+          size:part.body.size,subject:header("subject"),sender:header("from"),date:header("date")
+        });
+        for (const child of part.parts || []) visit(child);
+      }
+      visit(message.payload);
+    }
+    // Read stored source metadata only for existing documents of matching sizes.
+    const sizes=[...new Set(attachments.map(a=>a.size).filter(n=>Number.isInteger(n)&&n>0))];
+    if(sizes.length){
+      const known=new Map();
+      for(let offset=0;offset<sizes.length;offset+=50){
+        const batch=sizes.slice(offset,offset+50);
+        const {results}=await env.DB.prepare("SELECT id,title,r2_key FROM vault_documents WHERE status!='deleting' AND file_size IN ("+batch.map(()=>"?").join(",")+") LIMIT 100").bind(...batch).all();
+        for(const doc of results){
+          const object=await env.VAULT_FILES.head(doc.r2_key);
+          const meta=object?.customMetadata;
+          if(meta?.source==="gmail")known.set(meta.messageId+":"+meta.partId,doc);
+        }
+      }
+      for(const attachment of attachments){
+        const doc=known.get(attachment.messageId+":"+attachment.partId);
+        if(doc){attachment.duplicate=true;attachment.documentId=doc.id;attachment.existingTitle=doc.title;}
+      }
+    }
+    return reply({attachments,nextPageToken:list.nextPageToken || null});
+  } catch (error) {
+    return reply({error:error instanceof ValidationError ? error.message : "Gmail search failed",stage, ...( /^Gmail API returned [0-9]{3}$/.test(error.message || "") ? {detail:error.message} : {})},502);
+  }
+}
+
 async function ensureSchoolEmail(db) {
   await db.prepare(`CREATE TABLE IF NOT EXISTS school_email_suggestions (
     message_id TEXT PRIMARY KEY, subject TEXT NOT NULL, sender TEXT NOT NULL,

@@ -6,7 +6,7 @@ const categories = new Set(["Renovation & House","Kids & School","Car","Dog","In
 const types = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
 const limit = 10 * 1024 * 1024;
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
-const publicDocumentFields = "id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status,processing_error";
+const publicDocumentFields = "id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status,processing_error,ai_processing_enabled";
 
 function bookInventoryRequest(question) {
   const clean = question.toLowerCase().replace(/\s+/g," ").replace(/[?.!]+$/,"").trim();
@@ -68,6 +68,29 @@ export async function handleVault(request,env) {
       if (!env.AI || !env.VAULT_INDEX) return json({error:"AI unavailable"},503);
       return json(await askVault(env,question,documentId,["advanced","deep"].includes(body.engine) ? body.engine : "standard"));
     }
+    const thumbnail=path.match(/^\/thumbnail\/([^/]+)$/);
+    if(thumbnail && vaultId.test(thumbnail[1])){
+      const doc=await env.DB.prepare("SELECT id,r2_key,file_type FROM vault_documents WHERE id=? AND status!='deleting'").bind(thumbnail[1]).first();
+      if(!doc || !["image/jpeg","image/png","image/webp","application/pdf"].includes(doc.file_type))return json({error:"Thumbnail unavailable"},404);
+      const key="vault-thumbnails/"+doc.id;
+      if(request.method==="GET"){
+        const object=await env.VAULT_FILES.get(key);
+        if(!object)return json({error:"Thumbnail not generated"},404);
+        return new Response(object.body,{headers:{"Content-Type":"image/webp","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; sandbox"}});
+      }
+      if(request.method==="PUT"){
+        if(request.headers.get("Content-Type")!=="image/webp" || Number(request.headers.get("Content-Length"))>65536)return json({error:"Invalid thumbnail"},400);
+        const reader=request.body?.getReader();if(!reader)return json({error:"Missing thumbnail"},400);
+        const chunks=[];let size=0;
+        while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>65536){await reader.cancel();return json({error:"Thumbnail too large"},413);}chunks.push(value);}
+        const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+        if(size<12||String.fromCharCode(...bytes.slice(0,4))!=="RIFF"||String.fromCharCode(...bytes.slice(8,12))!=="WEBP")return json({error:"Invalid thumbnail"},400);
+        await env.VAULT_FILES.put(key,bytes,{httpMetadata:{contentType:"image/webp"}});
+        if(!await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status!='deleting'").bind(doc.id).first()){await env.VAULT_FILES.delete(key);return json({error:"Document removed"},409);}
+        return json({ok:true});
+      }
+      return json({error:"Method not allowed"},405);
+    }
     const extracted = path.match(/^\/text\/([^/]+)$/);
     if(request.method==="GET" && extracted && vaultId.test(extracted[1])){
       const doc=await env.DB.prepare("SELECT title,status FROM vault_documents WHERE id=?").bind(extracted[1]).first();
@@ -80,9 +103,9 @@ export async function handleVault(request,env) {
       if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
       const id = retry[1];
       const job = await env.DB.prepare(`
-        UPDATE vault_documents SET status='pending',processing_attempts=0,processing_due_at=0,
+        UPDATE vault_documents SET ai_processing_enabled=1,status='pending',processing_attempts=0,processing_due_at=0,
           processing_error=NULL,processing_token=NULL
-        WHERE id=? AND status IN ('failed','ready') RETURNING id,status
+        WHERE id=? AND (status IN ('failed','ready') OR (status='pending' AND ai_processing_enabled=0)) RETURNING id,status
       `).bind(id).first();
       if (!job) {
         const doc = await env.DB.prepare("SELECT status FROM vault_documents WHERE id=?").bind(id).first();
@@ -118,35 +141,47 @@ export async function handleVault(request,env) {
       return json({documents:results,storage});
     }
     if (request.method === "POST" && (path === "/upload" || path === "/note")) {
-      if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
       const length = Number(request.headers.get("Content-Length"));
       if (!Number.isFinite(length) || length <= 0 || length > limit + 65536) return json({error:"Invalid upload size"},413);
-      let file, category;
+      let file, category, processAI=true;
       if (path === "/note") {
         const body = await request.json();
         if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 50000) return json({error:"Invalid note"},400);
         file = new File([body.text],"Note.txt",{type:"text/plain"});
         category = body.category;
+        processAI = body.processAI !== false;
       } else {
         const form = await request.formData();
         file = form.get("file");
         category = form.get("category");
+        processAI = form.get("processAI") !== "false";
       }
       if (!(file instanceof File) || !types.has(file.type) || !file.size || file.size > limit)
         return json({error:"Unsupported file or file too large"},400);
       if (category != null && category !== "" && !categories.has(category)) return json({error:"Invalid category"},400);
+      if (processAI && !vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
       const id = crypto.randomUUID(), key = "vault/"+id;
       const filename = file.name.slice(0,240);
-      await env.VAULT_FILES.put(key,file.stream(),{httpMetadata:{contentType:file.type}});
+      const bytes=await file.arrayBuffer();
+      const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",value)),b=>b.toString(16).padStart(2,"0")).join("");
+      const hash=await digest(bytes);
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS vault_gmail_claims (hash TEXT PRIMARY KEY, document_id TEXT NOT NULL)").run();
+      const claim=await env.DB.prepare("INSERT OR IGNORE INTO vault_gmail_claims(hash,document_id) VALUES (?,?)").bind(hash,id).run();
+      if(!claim.meta.changes) return json({error:"Identical document already stored or upload in progress"},409);
       try {
-        await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected) VALUES (?,?,?,?,?,?,?,?,?)")
-          .bind(id,filename,key,filename,file.type,file.size,email,category||"Other",Number(Boolean(category))).run();
+        const {results}=await env.DB.prepare("SELECT id,r2_key FROM vault_documents WHERE file_size=? AND status!='deleting' LIMIT 101").bind(file.size).all();
+        if(results.length>100) throw new Error("Too many matching-size files to verify");
+        for(const existing of results){const object=await env.VAULT_FILES.get(existing.r2_key);if(!object)throw new Error("Existing file unavailable");if(await digest(await object.arrayBuffer())===hash){await env.DB.prepare("DELETE FROM vault_gmail_claims WHERE hash=? AND document_id=?").bind(hash,id).run();return json({error:"Identical document already stored"},409);}}
+        await env.VAULT_FILES.put(key,bytes,{httpMetadata:{contentType:file.type},customMetadata:{sha256:hash}});
+        await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected,ai_processing_enabled,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(id,filename,key,filename,file.type,file.size,email,category||"Other",Number(Boolean(category)),Number(processAI),processAI?'pending':'failed').run();
       } catch (error) {
         await env.VAULT_FILES.delete(key);
+        await env.DB.prepare("DELETE FROM vault_gmail_claims WHERE hash=? AND document_id=?").bind(hash,id).run();
         throw error;
       }
-      await enqueueVault(env,id);
-      return json({id,status:"pending"},201);
+      if(processAI) await enqueueVault(env,id);
+      return json({id,status:processAI?"pending":"failed",ai_processing_enabled:Number(processAI)},201);
     }
     const match = path.match(/^\/(files|documents)\/([^/]+)$/);
     if (match && vaultId.test(match[2])) {
@@ -159,7 +194,9 @@ export async function handleVault(request,env) {
         const {results}=await env.DB.prepare("SELECT chunk_id FROM vault_chunks WHERE document_id=?").bind(doc.id).all();
         if(results.length) await env.VAULT_INDEX.deleteByIds(results.map(c=>c.chunk_id));
         await env.VAULT_FILES.delete(doc.r2_key);
-        await env.DB.batch([env.DB.prepare("DELETE FROM vault_chunks WHERE document_id=?").bind(doc.id),env.DB.prepare("DELETE FROM vault_documents WHERE id=?").bind(doc.id)]);
+        await env.VAULT_FILES.delete("vault-thumbnails/"+doc.id);
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS vault_gmail_claims (hash TEXT PRIMARY KEY, document_id TEXT NOT NULL)").run();
+        await env.DB.batch([env.DB.prepare("DELETE FROM vault_chunks WHERE document_id=?").bind(doc.id),env.DB.prepare("DELETE FROM vault_gmail_claims WHERE document_id=?").bind(doc.id),env.DB.prepare("DELETE FROM vault_documents WHERE id=?").bind(doc.id)]);
         return json({ok:true});
       }
       if (doc.status === "deleting") return json({error:"Deletion pending"},409);
@@ -170,7 +207,10 @@ export async function handleVault(request,env) {
       }
       if (request.method === "GET" && match[1] === "documents") {
         const {r2_key,...safe} = doc;
-        return json({document:safe});
+        const object=await env.VAULT_FILES.head(r2_key);
+        const meta=object?.customMetadata;
+        const source=meta?.source==="gmail" && /^[a-f0-9]{1,64}$/i.test(meta.messageId||"") ? {type:"gmail",messageId:meta.messageId,sender:meta.sender||"",subject:meta.subject||"",date:meta.date||""} : null;
+        return json({document:safe,source});
       }
       if (request.method === "PATCH" && match[1] === "documents") {
         const body = await request.json();
