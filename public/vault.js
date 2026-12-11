@@ -143,7 +143,11 @@ function storageText(storage){
  while(size>=1000 && index<units.length-1){size/=1000;index++;}
  const count=storage.files.toLocaleString();
  const formatted=size.toLocaleString(undefined,{maximumFractionDigits:index===0?0:2});
- return "Storage used · "+count+(storage.files===1?" file":" files")+" · "+formatted+" "+units[index];
+ const referenceBytes=10_000_000_000;
+ const percentage=(storage.bytes/referenceBytes).toLocaleString(undefined,{
+  style:"percent",minimumFractionDigits:1,maximumFractionDigits:1,
+ });
+ return "Storage used · "+count+(storage.files===1?" file":" files")+" · "+formatted+" "+units[index]+" of 10 GB ("+percentage+")";
 }
 async function load(){
  await refreshAiBudget();
