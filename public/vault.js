@@ -412,9 +412,9 @@ gmailButton.onclick=()=>{
  for(const b of [search,close,more,importButton])b.className="btn btn-ghost";
  category.append(new Option("Automatic category",""),...cats.map(c=>new Option(c,c)));
  const label=node("label","Category ");label.append(category);
- const selected=new Map();let next=null,activeQuery="",working=false;
+ const filter=node("input");filter.placeholder="Filter results by filename";filter.setAttribute("aria-label","Filter attachments by filename");filter.style.width="100%";const verify=node("button","Check selected for duplicates");verify.type="button";verify.className="btn btn-ghost";verify.disabled=true;const selected=new Map();let next=null,activeQuery="",working=false;
  more.hidden=true;importButton.disabled=true;
- const setBusy=value=>{working=value;search.disabled=more.disabled=query.disabled=category.disabled=close.disabled=value;importButton.disabled=value||!selected.size;};
+ const setBusy=value=>{working=value;search.disabled=more.disabled=query.disabled=category.disabled=close.disabled=value;importButton.disabled=verify.disabled=value||!selected.size;};
  async function searchPage(reset){
   if(working)return;
   if(reset){selected.clear();results.replaceChildren();activeQuery=query.value.trim();next=null;more.hidden=true;}
@@ -423,7 +423,7 @@ gmailButton.onclick=()=>{
    const params=new URLSearchParams({q:activeQuery});if(next)params.set("page",next);
    const data=await api("/gmail/search?"+params);
    for(const a of data.attachments){
-    const row=node("article");row.className="vault-card";
+    const row=node("article");row.className="vault-card";row.dataset.filename=a.filename.toLowerCase();
     const check=node("input");check.type="checkbox";
     const key=a.messageId+":"+a.partId;
     const supported=["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(a.mimeType)&&a.size>0&&a.size<=10485760;
@@ -431,12 +431,28 @@ gmailButton.onclick=()=>{
     const title=node("label");title.append(check,node("span"," "+a.filename));
     const detail=node("p",[a.subject,a.sender,a.date,Math.ceil(a.size/1024)+" KB"].join(" · "));detail.className="vault-meta";
     const state=node("p",supported?"Not checked":"Unsupported file type or size");state.setAttribute("role","status");
-    check.onchange=()=>{if(check.checked)selected.set(key,{a,state,check});else selected.delete(key);importButton.disabled=working||!selected.size;};
+    check.onchange=()=>{if(check.checked)selected.set(key,{a,state,check});else selected.delete(key);importButton.disabled=verify.disabled=working||!selected.size;};
     row.append(title,detail,state);results.append(row);
    }
-   next=data.nextPageToken;more.hidden=!next;notice.textContent=results.children.length+" attachments found";
+   filter.oninput();next=data.nextPageToken;more.hidden=!next;notice.textContent=results.children.length+" attachments found";
   }catch(e){notice.textContent=e.message;}finally{setBusy(false);}
  }
+ filter.oninput=()=>{for(const row of results.children)row.hidden=!row.dataset.filename.includes(filter.value.trim().toLowerCase());};
+ verify.onclick=async()=>{
+  if(working||!selected.size)return;
+  setBusy(true);let duplicates=0,clear=0,failed=0;
+  try{
+   for(const [key,{a,state,check}] of selected){
+    state.textContent="Checking…";
+    try{
+     const data=await api("/gmail/check","POST",{messageId:a.messageId,partId:a.partId});
+     if(data.duplicate){state.textContent="Duplicate — already in Vault: "+data.title;state.style.color="#d97706";state.style.fontWeight="bold";check.checked=false;check.disabled=true;selected.delete(key);duplicates++;}
+     else{state.textContent="No identical file found";clear++;}
+    }catch(e){state.textContent=e.message;failed++;}
+   }
+   notice.textContent=duplicates+" duplicates found, "+clear+" new candidates, "+failed+" checks failed.";
+  }finally{setBusy(false);}
+ };
  form.onsubmit=e=>{e.preventDefault();searchPage(true);};more.onclick=()=>searchPage(false);
  importButton.onclick=async()=>{
   if(working||!selected.size||!confirm("Import "+selected.size+" selected attachments? New files will enter Vault AI processing."))return;
@@ -455,7 +471,7 @@ gmailButton.onclick=()=>{
   }catch(e){notice.textContent+=" "+e.message;}finally{setBusy(false);}
  };
  close.onclick=()=>dialog.close();dialog.addEventListener("cancel",e=>{if(working)e.preventDefault();});dialog.addEventListener("close",()=>dialog.remove());
- form.append(query,search);const controls=node("div");controls.style.cssText="position:sticky;top:0;z-index:2;background:Canvas;color:CanvasText;padding:8px;display:grid;gap:8px";controls.append(node("h2","Import from Gmail"),close,form,label,importButton,notice);dialog.append(controls,results,more);document.body.append(dialog);dialog.showModal();query.focus();
+ form.append(query,search);const controls=node("div");controls.style.cssText="position:sticky;top:0;z-index:2;background:Canvas;color:CanvasText;padding:8px;display:grid;gap:8px";controls.append(node("h2","Import from Gmail"),close,form,filter,label,verify,importButton,notice);dialog.append(controls,results,more);document.body.append(dialog);dialog.showModal();query.focus();
 };
 
 window.refreshVault=()=>{
