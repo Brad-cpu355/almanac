@@ -430,10 +430,10 @@ gmailButton.onclick=()=>{
     const check=node("input");check.type="checkbox";
     const key=a.messageId+":"+a.partId;
     const supported=["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"].includes(a.mimeType)&&a.size>0&&a.size<=10485760;
-    check.disabled=!supported;check.checked=selected.has(key);
+    check.disabled=!supported||Boolean(a.duplicate);check.checked=selected.has(key);
     const title=node("label");title.append(check,node("span"," "+a.filename));
     const detail=node("p",[a.subject,a.sender,a.date,Math.ceil(a.size/1024)+" KB"].join(" · "));detail.className="vault-meta";
-    const state=node("p",supported?"Not checked":"Unsupported file type or size");state.setAttribute("role","status");
+    const state=node("p",a.duplicate?"Duplicate — already in Vault: "+a.existingTitle:supported?"Not checked":"Unsupported file type or size");if(a.duplicate){row.dataset.inVault="true";state.style.color="#d97706";state.style.fontWeight="bold";}state.setAttribute("role","status");
     check.onchange=()=>{if(working){check.checked=selected.has(key);return;}if(check.checked)selected.set(key,{a,state,check});else selected.delete(key);updateSelection();};
     row.append(title,detail,state);results.append(row);
    }
