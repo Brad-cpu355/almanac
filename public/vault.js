@@ -184,7 +184,7 @@ function render(){
  }
  actions.append(button("Edit",async()=>{const title=prompt("Title",d.title);if(title===null)return;const value=prompt("Tags (comma separated)",tags.join(", "));if(value===null)return;await api("/documents/"+d.id,"PATCH",{title,tags:value.split(",").map(x=>x.trim()).filter(Boolean)});await load();}));
  if(d.ai_processing_enabled===0)actions.append(button("Process with AI",async()=>{if(confirm("Process this document with AI? This uses your Vault AI budget.")){await api("/retry/"+d.id,"POST");await load();}}));
- if(d.status==="failed")actions.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
+ if(d.status==="failed"&&d.ai_processing_enabled!==0)actions.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
  actions.append(button("Delete",async()=>{if(confirm("Delete this document permanently?")){await api("/documents/"+d.id,"DELETE");await load();}}));
  card.append(actions);list.append(card);
  }
