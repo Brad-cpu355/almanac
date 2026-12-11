@@ -2250,11 +2250,13 @@
     var rows = Store.events.filter(function(ev){
       var child = schoolChild(ev);
       return child && (schoolTabFilter === "all" || schoolTabFilter === child);
-    }).map(function(ev){return {ev:ev, occ:nextOccurrence(ev,today) || strToDate(ev.date)};});
+    }).map(function(ev){
+      return {ev:ev, occ:nextOccurrence(ev,today)};
+    }).filter(function(item){return item.occ !== null;});
     rows.sort(function(a,b){return a.occ-b.occ;});
     el.schoolUpcoming.innerHTML = "";
     if(!rows.length){
-      el.schoolUpcoming.innerHTML = '<div class="school-card"><h2>No saved school events yet</h2><p>Add a school event to see it here.</p></div>';
+      el.schoolUpcoming.innerHTML = '<div class="school-card"><h2>No upcoming school events</h2></div>';
       return;
     }
     rows.forEach(function(item){
