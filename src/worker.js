@@ -1,6 +1,6 @@
 import { verifiedAccessEmail } from "./budget-access.js";
 import { handleVault, vaultAccess } from "./vault.js";
-import { consumeVaultJobs, recoverVaultJobs, vaultId } from "./vault-jobs.js";
+import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueueVault } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
 
@@ -46,7 +46,7 @@ export default {
       }
     }
     const url = new URL(request.url);
-    if (url.pathname === "/api/vault/gmail/check") return checkVaultGmail(request, env, url);
+    if (["/api/vault/gmail/check","/api/vault/gmail/import"].includes(url.pathname)) return checkVaultGmail(request, env, url);
     if (url.pathname === "/api/vault/gmail/search") return searchVaultGmail(request, env, url);
     if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
@@ -864,7 +864,9 @@ async function checkVaultGmail(request, env, url) {
   if (request.method !== "POST") return reply({error:"Method not allowed"},405);
   if (request.headers.get("Origin") !== url.origin) return reply({error:"Invalid request origin"},403);
   try {
-    const {messageId,partId} = await request.json();
+    const {messageId,partId,category} = await request.json();
+    const importing = url.pathname.endsWith('/import');
+    if (importing && category != null && category !== '' && !new Set(['Renovation & House','Kids & School','Car','Dog','Insurance & Finance','Books','Health & Medical','Other']).has(category)) return reply({error:'Invalid category'},400);
     if (typeof messageId !== "string" || !/^[a-f0-9]{1,64}$/i.test(messageId) || typeof partId !== "string" || !/^[0-9.]{0,80}$/.test(partId)) return reply({error:"Invalid attachment reference"},400);
     const token = await gmailAccessToken(env);
     const message = await gmailRequest(token,"messages/"+encodeURIComponent(messageId)+"?format=full");
@@ -891,7 +893,25 @@ async function checkVaultGmail(request, env, url) {
       if(!object) return reply({error:"Existing file unavailable; duplicate check incomplete"},503);
       if(await digest(await object.arrayBuffer())===hash) return reply({duplicate:true,documentId:doc.id,title:doc.title});
     }
-    return reply({duplicate:false});
+    if (!importing) return reply({duplicate:false});
+    if (!vaultJobsAvailable(env)) return reply({error:"Document processing unavailable"},503);
+    // Serialize Gmail imports by content hash using a unique D1 claim.
+    await env.DB.prepare("CREATE TABLE IF NOT EXISTS vault_gmail_claims (hash TEXT PRIMARY KEY, document_id TEXT NOT NULL)").run();
+    const id=crypto.randomUUID(), key="vault/"+id;
+    const claim=await env.DB.prepare("INSERT OR IGNORE INTO vault_gmail_claims(hash,document_id) VALUES (?,?)").bind(hash,id).run();
+    if (!claim.meta.changes) return reply({error:"Identical attachment already imported or import in progress"},409);
+    const filename=part.filename.slice(0,240);
+    const header=name=>(message.payload?.headers||[]).find(h=>h.name.toLowerCase()===name)?.value||"";
+    try {
+      await env.VAULT_FILES.put(key,bytes,{httpMetadata:{contentType:part.mimeType},customMetadata:{source:"gmail",messageId,partId,sha256:hash,subject:header("subject").slice(0,200),sender:header("from").slice(0,200),date:header("date").slice(0,100)}});
+      await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected) VALUES (?,?,?,?,?,?,?,?,?)").bind(id,filename,key,filename,part.mimeType,bytes.length,email,category||"Other",Number(Boolean(category))).run();
+    } catch(error) {
+      await env.VAULT_FILES.delete(key);
+      await env.DB.prepare("DELETE FROM vault_gmail_claims WHERE hash=? AND document_id=?").bind(hash,id).run();
+      throw error;
+    }
+    await enqueueVault(env,id);
+    return reply({id,status:"pending",duplicate:false},201);
   } catch(error) {
     return reply({error:error instanceof ValidationError ? error.message : "Attachment verification failed"},502);
   }
