@@ -46,6 +46,7 @@ export default {
       }
     }
     const url = new URL(request.url);
+    if (url.pathname === "/api/vault/gmail/check") return checkVaultGmail(request, env, url);
     if (url.pathname === "/api/vault/gmail/search") return searchVaultGmail(request, env, url);
     if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
@@ -856,6 +857,46 @@ async function gmailRequest(token,path) {
   if(!response.ok) throw new Error("Gmail API returned "+response.status);
   return response.json();
 }
+async function checkVaultGmail(request, env, url) {
+  const email = await vaultAccess(request, env);
+  if (email instanceof Response) return email;
+  const reply = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
+  if (request.method !== "POST") return reply({error:"Method not allowed"},405);
+  if (request.headers.get("Origin") !== url.origin) return reply({error:"Invalid request origin"},403);
+  try {
+    const {messageId,partId} = await request.json();
+    if (typeof messageId !== "string" || !/^[a-f0-9]{1,64}$/i.test(messageId) || typeof partId !== "string" || !/^[0-9.]{0,80}$/.test(partId)) return reply({error:"Invalid attachment reference"},400);
+    const token = await gmailAccessToken(env);
+    const message = await gmailRequest(token,"messages/"+encodeURIComponent(messageId)+"?format=full");
+    function locate(part) {
+      if (!part) return null;
+      if (part.partId === partId && part.filename) return part;
+      for (const child of part.parts || []) { const found=locate(child); if(found) return found; }
+      return null;
+    }
+    const part=locate(message.payload);
+    if (!part) return reply({error:"Attachment not found"},404);
+    const allowed = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
+    if (!allowed.has(part.mimeType) || !part.body?.size || part.body.size > 10*1024*1024) return reply({error:"Unsupported attachment or size"},400);
+    const data=part.body.attachmentId ? (await gmailRequest(token,"messages/"+encodeURIComponent(messageId)+"/attachments/"+encodeURIComponent(part.body.attachmentId))).data : part.body.data;
+    if (typeof data !== "string" || data.length > 14000000) return reply({error:"Invalid attachment data"},400);
+    const bytes=unb64url(data);
+    if (bytes.length !== part.body.size) return reply({error:"Attachment size mismatch"},502);
+    const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",value)),b=>b.toString(16).padStart(2,"0")).join("");
+    const hash=await digest(bytes);
+    const {results}=await env.DB.prepare("SELECT id,title,r2_key FROM vault_documents WHERE file_size=? AND status!='deleting' LIMIT 101").bind(bytes.length).all();
+    if(results.length>100) return reply({error:"Too many matching-size files to verify"},503);
+    for(const doc of results){
+      const object=await env.VAULT_FILES.get(doc.r2_key);
+      if(!object) return reply({error:"Existing file unavailable; duplicate check incomplete"},503);
+      if(await digest(await object.arrayBuffer())===hash) return reply({duplicate:true,documentId:doc.id,title:doc.title});
+    }
+    return reply({duplicate:false});
+  } catch(error) {
+    return reply({error:error instanceof ValidationError ? error.message : "Attachment verification failed"},502);
+  }
+}
+
 async function searchVaultGmail(request, env, url) {
   const email = await vaultAccess(request, env);
   if (email instanceof Response) return email;
