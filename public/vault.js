@@ -23,6 +23,8 @@ const iconPaths={
 const $=id=>document.getElementById(id);
 const status=$("vaultStatus");
 const statusNames={pending:"Queued",processing:"Processing",ready:"Ready",failed:"Failed"};
+const displayStatus=d=>d.ai_processing_enabled===0?"Stored — no AI":statusNames[d.status];
+function aiChoice(){const label=node("label"),check=node("input");check.type="checkbox";check.checked=true;label.style.cssText="display:flex;align-items:center;gap:8px;margin:8px 0;line-height:1.45";label.append(check,node("span","Process with AI (uncheck to store only)"));return {label,check};}
 let docs=[],busy=false,pollTimer,recentUpload,currentAnswer,answerRequest=0;
 function node(tag,text){const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;}
 function icon(name){
@@ -57,7 +59,7 @@ function showRecent(){
  if(!recentUpload)return;
  const doc=docs.find(d=>d.id===recentUpload.id)||recentUpload;
  recent.hidden=false;
- recent.textContent=doc.title+" · "+statusNames[doc.status]+(doc.processing_error?" — "+doc.processing_error:"");
+ recent.textContent=doc.title+" · "+displayStatus(doc)+(doc.processing_error?" — "+doc.processing_error:"");
 }
 const vaultTimestampFormatter = new Intl.DateTimeFormat("en-GB", {
  timeZone:"Europe/Stockholm", day:"numeric", month:"short", year:"numeric",
@@ -131,7 +133,7 @@ function render(){
  const q=$("vaultFilter").value.toLowerCase(),cat=$("vaultCategory").value;
  for(const d of docs.filter(d=>(!cat||d.category===cat)&&[d.title,d.summary,d.tags,d.original_filename].join(" ").toLowerCase().includes(q))){
  const card=node("article");card.className="vault-card";
- const meta=node("p",statusNames[d.status]);meta.className="vault-meta";
+ const meta=node("p",displayStatus(d));meta.className="vault-meta";
  card.append(node("h3",d.title),meta);
  if(d.summary)card.append(node("p",d.summary));
  const attribution=node("p",[d.uploaded_by,formatVaultTimestamp(d.created_at)].filter(Boolean).join(" · "));attribution.className="vault-meta";
@@ -180,6 +182,7 @@ function render(){
   actions.append(button("View extracted text",async()=>{const data=await api("/text/"+d.id);const dialog=node("dialog");const close=node("button","Close");close.type="button";close.onclick=()=>dialog.close();dialog.addEventListener("close",()=>dialog.remove());const pre=node("pre",data.sections.map(s=>"Section "+(s.chunk_index+1)+"\n"+s.chunk_text).join("\n\n"));pre.style.whiteSpace="pre-wrap";pre.style.overflowWrap="anywhere";dialog.style.maxWidth="90vw";dialog.style.maxHeight="85vh";dialog.append(node("h3",data.title),close,pre);document.body.append(dialog);dialog.showModal();}));
  }
  actions.append(button("Edit",async()=>{const title=prompt("Title",d.title);if(title===null)return;const value=prompt("Tags (comma separated)",tags.join(", "));if(value===null)return;await api("/documents/"+d.id,"PATCH",{title,tags:value.split(",").map(x=>x.trim()).filter(Boolean)});await load();}));
+ if(d.ai_processing_enabled===0)actions.append(button("Process with AI",async()=>{if(confirm("Process this document with AI? This uses your Vault AI budget.")){await api("/retry/"+d.id,"POST");await load();}}));
  if(d.status==="failed")actions.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
  actions.append(button("Delete",async()=>{if(confirm("Delete this document permanently?")){await api("/documents/"+d.id,"DELETE");await load();}}));
  card.append(actions);list.append(card);
@@ -188,7 +191,7 @@ function render(){
 }
 function schedulePoll(){
  clearTimeout(pollTimer);
- if(!root.classList.contains("active")||document.hidden||!docs.some(d=>d.status==="pending"||d.status==="processing"))return;
+ if(!root.classList.contains("active")||document.hidden||!docs.some(d=>d.ai_processing_enabled!==0&&(d.status==="pending"||d.status==="processing")))return;
  pollTimer=setTimeout(async()=>{
   if(document.hidden||!root.classList.contains("active"))return;
   if(busy){schedulePoll();return;}
@@ -292,8 +295,10 @@ function openNote(){
 }
 $("vaultQuickNote").onclick=openNote;
 $("vaultFilter").oninput=render;$("vaultCategory").onchange=render;
+const uploadAI=aiChoice(),noteAI=aiChoice();
+$("vaultUpload").prepend(uploadAI.label);$("vaultNote").prepend(noteAI.label);
 $("vaultUpload").onsubmit=e=>{e.preventDefault();run(async()=>{
- const form=new FormData(e.target);
+ const form=new FormData(e.target);form.set("processAI",String(uploadAI.check.checked));
  const job=await api("/upload","POST",form);
  recentUpload={...job,title:form.get("file").name};
  showRecent();
@@ -302,7 +307,7 @@ $("vaultUpload").onsubmit=e=>{e.preventDefault();run(async()=>{
  await load();
 });};
 $("vaultNote").onsubmit=e=>{e.preventDefault();run(async()=>{
- const job=await api("/note","POST",{text:$("vaultNoteText").value,category:$("vaultNoteCategory").value});
+ const job=await api("/note","POST",{text:$("vaultNoteText").value,category:$("vaultNoteCategory").value,processAI:noteAI.check.checked});
  recentUpload={...job,title:"Note"};
  showRecent();
  e.target.reset();
@@ -484,13 +489,13 @@ gmailButton.onclick=()=>{
  search.type="submit";close.type=more.type=importButton.type="button";
  for(const b of [search,close,more,importButton])b.className="btn btn-ghost";
  category.append(new Option("Automatic category",""),...cats.map(c=>new Option(c,c)));
- const label=node("label","Category ");label.append(category);
+ const label=node("label","Category ");label.append(category);const gmailAI=aiChoice();
  const filter=node("input");filter.placeholder="Filter results by filename";filter.setAttribute("aria-label","Filter attachments by filename");filter.style.width="100%";const verify=node("button","Check selected for duplicates");verify.type="button";verify.className="btn btn-ghost";verify.disabled=true;const hideKnown=node("input");hideKnown.type="checkbox";hideKnown.checked=true;const hideLabel=node("label");hideLabel.append(hideKnown,node("span","Hide documents already in Vault"));const selected=new Map();const selectAll=node("button","Select all visible"),deselectAll=node("button","Deselect all"),counter=node("span","0 selected");for(const button of [selectAll,deselectAll]){button.type="button";button.className="btn btn-ghost";}const selectionBar=node("div");selectionBar.style.cssText="display:flex;flex-wrap:wrap;gap:8px;align-items:center";selectionBar.append(selectAll,deselectAll,counter);let next=null,activeQuery="",working=false;
  more.hidden=true;importButton.disabled=true;
  const updateSelection=()=>{counter.textContent=selected.size+" selected";importButton.disabled=verify.disabled=working||!selected.size;selectAll.disabled=deselectAll.disabled=working;};
  selectAll.onclick=()=>{if(working)return;for(const row of results.children){const check=row.querySelector("input[type=checkbox]");if(!row.hidden&&check&&!check.disabled&&!check.checked){check.checked=true;check.onchange();}}updateSelection();};
  deselectAll.onclick=()=>{if(working)return;for(const {check} of selected.values())check.checked=false;selected.clear();updateSelection();};
- const setBusy=value=>{working=value;search.disabled=more.disabled=query.disabled=category.disabled=close.disabled=value;updateSelection();};
+ const setBusy=value=>{working=value;search.disabled=more.disabled=query.disabled=category.disabled=gmailAI.check.disabled=close.disabled=value;updateSelection();};
  async function searchPage(reset){
   if(working)return;
   if(reset){selected.clear();results.replaceChildren();activeQuery=query.value.trim();next=null;more.hidden=true;}
@@ -538,7 +543,7 @@ gmailButton.onclick=()=>{
    for(const [key,{a,state,check}] of selected){
     state.textContent="Checking and importing…";
     try{
-     const data=await api("/gmail/import","POST",{messageId:a.messageId,partId:a.partId,category:category.value});
+     const data=await api("/gmail/import","POST",{messageId:a.messageId,partId:a.partId,category:category.value,processAI:gmailAI.check.checked});
      state.textContent=data.duplicate?"Duplicate — already in Vault: "+data.title:"Imported — queued";if(data.duplicate){state.style.color="#d97706";state.style.fontWeight="bold";}data.duplicate?skipped++:added++;
      check.checked=false;check.disabled=true;selected.delete(key);
     }catch(e){state.textContent=e.message;failed++;}
@@ -554,7 +559,7 @@ gmailButton.onclick=()=>{
  const filters=node("details");filters.className="gmail-filters";filters.append(node("summary","Filters & category"),filter,label,hideLabel);
  controls.append(heading,form,filters);
  const scroll=node("section");scroll.className="gmail-results";scroll.append(results,more);
- const footer=node("footer");footer.className="gmail-footer";const actions=node("div");actions.className="gmail-actions";actions.append(verify,importButton);footer.append(notice,selectionBar,actions);
+ const footer=node("footer");footer.className="gmail-footer";const actions=node("div");actions.className="gmail-actions";actions.append(verify,importButton);footer.append(gmailAI.label,notice,selectionBar,actions);
  const css=node("style");css.textContent=`
  .vault-gmail-dialog{box-sizing:border-box;width:min(820px,94vw);max-width:94vw;height:min(780px,90dvh);max-height:90dvh;padding:0;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);font:inherit;line-height:1.45;overflow:hidden}
  .vault-gmail-dialog[open]{display:flex;flex-direction:column}
