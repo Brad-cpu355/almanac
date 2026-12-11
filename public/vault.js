@@ -412,7 +412,7 @@ gmailButton.onclick=()=>{
  for(const b of [search,close,more,importButton])b.className="btn btn-ghost";
  category.append(new Option("Automatic category",""),...cats.map(c=>new Option(c,c)));
  const label=node("label","Category ");label.append(category);
- const filter=node("input");filter.placeholder="Filter results by filename";filter.setAttribute("aria-label","Filter attachments by filename");filter.style.width="100%";const verify=node("button","Check selected for duplicates");verify.type="button";verify.className="btn btn-ghost";verify.disabled=true;const selected=new Map();const selectAll=node("button","Select all visible"),deselectAll=node("button","Deselect all"),counter=node("span","0 selected");for(const button of [selectAll,deselectAll]){button.type="button";button.className="btn btn-ghost";}const selectionBar=node("div");selectionBar.style.cssText="display:flex;flex-wrap:wrap;gap:8px;align-items:center";selectionBar.append(selectAll,deselectAll,counter);let next=null,activeQuery="",working=false;
+ const filter=node("input");filter.placeholder="Filter results by filename";filter.setAttribute("aria-label","Filter attachments by filename");filter.style.width="100%";const verify=node("button","Check selected for duplicates");verify.type="button";verify.className="btn btn-ghost";verify.disabled=true;const hideKnown=node("input");hideKnown.type="checkbox";hideKnown.checked=true;const hideLabel=node("label");hideLabel.append(hideKnown,node("span","Hide documents already in Vault"));const selected=new Map();const selectAll=node("button","Select all visible"),deselectAll=node("button","Deselect all"),counter=node("span","0 selected");for(const button of [selectAll,deselectAll]){button.type="button";button.className="btn btn-ghost";}const selectionBar=node("div");selectionBar.style.cssText="display:flex;flex-wrap:wrap;gap:8px;align-items:center";selectionBar.append(selectAll,deselectAll,counter);let next=null,activeQuery="",working=false;
  more.hidden=true;importButton.disabled=true;
  const updateSelection=()=>{counter.textContent=selected.size+" selected";importButton.disabled=verify.disabled=working||!selected.size;selectAll.disabled=deselectAll.disabled=working;};
  selectAll.onclick=()=>{if(working)return;for(const row of results.children){const check=row.querySelector("input[type=checkbox]");if(!row.hidden&&check&&!check.disabled&&!check.checked){check.checked=true;check.onchange();}}updateSelection();};
@@ -438,9 +438,10 @@ gmailButton.onclick=()=>{
     row.append(title,detail,state);results.append(row);
    }
    filter.oninput();next=data.nextPageToken;more.hidden=!next;notice.textContent=results.children.length+" attachments found";
-  }catch(e){notice.textContent=e.message;}finally{setBusy(false);}
+  }catch(e){notice.textContent=e.message;}finally{filter.oninput();setBusy(false);}
  }
- filter.oninput=()=>{for(const row of results.children)row.hidden=!row.dataset.filename.includes(filter.value.trim().toLowerCase());};
+ filter.oninput=()=>{for(const row of results.children)row.hidden=!row.dataset.filename.includes(filter.value.trim().toLowerCase())||(hideKnown.checked&&row.dataset.inVault==="true");};
+ hideKnown.onchange=()=>filter.oninput();
  verify.onclick=async()=>{
   if(working||!selected.size)return;
   setBusy(true);let duplicates=0,clear=0,failed=0;
@@ -449,7 +450,7 @@ gmailButton.onclick=()=>{
     state.textContent="Checking…";
     try{
      const data=await api("/gmail/check","POST",{messageId:a.messageId,partId:a.partId});
-     if(data.duplicate){state.textContent="Duplicate — already in Vault: "+data.title;state.style.color="#d97706";state.style.fontWeight="bold";check.checked=false;check.disabled=true;selected.delete(key);duplicates++;}
+     if(data.duplicate){check.closest("article").dataset.inVault="true";state.textContent="Duplicate — already in Vault: "+data.title;state.style.color="#d97706";state.style.fontWeight="bold";check.closest("article").dataset.inVault="true";check.checked=false;check.disabled=true;selected.delete(key);duplicates++;}
      else{state.textContent="No identical file found";clear++;}
     }catch(e){state.textContent=e.message;failed++;}
    }
@@ -477,7 +478,7 @@ gmailButton.onclick=()=>{
  form.className="gmail-search";form.append(query,search);
  const controls=node("header");controls.className="gmail-header";
  const heading=node("div");heading.className="gmail-heading";heading.append(node("h2","Import from Gmail"),close);
- const filters=node("details");filters.className="gmail-filters";filters.append(node("summary","Filters & category"),filter,label);
+ const filters=node("details");filters.className="gmail-filters";filters.append(node("summary","Filters & category"),filter,label,hideLabel);
  controls.append(heading,form,filters);
  const scroll=node("section");scroll.className="gmail-results";scroll.append(results,more);
  const footer=node("footer");footer.className="gmail-footer";const actions=node("div");actions.className="gmail-actions";actions.append(verify,importButton);footer.append(notice,selectionBar,actions);
