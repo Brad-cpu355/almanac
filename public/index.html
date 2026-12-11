@@ -405,6 +405,20 @@
   .school-card ul{margin:8px 0 12px;padding-left:20px;}
   .school-card .btn{margin-top:4px;}
   .school-card .hint{font-size:.73rem;color:var(--ink-faint);margin:10px 0 0;}
+  .school-notice-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,19rem),1fr));gap:10px;}
+  .school-notice{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;overflow-wrap:anywhere;}
+  .school-notice p{margin:4px 0;}
+  .school-notice-actions,.school-email-actions,.school-email-fields,.school-notice-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+  .school-notice-actions{margin-top:auto;padding-top:6px;}
+  .school-notice-header{justify-content:space-between;margin-bottom:12px;}
+  .school-notice-header h2,.school-notice-header .btn,.school-email-actions .btn{margin:0;}
+  .school-notice-history{margin-top:12px;}
+  .school-notice-history summary{cursor:pointer;width:fit-content;}
+  .school-notice-history .school-notice-grid{margin-top:8px;}
+  .school-email-suggestion{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:8px;overflow-wrap:anywhere;}
+  .school-email-suggestion > p,.school-email-suggestion > .school-card{margin:0;}
+  .school-email-fields > :is(input,select){min-width:0;width:auto;max-width:100%;padding:6px 8px;border-radius:6px;}
+  .school-email-fields > input[type="text"]{flex:1 1 17rem;max-width:32rem;}
   .school-tag{font-size:.68rem;font-weight:600;border-radius:999px;padding:2px 9px;background:var(--cat-family-tint);color:var(--cat-family);}
   /* Mobile layout containment */
   .app, main, .view{
@@ -783,9 +797,16 @@
       </div>
       <div id="schoolUpcoming"></div>
       <div class="school-card" id="schoolEmailInbox"><h2>School Email Inbox</h2><button type="button" class="btn btn-primary" id="gmailScan">Scan Gmail (last 30 days)</button><p id="gmailScanStatus" class="hint">Review suggested school emails before adding anything.</p><div id="gmailSuggestions"></div></div>
-      <div class="school-card"><h2>School notices to check</h2>
-        <button type="button" class="btn btn-ghost" id="noticeAddBtn">+ Add notice</button>
-        <div id="schoolNotices" style="margin-top:14px"></div>
+      <div class="school-card">
+        <div class="school-notice-header">
+          <h2>School notices to check</h2>
+          <button type="button" class="btn btn-ghost" id="noticeAddBtn">+ Add notice</button>
+        </div>
+        <div id="schoolNotices" class="school-notice-grid"></div>
+        <details id="schoolNoticeHistory" class="school-notice-history" hidden>
+          <summary id="schoolNoticeHistoryLabel">Completed notices</summary>
+          <div id="completedSchoolNotices" class="school-notice-grid"></div>
+        </details>
         <p class="hint">Review and approve email suggestions above before adding school events or notices.</p>
       </div>
 
@@ -1357,6 +1378,9 @@
     mainFilters: document.getElementById("mainFilters"),
     schoolUpcoming: document.getElementById("schoolUpcoming"),
     schoolNotices: document.getElementById("schoolNotices"),
+    schoolNoticeHistory: document.getElementById("schoolNoticeHistory"),
+    schoolNoticeHistoryLabel: document.getElementById("schoolNoticeHistoryLabel"),
+    completedSchoolNotices: document.getElementById("completedSchoolNotices"),
     noticeAddBtn: document.getElementById("noticeAddBtn"),
     noticeOverlay: document.getElementById("noticeOverlay"),
     noticeForm: document.getElementById("noticeForm"),
@@ -1839,21 +1863,21 @@
     if(!pending.length){gmailSuggestionsList.textContent="No emails awaiting review.";return;}
     pending.forEach(function(item){
       var box=document.createElement("div");
-      box.style.cssText="border-top:1px solid var(--line);padding:16px 0;display:grid;gap:8px";
+      box.className="school-email-suggestion";
       var heading=document.createElement("strong");heading.textContent=item.subject||"(No subject)";box.appendChild(heading);
       var sender=document.createElement("small");sender.textContent=item.sender+" · "+new Date(item.receivedAt).toLocaleDateString();box.appendChild(sender);
       appendGmailLink(box,item.id);
       var snippet=document.createElement("p");snippet.textContent=item.snippet;box.appendChild(snippet);
+      var fields=document.createElement("div");fields.className="school-email-fields";box.appendChild(fields);
       var child=document.createElement("select");
       [["","Choose child"],["walter","Walter"],["ingalill","Ingalill"]].forEach(function(pair){var option=document.createElement("option");option.value=pair[0];option.textContent=pair[1];child.appendChild(option);});
-      child.value=item.child||"";child.setAttribute("aria-label","Child");box.appendChild(child);
-      var title=document.createElement("input");title.value=item.subject;title.maxLength=160;title.setAttribute("aria-label","Calendar title");box.appendChild(title);
-      var kind=document.createElement("select");["exam","homework","activity","parent","other"].forEach(function(value){var option=document.createElement("option");option.value=value;option.textContent=value;kind.appendChild(option);});kind.value=item.kind;kind.setAttribute("aria-label","Type");box.appendChild(kind);
-      var date=document.createElement("input");date.type="date";date.value=(item.proposed&&item.proposed.date)||"";date.setAttribute("aria-label","Event date (optional)");box.appendChild(date);
+      child.value=item.child||"";child.setAttribute("aria-label","Child");fields.appendChild(child);
+      var title=document.createElement("input");title.type="text";title.value=item.subject;title.maxLength=160;title.setAttribute("aria-label","Calendar title");fields.appendChild(title);
+      var kind=document.createElement("select");["exam","homework","activity","parent","other"].forEach(function(value){var option=document.createElement("option");option.value=value;option.textContent=value;kind.appendChild(option);});kind.value=item.kind;kind.setAttribute("aria-label","Type");fields.appendChild(kind);
+      var date=document.createElement("input");date.type="date";date.value=(item.proposed&&item.proposed.date)||"";date.setAttribute("aria-label","Event date (optional)");fields.appendChild(date);
       var hint=document.createElement("small");hint.textContent=item.proposed&&item.proposed.date?"Suggested date ("+(item.proposed.confidence||"high")+" confidence) from "+item.proposed.basis+": "+item.proposed.evidence+". "+(item.proposed.allDay?"All-day event detected (00:00–23:59). ":"")+"Confirm against the email before approving.":item.proposed&&item.proposed.ambiguous?"Ambiguous date expression or multiple possible dates. Enter the correct date manually.":"No unambiguous date detected. Confirm the date in the email; leaving it blank creates a notice only.";box.appendChild(hint);
       var findActions=document.createElement("button");findActions.type="button";findActions.className="btn btn-ghost";findActions.textContent="Find actions & links";
       var actionPanel=document.createElement("div");actionPanel.className="school-card";actionPanel.hidden=true;
-      box.appendChild(findActions);box.appendChild(actionPanel);
       findActions.addEventListener("click",async function(){
         findActions.disabled=true;findActions.textContent="Analysing…";actionPanel.hidden=false;actionPanel.replaceChildren();
         function info(label,value){var p=document.createElement("p");var strong=document.createElement("strong");strong.textContent=label+": ";p.appendChild(strong);p.appendChild(document.createTextNode(value));actionPanel.appendChild(p);}
@@ -1889,7 +1913,6 @@
       });
       var translate=document.createElement("button");translate.type="button";translate.className="btn btn-ghost";translate.textContent="Summarise in English";
       var translation=document.createElement("div");translation.className="school-card";translation.hidden=true;
-      box.appendChild(translate);box.appendChild(translation);
       translate.addEventListener("click",async function(){
         translate.disabled=true;translate.textContent="Translating…";translation.hidden=false;translation.textContent="Processing selected school email securely…";
         try{
@@ -1910,7 +1933,9 @@
       });
       var analyze=document.createElement("button");analyze.type="button";analyze.className="btn btn-ghost";analyze.textContent="Find date in email";
       var analysisNote=document.createElement("small");analysisNote.textContent="Optional: reads this school email's text once to suggest a date. Its body is not saved.";
-      box.appendChild(analyze);box.appendChild(analysisNote);
+      var toolsRow=document.createElement("div");toolsRow.className="school-email-actions";
+      toolsRow.append(findActions,translate,analyze);
+      box.append(toolsRow,actionPanel,translation,analysisNote);
       analyze.addEventListener("click",async function(){
         analyze.disabled=true;analysisNote.textContent="Checking selected email…";
         try{
@@ -1924,7 +1949,7 @@
         }catch(err){analysisNote.textContent=err.message;}
         finally{analyze.disabled=false;}
       });
-      var actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
+      var actions=document.createElement("div");actions.className="school-email-actions";
       var approve=document.createElement("button");approve.type="button";approve.className="btn btn-primary";approve.textContent="Add task / event";
       var dismiss=document.createElement("button");dismiss.type="button";dismiss.className="btn btn-ghost";dismiss.textContent="Dismiss";
       actions.appendChild(approve);actions.appendChild(dismiss);box.appendChild(actions);
@@ -2158,34 +2183,44 @@
   }
   function renderNotices(){
     el.schoolNotices.innerHTML = "";
+    el.completedSchoolNotices.innerHTML = "";
+    el.schoolNoticeHistory.hidden = true;
     if(noticeLoadError){
       var err=document.createElement("p");err.textContent=noticeLoadError;el.schoolNotices.appendChild(err);return;
     }
     var visible=schoolNotices.filter(function(n){return schoolTabFilter==="all" || n.child===schoolTabFilter;});
-    if(!visible.length){
-      var empty=document.createElement("p");empty.textContent="No school notices for this selection.";el.schoolNotices.appendChild(empty);return;
+    var completedCount=visible.filter(function(n){return n.status==="completed";}).length;
+    el.schoolNoticeHistory.hidden = completedCount===0;
+    el.schoolNoticeHistoryLabel.textContent="Completed notices ("+completedCount+")";
+    if(completedCount===visible.length){
+      var empty=document.createElement("p");empty.textContent="No open school notices for this selection.";el.schoolNotices.appendChild(empty);
     }
     visible.forEach(function(n){
       var box=document.createElement("div");
-      box.style.cssText="border-top:1px solid var(--line);padding:12px 0";
+      box.className="school-notice";
       var heading=document.createElement("strong");heading.textContent=(n.child==="walter"?"Walter":"Ingalill")+" · "+(n.status==="completed"?"Completed":n.status==="upcoming"?"Upcoming":"Action required");
       var title=document.createElement("p");title.textContent=n.title;
-      title.style.margin="6px 0";
       box.appendChild(heading);box.appendChild(title);
       if(n.details){var details=document.createElement("p");details.textContent=n.details;box.appendChild(details);}
       if(n.dueDate && n.details.indexOf(n.dueDate)<0 && n.details.indexOf(new Date(n.dueDate+"T12:00:00").toLocaleDateString("en-GB",{day:"numeric",month:"long",year:"numeric"}))<0){
         var due=document.createElement("p");due.textContent="Date: "+n.dueDate;box.appendChild(due);
       }
       if(n.linkedEventId){var linked=document.createElement("p");linked.textContent="Linked to calendar · "+(n.recordType||"school event");box.appendChild(linked);}
-      var edit=document.createElement("button");edit.type="button";edit.className="btn btn-ghost";edit.textContent="Edit";edit.addEventListener("click",function(){openNotice(n);});box.appendChild(edit);
-      if(n.status!=="completed"){
-        var done=document.createElement("button");done.type="button";done.className="btn btn-ghost";done.style.marginLeft="8px";done.textContent="Mark completed";
+      var actions=document.createElement("div");actions.className="school-notice-actions";box.appendChild(actions);
+      var edit=document.createElement("button");edit.type="button";edit.className="btn btn-ghost";edit.textContent="Edit";edit.addEventListener("click",function(){openNotice(n);});actions.appendChild(edit);
+      if(n.status==="completed"){
+        var remove=document.createElement("button");remove.type="button";remove.className="btn btn-danger";remove.textContent="Delete";
+        remove.setAttribute("aria-label","Delete notice: "+n.title);
+        remove.addEventListener("click",function(){deleteNotice(n.id,remove);});
+        actions.appendChild(remove);
+      }else{
+        var done=document.createElement("button");done.type="button";done.className="btn btn-ghost";done.textContent="Mark completed";
         done.addEventListener("click",async function(){
           done.disabled=true;
           try{await saveNotice(n.id,{child:n.child,title:n.title,details:n.details,status:"completed",dueDate:n.dueDate,linkedEventId:n.linkedEventId||"",recordType:n.recordType||"other",source:n.source||"manual"});}catch(e){showToast(e.message,true);}finally{done.disabled=false;}
-        });box.appendChild(done);
+        });actions.appendChild(done);
       }
-      el.schoolNotices.appendChild(box);
+      (n.status==="completed"?el.completedSchoolNotices:el.schoolNotices).appendChild(box);
     });
   }
   function populateNoticeLinks(selectedId){
@@ -2230,14 +2265,19 @@
       el.noticeOverlay.hidden=true;showToast("Notice saved");
     }catch(err){showToast(err.message,true);}finally{el.noticeSave.disabled=false;}
   });
-  el.noticeDelete.addEventListener("click",async function(){
-    if(!editingNoticeId||!confirm("Delete this school notice?"))return;
-    el.noticeDelete.disabled=true;
+  async function deleteNotice(id,button){
+    if(!id||button.disabled||!confirm("Permanently delete this school notice? Any linked calendar event will stay in the calendar."))return false;
+    button.disabled=true;
     try{
-      var res=await fetch("/api/school-notices/"+encodeURIComponent(editingNoticeId),{method:"DELETE"});
+      var res=await fetch("/api/school-notices/"+encodeURIComponent(id),{method:"DELETE"});
       if(!res.ok)throw new Error("Could not delete notice");
-      el.noticeOverlay.hidden=true;await loadSchoolNotices();showToast("Notice deleted");
-    }catch(err){showToast(err.message,true);}finally{el.noticeDelete.disabled=false;}
+      await loadSchoolNotices();
+      showToast("Notice deleted");
+      return true;
+    }catch(err){showToast(err.message,true);return false;}finally{button.disabled=false;}
+  }
+  el.noticeDelete.addEventListener("click",async function(){
+    if(await deleteNotice(editingNoticeId,el.noticeDelete))el.noticeOverlay.hidden=true;
   });
   loadSchoolNotices();
 
