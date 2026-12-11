@@ -9,7 +9,9 @@
     "db:create": "wrangler d1 create almanac-db",
     "db:migrate:local": "wrangler d1 execute almanac-db --local --file=./schema.sql",
     "db:migrate:remote": "wrangler d1 execute almanac-db --remote --file=./schema.sql",
-    "check:dev": "node scripts/check-dev.mjs && wrangler deploy --dry-run --config wrangler.dev.toml"
+    "check:dev": "npm run build:pdf && node scripts/check-dev.mjs && wrangler deploy --dry-run --config wrangler.dev.toml",
+    "build:pdf": "npm install --prefix .pdf-renderer --no-save --package-lock=false --ignore-scripts pdfjs-dist@4.10.38 && node -e \"const f=require('node:fs');f.mkdirSync('public/vendor/pdfjs',{recursive:true});for(const n of ['pdf.mjs','pdf.worker.mjs'])f.copyFileSync('.pdf-renderer/node_modules/pdfjs-dist/build/'+n,'public/vendor/pdfjs/'+n)\"",
+    "predeploy": "npm run build:pdf"
   },
   "devDependencies": {
     "wrangler": "^4.171.1"
