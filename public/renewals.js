@@ -26,7 +26,14 @@ function render(){
  actions.append(button("History",async()=>{try{const data=await api("/"+r.id+"/history");const panel=node("div","","renew-meta");for(const h of data.history)panel.append(node("p",h.action+" · "+h.previous_renewal_date+(h.previous_cost_ore==null?"":" · "+money(h.previous_cost_ore))));if(!data.history.length)panel.textContent="No history yet.";card.append(panel);}catch(e){status.textContent=e.message;}}));card.append(actions);list.append(card);
  }
 }
-async function refresh(){try{rows=(await api()).renewals;status.textContent="";render();}catch(e){rows=[];render();status.textContent=e.message;}}
+let generation=0;
+window.renewalCalendarItems=()=>rows.filter(active).flatMap(r=>[
+ {date:r.renewal_date,title:"Renewal: "+r.name,kind:"Renewal",id:r.id},
+ ...(r.cancellation_deadline?[{date:r.cancellation_deadline,title:"Cancel by: "+r.name,kind:"Cancellation deadline",id:r.id}]:[])
+]);
+async function refresh(){const token=++generation;try{const data=await api();if(token!==generation)return;rows=data.renewals;status.textContent="";render();}catch(e){if(token!==generation)return;rows=[];render();status.textContent=e.message;}window.refreshRenewalCalendar?.();}
+window.addEventListener("pagehide",()=>{generation++;rows=[];form.reset();form.hidden=true;editing=null;render();window.refreshRenewalCalendar?.();});
+window.addEventListener("pageshow",e=>{if(e.persisted)refresh();});
 function edit(r){editing=r;form.reset();for(const el of form.elements){if(!el.name)continue;if(r&&Object.hasOwn(r,el.name))el.value=r[el.name]??"";}if(r)form.elements.cost.value=r.cost_ore==null?"":r.cost_ore/100;form.hidden=false;form.elements.name.focus();}
 async function decision(r,action){if(busy)return;const body={action,expected_updated_at:r.updated_at};if(action==="renewed"){const next=prompt("Next renewal date (YYYY-MM-DD). Leave blank to use recurrence.","");if(next===null)return;if(next)body.renewal_date=next;const deadline=prompt("New cancellation deadline (YYYY-MM-DD). Leave blank if unknown.","");if(deadline===null)return;if(deadline)body.cancellation_deadline=deadline;}else if(!confirm(action==="cancelled"?"Cancel this agreement?":"Mark this agreement complete?"))return;busy=true;try{await api("/"+r.id+"/decision","POST",body);await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}}
 form.onsubmit=async e=>{e.preventDefault();if(busy)return;const b=Object.fromEntries(new FormData(form));for(const k of ["recurrence_months","auto_renew","reminder_days"])b[k]=b[k]===""?null:Number(b[k]);b.cost_ore=b.cost===""?null:Math.round(Number(b.cost)*100);delete b.cost;b.cancellation_deadline=b.cancellation_deadline||null;busy=true;try{await api(editing?"/"+editing.id:"",editing?"PUT":"POST",b);form.hidden=true;await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}};
