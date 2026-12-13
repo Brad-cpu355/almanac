@@ -1,0 +1,17 @@
+#view-renewals .renew-head,#view-renewals .renew-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#view-renewals .renew-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px}
+#view-renewals .renew-card,#renewEditor{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0;overflow-wrap:anywhere}
+#view-renewals .renew-card h3{margin:0 0 5px}
+#view-renewals .renew-card p{margin:5px 0}
+#view-renewals .renew-warning{color:var(--danger);font-weight:600}
+#view-renewals .renew-card.attention{border-left:4px solid var(--danger)}
+#view-renewals .renew-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#view-renewals label{display:grid;gap:4px;font-size:.88rem}
+#view-renewals input,#view-renewals select,#view-renewals textarea{width:100%;min-width:0;background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit}
+#view-renewals .renew-wide{grid-column:1/-1}
+#view-renewals .renew-meta{color:var(--ink-soft);font-size:.85rem}
+#view-renewals .renew-actions{justify-content:flex-start;margin-top:8px}
+#view-renewals .renew-head h2{margin:0}
+#renewEditor{margin:12px 0}
+#renewStatus{min-height:1.2em}
+@media(max-width:600px){#view-renewals .renew-form-grid{grid-template-columns:1fr}#view-renewals .renew-card{padding:10px}#view-renewals .renew-actions .btn{flex:1}}
