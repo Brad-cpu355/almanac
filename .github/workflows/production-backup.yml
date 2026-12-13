@@ -25,7 +25,7 @@ jobs:
         run: |
           umask 077
           mkdir -p "$RUNNER_TEMP/almanac-backup"
-          npx wrangler d1 export almanac-db --remote --config wrangler.toml --output "$RUNNER_TEMP/almanac-backup/production.sql" > "$RUNNER_TEMP/d1-export.log" 2>&1 || { echo "D1 export failed"; exit 1; }
+          npx wrangler d1 export almanac-db --remote --config wrangler.toml --output "$RUNNER_TEMP/almanac-backup/production.sql" > "$RUNNER_TEMP/d1-export.log" 2>&1 || { echo "D1 export failed"; exit 1; } > "$RUNNER_TEMP/d1-export.log" 2>&1 || { echo "D1 export failed"; exit 1; }
           test -s "$RUNNER_TEMP/almanac-backup/production.sql"
       - name: Verify database export locally
         run: |
@@ -99,6 +99,6 @@ jobs:
           retention-days: 30
       - name: Remove plaintext export
         if: always()
-        run: rm -rf "$RUNNER_TEMP/almanac-backup" "$RUNNER_TEMP/d1-export.log"
+        run: rm -rf "$RUNNER_TEMP/almanac-backup" "$RUNNER_TEMP/d1-export.log" "$RUNNER_TEMP/d1-export.log"
 
 # Pre-release backup for Vault AI cost optimisation.
