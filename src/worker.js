@@ -1,5 +1,6 @@
 import { handleRenewals } from "./renewals.js";
 import { verifiedAccessEmail } from "./budget-access.js";
+import { allowancePath, handlePersonalAllowance } from "./personal-allowance.js";
 import { handleVault, vaultAccess } from "./vault.js";
 import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueueVault } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
@@ -38,6 +39,14 @@ export default {
     if (scans.some(scan => scan.status === "rejected")) throw new Error("A scheduled Gmail scan failed");
   },
   async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.pathname === allowancePath || url.pathname.startsWith(allowancePath + "/")) {
+      return handlePersonalAllowance(request, env, url);
+    }
+    // The standalone allowance shell contains no account data. Its API verifies both logins.
+    if (["/personal-allowance", "/personal-allowance.html", "/personal-allowance.js", "/personal-allowance.css", "/allowance-csv.js"].includes(url.pathname)) {
+      return env.ASSETS.fetch(request);
+    }
     if (env.VAULT_DEVELOPMENT === "true") {
       const stages = [];
       const email = await verifiedAccessEmail(request, env.VAULT_ACCESS_ISSUER, env.VAULT_ACCESS_AUDIENCE, stage => stages.push(stage));
@@ -46,7 +55,6 @@ export default {
         return new Response("Forbidden", {status:403,headers:{"Cache-Control":"no-store"}});
       }
     }
-    const url = new URL(request.url);
     if (["/api/vault/gmail/check","/api/vault/gmail/import","/api/vault/gmail/preview"].includes(url.pathname)) return checkVaultGmail(request, env, url);
     if (url.pathname === "/api/vault/gmail/search") return searchVaultGmail(request, env, url);
     if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);

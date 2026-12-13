@@ -647,8 +647,10 @@
   </style>
 <link rel="stylesheet" href="/budget-bills.css">
 <link rel="stylesheet" href="/renewals.css">
+<link rel="stylesheet" href="/personal-allowance.css">
 <link rel="stylesheet" href="./vault.css?v=ai-polish-20261210">
 <script type="module" src="/budget-bills.js"></script>
+<script type="module" src="/personal-allowance.js"></script>
 <style>
 .vault-answer-panel{background:var(--surface-2);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:16px;margin:16px 0 12px;color:var(--ink);overflow-wrap:anywhere}
 .vault-answer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;color:var(--accent-strong)}
@@ -734,6 +736,13 @@
       <section class="school-card" id="agendaWeek" aria-labelledby="weekHeading">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h2 id="weekHeading">This week</h2><button type="button" class="btn btn-ghost" id="openWeekPlanner">Week view →</button></div>
         <p class="hint" id="weekDates"></p>
+        <details id="personalAllowance" hidden>
+          <summary><strong>Personal allowance</strong><strong id="allowanceHeaderBalance" class="allowance-balance" hidden></strong></summary>
+          <div class="allowance-content">
+            <p id="allowanceTotals"></p>
+            <a href="/personal-allowance.html">Manage personal allowance</a>
+          </div>
+        </details>
         <details id="budgetBills" hidden>
           <summary><strong>🔒 Bills</strong><span id="budgetBillsCount"></span><span id="budgetBillsOverdue"></span></summary>
           <div id="budgetBillsList"></div>

@@ -1,5 +1,5 @@
-#budgetBills { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0 12px; }
-#budgetBills summary { cursor: pointer; padding: 10px 12px; }
+:is(#budgetBills, #personalAllowance) { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0 12px; }
+:is(#budgetBills, #personalAllowance) summary { cursor: pointer; padding: 10px 12px; }
 #budgetBills summary span { margin-inline-start: .65rem; font-size: .85rem; }
 #budgetBillsOverdue, #budgetBills .budget-bill-overdue { color: var(--danger); }
 #budgetBillsList { padding: 0 12px; }
@@ -13,3 +13,5 @@
 }
 #budgetBills .budget-bill small { grid-column: 1 / -1; }
 .budget-bills-link { display: inline-block; margin: 8px 12px 12px; color: inherit; }
+
+#personalAllowance .allowance-content { padding: 0 12px 12px; }

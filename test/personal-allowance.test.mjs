@@ -1,0 +1,203 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import allowanceWorker from "../src/allowance-worker.js";
+import { readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { allowancePeriod, handlePersonalAllowance } from "../src/personal-allowance.js";
+
+test("switches allowance cycles at midnight on the 25th in Stockholm", () => {
+  for (const [instant, cycleStart, cycleEnd] of [
+    ["2026-11-24T22:59:59Z", "2026-10-25", "2026-11-24"],
+    ["2026-11-24T23:00:00Z", "2026-11-25", "2026-12-24"],
+    ["2026-12-12T12:00:00Z", "2026-11-25", "2026-12-24"],
+    ["2026-12-24T23:00:00Z", "2026-12-25", "2027-01-24"],
+    ["2027-01-12T12:00:00Z", "2026-12-25", "2027-01-24"],
+    ["2027-06-24T22:00:00Z", "2027-06-25", "2027-07-24"],
+  ]) {
+    const period = allowancePeriod(new Date(instant));
+    assert.deepEqual([period.cycleStart, period.cycleEnd], [cycleStart, cycleEnd]);
+  }
+});
+
+const origin = "https://almanac.test";
+const pathname = "/api/personal-allowance";
+const issuer = "https://test.cloudflareaccess.com";
+const key = await crypto.subtle.generateKey({
+  name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
+  publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256",
+}, true, ["sign", "verify"]);
+const jwk = { ...await crypto.subtle.exportKey("jwk", key.publicKey), kid: "test" };
+const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
+async function token(email, extra = {}) {
+  const head = encode({ alg: "RS256", kid: jwk.kid });
+  const body = encode({ iss: issuer, aud: ["dev"], exp: Date.now() / 1000 + 300, email, ...extra });
+  const signed = head + "." + body;
+  const signature = await crypto.subtle.sign(key.privateKey.algorithm, key.privateKey, Buffer.from(signed));
+  return signed + "." + Buffer.from(signature).toString("base64url");
+}
+
+function database() {
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(new URL("../migrations/allowance/0001_personal_allowance.sql", import.meta.url), "utf8"));
+  return {
+    prepare(sql) {
+      return { bind(...args) {
+        const statement = db.prepare(sql);
+        return {
+          first: async () => statement.get(...args),
+          run: async () => ({ meta: statement.run(...args) }),
+          execute: () => ({ results: statement.all(...args) }),
+        };
+      } };
+    },
+    async batch(statements) {
+      db.exec("BEGIN");
+      try {
+        const results = statements.map(statement => statement.execute());
+        db.exec("COMMIT");
+        return results;
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+  };
+}
+
+test("isolates accounts, transactions, import history, rules and totals in both environments", async t => {
+  t.mock.method(globalThis, "fetch", async url => {
+    assert.equal(url, issuer + "/cdn-cgi/access/certs");
+    return Response.json({ keys: [jwk] });
+  });
+  const bradEmail = "brad@example.test";
+  const lottaEmail = "lotta@example.test";
+  for (const audience of ["dev", "prod"]) {
+    const env = {
+      VAULT_ACCESS_ISSUER: issuer, VAULT_ACCESS_AUDIENCE: audience,
+      ALLOWANCE_BRAD_EMAIL: bradEmail, ALLOWANCE_LOTTA_EMAIL: lottaEmail, DB: database(),
+    };
+    const brad = await token(bradEmail, { aud: [audience] });
+    const lotta = await token(lottaEmail, { aud: [audience] });
+    async function call(jwt, path = "", body, identity, headers = {}) {
+      const url = new URL(pathname + path, origin);
+      const request = new Request(url, { method: body === undefined ? "GET" : "POST",
+        headers: {
+          ...(jwt ? { "Cf-Access-Jwt-Assertion": jwt } : {}),
+          ...(body === undefined ? {} : { Origin: origin, "Content-Type": "application/json",
+            "X-Allowance-Identity": identity }),
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      });
+      const response = await handlePersonalAllowance(request, env, url);
+      assert.match(response.headers.get("Cache-Control"), /no-store/);
+      return { status: response.status, ...await response.json() };
+    }
+    assert.equal((await call(null, "", undefined, undefined, { "Cf-Access-Authenticated-User-Email": bradEmail })).status, 401);
+    assert.equal((await call(await token(bradEmail, { aud: ["other"] }))).status, 401);
+    assert.equal((await call(await token(bradEmail, { aud: [audience], exp: 1 }))).status, 401);
+    assert.equal((await call(brad + "invalid")).status, 401);
+    assert.equal((await call(await token("unknown@example.test", { aud: [audience] }))).status, 403);
+    assert.equal((await call(brad, "/settings", { monthlyOre: 10000 }, "lotta")).status, 409);
+    assert.equal((await call(brad, "/settings", { monthlyOre: 10000 }, "brad", { Origin: "https://elsewhere.test" })).status, 403);
+    for (const [jwt, owner, allowance] of [[brad, "brad", 15000], [lotta, "lotta", 30000]]) {
+      assert.equal((await call(jwt, "/settings", { monthlyOre: allowance }, owner)).status, 200);
+      assert.equal((await call(jwt, "/accounts", { name: owner }, owner)).status, 200);
+    }
+    const bradData = await call(brad, "/manage?owner=lotta");
+    const lottaData = await call(lotta, "/manage?owner=brad");
+    assert.deepEqual(bradData.accounts.map(account => account.name), ["brad"]);
+    assert.deepEqual(lottaData.accounts.map(account => account.name), ["lotta"]);
+    const bradAccount = bradData.accounts[0].id;
+    const lottaAccount = lottaData.accounts[0].id;
+    const { cycleStart: bookedOn, cycleEnd } = await call(brad);
+    const transactions = [{ sourceId: "same-bank-id", bookedOn, description: "Test Debit", amountOre: -170 }];
+    const load = (jwt, owner, accountId) => call(jwt, "/imports", { accountId, transactions, owner: "brad" }, owner);
+    assert.equal((await load(lotta, "lotta", bradAccount)).status, 404);
+    assert.equal((await load(brad, "brad", lottaAccount)).status, 404);
+    assert.equal((await load(brad, "brad", bradAccount)).imported, 1);
+    assert.equal((await load(brad, "brad", bradAccount)).imported, 0);
+    assert.equal((await load(lotta, "lotta", lottaAccount)).imported, 1);
+    assert.equal((await call(brad, "/accounts", { name: "Second" }, "brad")).status, 200);
+    const second = (await call(brad, "/manage")).accounts.find(account => account.name === "Second").id;
+    const concurrent = await Promise.all([load(brad, "brad", second), load(brad, "brad", second)]);
+    assert.deepEqual(concurrent.map(result => result.imported).sort(), [0, 1]);
+    assert.equal((await call(brad, "?owner=lotta")).remainingOre, 14660);
+    assert.equal((await call(lotta, "?owner=brad")).remainingOre, 29830);
+    assert.equal((await call(brad, "/rules", { pattern: "TEST", include: false }, "brad")).status, 200);
+    assert.equal((await call(brad)).spentOre, 0);
+    assert.equal((await call(lotta)).spentOre, 170);
+    const removal = { accountId: bradAccount, sourceId: transactions[0].sourceId };
+    assert.equal((await call(lotta, "/transactions/remove", removal, "lotta")).status, 404);
+    const dedicatedEnv = { ...env, VAULT_ACCESS_AUDIENCE: "lotta-production" };
+    const lottaDedicated = await token(lottaEmail, { aud: ["lotta-production"] });
+    const bradDedicated = await token(bradEmail, { aud: ["lotta-production"] });
+    const dedicated = (jwt, path) => allowanceWorker.fetch(new Request(origin + path, {
+      headers: { "Cf-Access-Jwt-Assertion": jwt },
+    }), dedicatedEnv);
+    assert.equal((await dedicated(lotta, pathname)).status, 401);
+    assert.equal((await dedicated(bradDedicated, pathname)).status, 403);
+    for (const path of ["/index.html", "/api/budget-bills", "/api/vault", "/vault.js"]) {
+      assert.equal((await dedicated(lottaDedicated, path)).status, 404);
+    }
+    const scoped = await dedicated(lottaDedicated, pathname + "/manage?owner=brad&accountId=" + bradAccount);
+    assert.equal(scoped.status, 200);
+    assert.match(scoped.headers.get("Cache-Control"), /no-store/);
+    const scopedData = await scoped.json();
+    assert.equal(scopedData.identity, "lotta");
+    assert.deepEqual(scopedData.transactions.map(row => row.accountId), [lottaAccount]);
+    assert.deepEqual(scopedData.imports.map(row => row.accountId), [lottaAccount]);
+    const lottaManage = await call(lotta, "/manage");
+    assert.deepEqual(lottaManage.rules, []);
+    assert.deepEqual(lottaManage.transactions.map(row => row.accountId), [lottaAccount]);
+    assert.deepEqual(lottaManage.imports.map(row => row.accountId), [lottaAccount]);
+    assert.equal((await call(brad, "/transactions/remove", removal, "brad")).status, 200);
+    assert.equal((await load(brad, "brad", bradAccount)).imported, 0);
+    assert.equal((await call(brad, "/manage")).transactions.length, 0);
+    const all = await call(brad, "/manage?all=1");
+    assert.deepEqual(all.transactions.map(row => [row.accountId, row.counted]), [[second, 0]]);
+
+    // Reproduce the reported totals across the two calendar months of a pay cycle.
+    const priorDate = new Date(Date.parse(bookedOn) - 86400000).toISOString().slice(0, 10);
+    const nextDate = new Date(Date.parse(cycleEnd) + 86400000).toISOString().slice(0, 10);
+    assert.equal((await call(brad, "/settings", { monthlyOre: 400000 }, "brad")).status, 200);
+    const rows = [
+      ...Array(17).fill(-1), -181347, 7400,
+      ...Array(22).fill(-1), -336475, 4295,
+    ].map((amountOre, index) => ({
+      amountOre, sourceId: "reconcile-" + index, bookedOn: index < 19 ? bookedOn : cycleEnd,
+      description: index === 41 ? "Monthly purchase" : "Bank transaction",
+    }));
+    const importRows = transactions => call(brad, "/imports", { accountId: bradAccount, transactions }, "brad");
+    const reconcile = async (count, spentOre) => {
+      const manage = await call(brad, "/manage");
+      assert.equal(manage.transactions.length, count);
+      assert.ok(manage.transactions.every(row => row.counted === 1 && row.bookedOn >= bookedOn && row.bookedOn <= cycleEnd));
+      assert.equal(-manage.transactions.reduce((sum, row) => sum + row.amountOre, 0), spentOre);
+      const { status, identity, ...summary } = await call(brad);
+      const { remainingOre, spentOre: serviceSpent } = summary;
+      assert.equal(summary.cycleStart, bookedOn);
+      assert.equal(summary.cycleEnd, cycleEnd);
+      assert.equal(remainingOre, 400000 - spentOre);
+      assert.deepEqual(manage.summary, summary);
+      assert.equal(serviceSpent, spentOre);
+    };
+    assert.equal((await importRows(rows)).imported, 43);
+    const outside = [priorDate, nextDate].map(date => ({
+      sourceId: date, bookedOn: date, amountOre: -90000, description: "Outside the cycle",
+    }));
+    assert.equal((await importRows(outside)).imported, 2);
+    await reconcile(43, 506166);
+    const history = await call(brad, "/manage?all=1");
+    assert.equal(history.transactions.length, 46);
+    assert.deepEqual(history.transactions.filter(row => row.description === "Outside the cycle").map(row => row.counted), [0, 0]);
+    assert.equal((await call(brad, "/rules", { pattern: "purchase", include: false }, "brad")).status, 200);
+    await reconcile(42, 169691);
+    assert.equal((await call(brad, "/rules", { pattern: "monthly purchase", include: true }, "brad")).status, 200);
+    await reconcile(43, 506166);
+    assert.equal((await call(brad, "/transactions/remove", {
+      accountId: bradAccount, sourceId: rows.at(-1).sourceId,
+    }, "brad")).status, 200);
+    await reconcile(42, 510461);
+  }
+});
