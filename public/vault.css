@@ -142,3 +142,18 @@
 @media (max-width: 380px) {
   .vault-filters { grid-template-columns: 1fr; }
 }
+#vaultThumbMode { min-width:0; flex:1; }
+.vault-text-page {
+ display:block; box-sizing:border-box; width:80%; aspect-ratio:1/1.414;
+ margin:auto; overflow:hidden; background:white; color:#233249; border-radius:3px;
+ text-align:left; container-type:inline-size; pointer-events:none;
+}
+.vault-text-page strong {
+ display:block; padding:6cqw 9cqw; font:bold 10cqw/1 Arial,sans-serif;
+ background:#225ba4; color:white; letter-spacing:.06em;
+}
+.vault-text-page[data-format="WEB"] strong { background:#12675f; }
+.vault-text-page span {
+ display:block; padding:9cqw; font:6cqw/1.35 Arial,sans-serif;
+ white-space:pre-line; overflow-wrap:anywhere; text-transform:none;
+}

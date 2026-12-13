@@ -137,6 +137,36 @@ async function previewVaultImage(d,attachment=null){
  const img=node("img");img.src=url;img.alt=d.title;img.style.cssText="display:block;width:100%;height:auto;margin-top:12px";
  dialog.append(node("h3",d.title),close,img);dialog.addEventListener("close",()=>{URL.revokeObjectURL(url);dialog.remove();});document.body.append(dialog);dialog.showModal();
 }
+const textFormats=new Map([
+ ["application/vnd.openxmlformats-officedocument.wordprocessingml.document","DOCX"],
+ ["multipart/related","WEB"],["text/html","WEB"],["text/plain","TXT"]
+]);
+function textThumbnail(thumb,d,format){
+ const page=node("span"),excerpt=node("span",d.title);
+ page.className="vault-text-page";
+ page.dataset.format=format;
+ page.setAttribute("aria-hidden","true");
+ page.append(node("strong",format),excerpt);
+ thumb.append(page);
+ thumb.onclick=()=>run(()=>showExtractedText(d));
+ thumb.loadThumb=async()=>{
+  try{
+   const data=await api("/text/"+encodeURIComponent(d.id)+"?preview=1");
+   excerpt.textContent=data.excerpt?.trim()||d.title;
+  }catch{ /* Keep the titled page clickable when the excerpt is unavailable. */ }
+ };
+}
+async function showExtractedText(d){
+ const data=await api("/text/"+d.id);
+ const dialog=node("dialog"),close=node("button","Close");
+ close.type="button";close.onclick=()=>dialog.close();
+ dialog.addEventListener("close",()=>dialog.remove());
+ const pre=node("pre",data.sections.map(s=>"Section "+(s.chunk_index+1)+"\n"+s.chunk_text).join("\n\n"));
+ pre.style.whiteSpace="pre-wrap";pre.style.overflowWrap="anywhere";
+ dialog.style.maxWidth="90vw";dialog.style.maxHeight="85vh";
+ dialog.append(node("h3",data.title),close,pre);
+ document.body.append(dialog);dialog.showModal();
+}
 function render(){
  const list=$("vaultDocs");thumbObserver.disconnect();list.replaceChildren();
  if(!$("vaultThumbMode")){const label=node("label","Thumbnails ");const select=node("select");select.id="vaultThumbMode";select.append(new Option("Adaptive","adaptive"),new Option("Desktop only","desktop"),new Option("Off","off"));select.value=thumbMode;select.onchange=()=>{thumbMode=select.value;try{localStorage.setItem("vaultThumbMode",thumbMode);}catch{}render();};label.append(select);label.style.cssText="display:flex;align-items:center;gap:8px;margin:8px 0";list.before(label);}
@@ -163,11 +193,16 @@ function render(){
  };
  categoryLabel.append(categorySelect);
  card.append(categoryLabel);
- if(thumbMode!=="off" && (thumbMode!=="desktop"||matchMedia("(min-width: 700px)").matches) && ["image/jpeg","image/png","image/webp","application/pdf"].includes(d.file_type)){
+ const format=d.status==="ready"&&textFormats.get(d.file_type);
+ if(thumbMode!=="off" && (thumbMode!=="desktop"||matchMedia("(min-width: 700px)").matches) && (format||["image/jpeg","image/png","image/webp","application/pdf"].includes(d.file_type))){
   const content=node("div");content.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start";
   const details=node("div");details.style.minWidth="0";while(card.firstChild)details.append(card.firstChild);
   const thumb=node("button");thumb.type="button";thumb.title="Preview "+d.title;thumb.setAttribute("aria-label",thumb.title);thumb.style.cssText="width:clamp(52px,12vw,120px);min-height:40px;padding:0;border:0;background:transparent;cursor:pointer";
-  const img=node("img");img.alt="";img.style.cssText="width:100%;max-height:150px;object-fit:contain;border-radius:4px";thumb.append(img);thumb.onclick=()=>run(()=>previewVaultImage(d));thumb.loadThumb=async()=>{try{img.src=await imageThumb(d);img.hidden=false;thumb.querySelector("[data-thumb-error]")?.remove();}catch(e){img.hidden=true;if(!thumb.querySelector("[data-thumb-error]")){const fallback=node("span","Preview unavailable");fallback.dataset.thumbError="true";fallback.style.cssText="display:block;font-size:11px;overflow-wrap:anywhere";thumb.append(fallback);}thumb.title="Preview unavailable: "+e.message;thumb.onclick=()=>run(async()=>{await thumb.loadThumb();if(!img.hidden)await previewVaultImage(d);else throw Error(thumb.title);});}};content.append(details,thumb);card.append(content);thumbObserver.observe(thumb);
+  if(format)textThumbnail(thumb,d,format);
+  else{
+  const img=node("img");img.alt="";img.style.cssText="width:100%;max-height:150px;object-fit:contain;border-radius:4px";thumb.append(img);thumb.onclick=()=>run(()=>previewVaultImage(d));thumb.loadThumb=async()=>{try{img.src=await imageThumb(d);img.hidden=false;thumb.querySelector("[data-thumb-error]")?.remove();}catch(e){img.hidden=true;if(!thumb.querySelector("[data-thumb-error]")){const fallback=node("span","Preview unavailable");fallback.dataset.thumbError="true";fallback.style.cssText="display:block;font-size:11px;overflow-wrap:anywhere";thumb.append(fallback);}thumb.title="Preview unavailable: "+e.message;thumb.onclick=()=>run(async()=>{await thumb.loadThumb();if(!img.hidden)await previewVaultImage(d);else throw Error(thumb.title);});}};
+  }
+  content.append(details,thumb);card.append(content);thumbObserver.observe(thumb);
  }
  const actions=node("div");actions.className="vault-actions";
  actions.append(link(d.id,"Download original"));
@@ -202,7 +237,7 @@ function render(){
   ask.onclick=()=>{showView("ask");$("vaultAskDocument").value=d.id;$("vaultQuestion").focus();};
   actions.append(ask);
   actions.append(button("Reprocess document",async()=>{if(confirm("Rebuild extracted text from the original file?")){await api("/retry/"+d.id,"POST");await load();}}));
-  actions.append(button("View extracted text",async()=>{const data=await api("/text/"+d.id);const dialog=node("dialog");const close=node("button","Close");close.type="button";close.onclick=()=>dialog.close();dialog.addEventListener("close",()=>dialog.remove());const pre=node("pre",data.sections.map(s=>"Section "+(s.chunk_index+1)+"\n"+s.chunk_text).join("\n\n"));pre.style.whiteSpace="pre-wrap";pre.style.overflowWrap="anywhere";dialog.style.maxWidth="90vw";dialog.style.maxHeight="85vh";dialog.append(node("h3",data.title),close,pre);document.body.append(dialog);dialog.showModal();}));
+  actions.append(button("View extracted text",()=>showExtractedText(d)));
  }
  actions.append(button("Edit",async()=>{const title=prompt("Title",d.title);if(title===null)return;const value=prompt("Tags (comma separated)",tags.join(", "));if(value===null)return;await api("/documents/"+d.id,"PATCH",{title,tags:value.split(",").map(x=>x.trim()).filter(Boolean)});await load();}));
  const pdf=d.file_type==="application/pdf";

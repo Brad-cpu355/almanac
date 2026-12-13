@@ -112,6 +112,10 @@ export async function handleVault(request,env) {
     if(request.method==="GET" && extracted && vaultId.test(extracted[1])){
       const doc=await env.DB.prepare("SELECT title,status FROM vault_documents WHERE id=?").bind(extracted[1]).first();
       if(!doc || doc.status!=="ready")return json({error:"Extracted text unavailable"},404);
+      if(url.searchParams.get("preview")==="1"){
+        const first=await env.DB.prepare("SELECT substr(chunk_text,1,600) AS excerpt FROM vault_chunks WHERE document_id=? ORDER BY chunk_index LIMIT 1").bind(extracted[1]).first();
+        return json({excerpt:first?.excerpt??""});
+      }
       const {results}=await env.DB.prepare("SELECT chunk_index,chunk_text,page_number FROM vault_chunks WHERE document_id=? ORDER BY chunk_index").bind(extracted[1]).all();
       return json({title:doc.title,sections:results});
     }

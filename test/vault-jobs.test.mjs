@@ -289,7 +289,12 @@ test("authenticated development task links persist, deduplicate, and reject cros
   const matches=(await (await search()).json()).documents;
   assert.deepEqual(matches.map(document=>document.id),[id]);
   assert.match(matches[0].text_match,/Parkster/);
+  const preview=()=>worker.fetch(new Request(origin+"/api/vault/text/"+id+"?preview=1",{headers:{"Cf-Access-Jwt-Assertion":token}}),env);
+  assert.deepEqual(await (await preview()).json(),{excerpt:"Parkster parking invoice for a test vehicle."});
+  sql.prepare("UPDATE vault_chunks SET chunk_text=? WHERE document_id=?").run("Parkster".repeat(100),id);
+  assert.deepEqual(await (await preview()).json(),{excerpt:"Parkster".repeat(75)});
   sql.exec("UPDATE vault_documents SET status='failed'");
+  assert.equal((await preview()).status,404);
   assert.deepEqual((await (await search()).json()).documents,[]);
 
   const production={...env,VAULT_DEVELOPMENT:undefined,VAULT_ALLOWED_EMAILS:undefined};
