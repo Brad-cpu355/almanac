@@ -739,6 +739,7 @@
           <div id="budgetBillsList"></div>
           <a class="budget-bills-link" href="https://family-budget-planner.brad11man.workers.dev/">Open financial planner ↗</a>
         </details>
+        <details id="weekRenewals" hidden><summary><strong>Financial renewals</strong> <span id="weekRenewalCount"></span></summary><div id="weekRenewalList"></div></details>
         <div id="weekItems"></div>
       </section>
       <section class="school-card" id="emailReviewSummary" aria-label="Emails awaiting review">
@@ -2386,6 +2387,10 @@
         '</ul>';
     }
   }
+  function renewalItems(){return UI.filter==="all"&&!UI.categories.length?(window.renewalCalendarItems?.()||[]):[];}
+  function openRenewals(){setView("renewals");}
+  function renewalButton(r){var b=document.createElement("button");b.type="button";b.className="month-event"+(r.kind==="Cancellation deadline"?" week-overdue":"");b.textContent=r.date+" · "+r.title;b.style.color=r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)";b.addEventListener("click",openRenewals);return b;}
+  window.refreshRenewalCalendar=function(){refreshCalendar();if(currentDayStr&&!el.dayOverlay.hidden)openDayModal(currentDayStr);};
   function refreshCalendar(){
     renderSearch();
     var events = filteredEvents(Store.events);
@@ -2481,6 +2486,10 @@
     var dayLabel = new Intl.DateTimeFormat(undefined, {weekday:"long", day:"numeric", month:"short"});
     document.getElementById("weekDates").textContent =
       shortDate.format(week.days[0]) + " – " + shortDate.format(week.days[6]);
+    var renewList=document.getElementById("weekRenewalList");renewList.replaceChildren();
+    var renewItems=renewalItems().filter(function(r){return r.date<=dateToStr(week.days[6])&&(r.date>=dateToStr(today)||r.kind==="Cancellation deadline");}).sort(function(a,b){return a.date.localeCompare(b.date);});
+    renewItems.forEach(function(r){renewList.appendChild(renewalButton(r));});
+    document.getElementById("weekRenewals").hidden=!renewItems.length;document.getElementById("weekRenewalCount").textContent=renewItems.length;
     var list = document.getElementById("weekItems");
     list.replaceChildren();
     if(noticeLoadError){
@@ -2587,6 +2596,7 @@
         if(UI.filter==="all"&&!UI.categories.length)(generalTasks||[]).filter(function(t){return !t.done&&t.dueDate===key;}).forEach(function(t){
           item(body,t.text,"Task",function(){focusGeneralTask(t);},null,key<dateToStr(today));
         });
+        renewalItems().filter(function(r){return r.date===key;}).forEach(function(r){item(body,r.title,r.kind,openRenewals,r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)",r.kind==="Cancellation deadline"&&key<dateToStr(today));});
         if(!body.children.length){var empty=document.createElement("p");empty.className="hint";empty.textContent="No events";body.appendChild(empty);}
         var add=document.createElement("button");add.type="button";add.className="btn btn-ghost";add.textContent="+ Add";add.setAttribute("aria-label","Add event on "+key);add.addEventListener("click",function(){openEventModal({mode:"add",date:key});});body.appendChild(add);
       })(new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));
@@ -2827,7 +2837,8 @@
       var date = new Date(year, month, day);
       var key = dateToStr(date);
       var singleEvents = singleDays.get(key) || [];
-      var count = singleEvents.length + ranges.filter(function(item){ return item.start <= date && item.end >= date; }).length;
+      var financial=renewalItems().filter(function(r){return r.date===key;});
+      var count = financial.length + singleEvents.length + ranges.filter(function(item){ return item.start <= date && item.end >= date; }).length;
       var cell = document.createElement("button");
       cell.type = "button";
       cell.className = "day-cell" + (sameDay(date, today) ? " today" : "");
@@ -2841,6 +2852,7 @@
       }).join("");
       if(singleEvents.length > 3) dots += '<span class="more">+' + (singleEvents.length - 3) + '</span>';
       cell.innerHTML = '<span>' + day + '</span><span class="day-dots" aria-hidden="true">' + dots + '</span>';
+      if(financial.length){var marker=document.createElement("span");marker.className="dot";marker.style.background=financial.some(function(r){return r.kind==="Cancellation deadline";})?"var(--danger)":"var(--accent)";cell.querySelector(".day-dots").appendChild(marker);cell.setAttribute("aria-label",cell.getAttribute("aria-label")+", "+financial.length+" financial dates");}
       var astroRating = astroRatings.get(key);
       if(astroRating){
         cell.classList.add("astro-day-" + astroRating.toLowerCase());
@@ -2973,6 +2985,8 @@
         card.appendChild(buildMonthWeek(monthStart, monthEnd, firstDay, singleDays, ranges, today));
       }
       if(monthItems.length) card.appendChild(buildMonthSummary(monthItems, today, expanded.has(String(m))));
+      var financial=renewalItems().filter(function(r){return r.date.slice(0,7)===dateToStr(monthStart).slice(0,7);}).sort(function(a,b){return a.date.localeCompare(b.date);});
+      if(financial.length){var section=document.createElement("div");section.className="month-events";financial.forEach(function(r){section.appendChild(renewalButton(r));});card.appendChild(section);}
       el.monthGrid.appendChild(card);
     }
   }
@@ -2989,7 +3003,8 @@
     var dayEvents = filteredEvents(Store.events).filter(function(ev){ return occursOn(ev, d); });
 
     el.dayEventsList.innerHTML = "";
-    if(dayEvents.length === 0){
+    var financial=renewalItems().filter(function(r){return r.date===dateStr;});
+    if(dayEvents.length === 0 && !financial.length){
       var note = document.createElement("div");
       note.className = "day-empty-note";
       note.textContent = "No events on this day yet.";
@@ -3008,6 +3023,7 @@
         el.dayEventsList.appendChild(item);
       });
     }
+    financial.forEach(function(r){var b=renewalButton(r);b.addEventListener("click",closeDayModal);el.dayEventsList.appendChild(b);});
     el.dayOverlay.hidden = false;
   }
   function closeDayModal(){ el.dayOverlay.hidden = true; currentDayStr = null; }
