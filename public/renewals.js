@@ -117,17 +117,18 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  const nextDate=extraction.kind==="inspection"?extraction.suggestions.renewal_date?.value:form.elements.renewal_date.value;
  const nextCost=extraction.kind==="tax"?extraction.vehicle.tax+extraction.vehicle.fee:null;
  const comparison=node("section","","renew-card");
- comparison.append(node("h3","Existing obligation: "+r.name),node("p","Current date: "+r.renewal_date+" → Proposed: "+(nextDate||"Unknown")));
+ const vehicle=(r.vehicle_registration||extraction.vehicle.registration)+" · "+extraction.kind;
+ comparison.append(node("h3","Existing obligation: "+r.name),node("p",vehicle),node("p","Current date: "+r.renewal_date+" → Proposed: "+(nextDate||"Unknown")));
  if(nextCost!==null)comparison.append(node("p","Current cost: "+(r.cost_ore==null?"Unknown":money(r.cost_ore))+" → Proposed: "+money(nextCost*100)));
  comparison.append(button("Update existing reminder",()=>{
- if(!confirm("Review and update this existing reminder? Previous supporting documents will be retained."))return;
+ if(!confirm("Review and update "+vehicle+"? Previous supporting documents will be retained."))return;
  edit(r);sourceDoc={id:d.id,title:d.title,kind:extraction?.kind};
  if(nextDate)form.elements.renewal_date.value=nextDate;
  if(nextCost!==null){
    form.elements.cost.value=nextCost;
    form.elements.notes.value=taxNotes(extraction.vehicle,r.notes);
  }
- const notice=node("p","Updating existing reminder. Review the fields and Save to confirm.","hint");notice.dataset.renewSource="true";form.prepend(notice);
+ const notice=node("p","Updating "+vehicle+". Review the fields and Save to confirm.","hint");notice.dataset.renewSource="true";form.prepend(notice);
  }));panel.prepend(comparison);
  }
  }).catch(e=>{if(panel.isConnected)panel.append(node("p",e.message,"renew-warning"));});

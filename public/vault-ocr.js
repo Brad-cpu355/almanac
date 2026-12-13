@@ -25,7 +25,7 @@ export async function inspectPdf(file){
 }
 
 let library;
-async function startWorker(){
+async function startWorker(report){
  const base=location.origin+"/vendor/ocr";
  if(!window.Tesseract){
   await (library??=new Promise((resolve,reject)=>{
@@ -36,15 +36,32 @@ async function startWorker(){
    document.head.append(script);
   }));
  }
- return window.Tesseract.createWorker(["swe","eng"],1,{
-  workerPath:base+"/worker.min.js",workerBlobURL:false,corePath:base,langPath:base,
-  gzip:false,cacheMethod:"none"
+ // A failed language download can leave the worker's initialization promise pending.
+ return new Promise((resolve,reject)=>{
+  let stopped=false;
+  const fail=()=>{
+   stopped=true;
+   clearTimeout(timer);
+   reject(Error("OCR could not start. Check your connection and retry, or choose Store only."));
+  };
+  const timer=setTimeout(fail,120000);
+  window.Tesseract.createWorker(["swe","eng"],1,{
+   workerPath:base+"/worker.min.js",workerBlobURL:false,corePath:base,langPath:base,
+   gzip:false,cacheMethod:"none",errorHandler:fail,
+   logger:({status,progress})=>{
+    if(!stopped&&status==="loading language traineddata")report("Loading OCR languages on this device… "+Math.round(progress*100)+"%");
+   }
+  }).then(worker=>{
+   clearTimeout(timer);
+   if(stopped)worker.terminate();
+   else resolve(worker);
+  },fail);
  });
 }
 
 export async function recognizePdf(file,report,inspection){
- report("Loading Swedish and English OCR on this device…");
- const worker=await startWorker();
+ report("Starting Swedish and English OCR. The first download may take a minute. Keep this tab open.");
+ const worker=await startWorker(report);
  try{
   return await openPdf(file,async pdf=>{
    const pages=inspection?[...inspection.pages]:Array(pdf.numPages).fill("");

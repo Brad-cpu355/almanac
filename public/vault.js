@@ -356,9 +356,12 @@ $("vaultFile").onchange=()=>{
  pdfHint.textContent="Checking PDF pages for embedded text…";
  const check=pdfCheck={file};
  check.result=import("./vault-ocr.js").then(m=>m.inspectPdf(file)).then(info=>{
-  if(check===pdfCheck)pdfHint.textContent=info.scans.length
-   ? info.scans.length+" of "+info.pages.length+" pages have little or no embedded text. Process with AI will run OCR on this device before upload."
-   : "Embedded text found on all "+info.pages.length+" pages. No OCR needed.";
+  if(check===pdfCheck){
+   const count=info.pages.length;
+   pdfHint.textContent=info.scans.length
+    ? (count===1?"This page has":info.scans.length+" of "+count+" pages have")+" little or no embedded text. Process with AI will run OCR on this device before upload."
+    : "Embedded text found "+(count===1?"on this page":"on all "+count+" pages")+". No OCR needed.";
+  }
   return info;
  }).catch(error=>{
   if(check===pdfCheck)pdfHint.textContent="PDF check failed. "+error.message;
@@ -376,13 +379,14 @@ $("vaultUpload").onsubmit=e=>{e.preventDefault();run(async()=>{
   if(inspection.scans.length){
    const {recognizePdf}=await import("./vault-ocr.js");
    try{
-    const pages=await recognizePdf(file,message=>pdfHint.textContent=message,inspection);
+    const pages=await recognizePdf(file,message=>{if(pdfCheck?.file===file)pdfHint.textContent=message;},inspection);
     form.set("ocrPages",JSON.stringify(pages));
     pdfHint.textContent="OCR complete. Uploading the original PDF and searchable text…";
-   }catch(error){pdfHint.textContent=error.message||"OCR failed. Please retry.";throw error;}
+   }catch(error){if(pdfCheck?.file===file)pdfHint.textContent=error.message||"OCR failed. Please retry.";throw error;}
   }
+  if($("vaultFile").files[0]!==file||uploadAI.check.value!=="ai")throw Error("Upload selection changed. Review it and upload again.");
  }
- let job;try{job=await api("/upload","POST",form);}catch(e){if(/Identical document already stored|Identical document already stored or upload in progress/i.test(e.message)){const warning=node("dialog");warning.style.cssText="background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:20px;width:min(420px,90vw);box-sizing:border-box";const close=node("button","OK");close.type="button";close.className="btn btn-ghost";close.onclick=()=>warning.close();warning.append(node("h3","Duplicate document"),node("p","An identical document already exists in the Vault or is currently being uploaded. No additional copy was stored."),close);warning.addEventListener("close",()=>warning.remove());document.body.append(warning);warning.showModal();return;}throw e;}
+ let job;try{job=await api("/upload","POST",form);}catch(e){if(/Identical document already stored|Identical document already stored or upload in progress/i.test(e.message)){const warning=node("dialog");warning.style.cssText="background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:20px;width:min(420px,90vw);box-sizing:border-box";const close=node("button","OK");close.type="button";close.className="btn btn-ghost";close.onclick=()=>warning.close();warning.append(node("h3","Duplicate document"),node("p","An identical document already exists in the Vault or is currently being uploaded. No additional copy was stored."+(file.type==="application/pdf"?" To recover a scan, open Documents and select Run OCR on the saved PDF.":"")),close);warning.addEventListener("close",()=>warning.remove());document.body.append(warning);warning.showModal();return;}throw e;}
  recentUpload={...job,title:form.get("file").name};
  pdfCheck=null;pdfHint.textContent="";
  showRecent();
