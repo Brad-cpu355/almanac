@@ -22,6 +22,14 @@ jobs:
       - run: npm ci
       - run: npm run build:pdf
       - run: test -s public/vendor/pdfjs/pdf.mjs && test -s public/vendor/pdfjs/pdf.worker.mjs
+      - name: Verify vehicle and OCR assets
+        run: |
+          for file in renewals vehicle-tax vault vault-ocr; do
+            node --input-type=module --check < "public/$file.js"
+          done
+          for file in tesseract.min.js worker.min.js tesseract-core-lstm.wasm.js tesseract-core-simd-lstm.wasm.js swe.traineddata eng.traineddata; do
+            test -s "public/vendor/ocr/$file"
+          done
       - run: node --test
       - run: npx wrangler deploy --dry-run --config wrangler.toml
       - name: Verify production OpenAI secret
@@ -60,8 +68,10 @@ jobs:
         if: contains(github.event.head_commit.message, '[vault-category-migration]')
         run: npx wrangler d1 time-travel info almanac-db --config wrangler.toml
       - run: npx wrangler d1 migrations apply almanac-db --remote --config wrangler.toml
-      - name: Verify production renewal schema
-        run: npx wrangler d1 execute almanac-db --remote --config wrangler.toml --command 'SELECT count(*) FROM renewals; SELECT count(*) FROM renewal_history; SELECT count(*) FROM renewal_documents;'
+      - name: Verify production renewals, vehicle identity, history and PDF OCR
+        run: |
+          npx wrangler d1 execute almanac-db --remote --config wrangler.toml --command 'SELECT count(*) FROM renewals; SELECT count(*) FROM renewal_history; SELECT count(*) FROM renewal_documents;'
+          npx wrangler d1 execute almanac-db --remote --config wrangler.toml --command 'SELECT owner_email,vehicle_registration,vehicle_kind FROM renewals INDEXED BY renewals_vehicle_identity WHERE vehicle_registration IS NOT NULL AND vehicle_kind IS NOT NULL LIMIT 0; SELECT id,renewal_id,previous_renewal_date,previous_cost_ore,recorded_at,notes FROM renewal_document_updates LIMIT 0; SELECT pdf_ocr_pages FROM vault_documents LIMIT 0;'
       - name: Ensure allowance schema without replacing existing records
         run: |
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/allowance/0001_personal_allowance.sql
