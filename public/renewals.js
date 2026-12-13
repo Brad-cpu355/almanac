@@ -1,3 +1,4 @@
+import {taxNotes} from "./vehicle-tax.js";
 (()=>{
 const root=document.getElementById("view-renewals"), form=document.getElementById("renewEditor"), list=document.getElementById("renewList"), status=document.getElementById("renewStatus"), badge=document.getElementById("renewBadge");
 let rows=[],editing=null,busy=false,sourceDoc=null;
@@ -89,7 +90,7 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  form.elements.name.value="Vehicle tax — "+v.registration;
  form.elements.category.value="Vehicle";form.elements.renewal_date.value=date;
  form.elements.cost.value=v.tax+v.fee;form.elements.recurrence_months.value="12";form.elements.reminder_days.value="0";
- form.elements.notes.value="Planning reminder, not official payment deadline. Payment month: "+v.month+". Annual tax "+v.tax+" SEK; register fee "+v.fee+" SEK.";
+ form.elements.notes.value=taxNotes(v);
  }
  if(extraction.kind==="inspection"){
  form.elements.name.value="Vehicle inspection — "+(extraction.vehicle?.registration||d.title.slice(0,130));
@@ -122,7 +123,10 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  if(!confirm("Review and update this existing reminder? Previous supporting documents will be retained."))return;
  edit(r);sourceDoc={id:d.id,title:d.title,kind:extraction?.kind};
  if(nextDate)form.elements.renewal_date.value=nextDate;
- if(nextCost!==null)form.elements.cost.value=nextCost;
+ if(nextCost!==null){
+   form.elements.cost.value=nextCost;
+   form.elements.notes.value=taxNotes(extraction.vehicle,r.notes);
+ }
  const notice=node("p","Updating existing reminder. Review the fields and Save to confirm.","hint");notice.dataset.renewSource="true";form.prepend(notice);
  }));panel.prepend(comparison);
  }
