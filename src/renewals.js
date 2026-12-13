@@ -27,9 +27,17 @@ export async function handleRenewals(request,env){
  return json({renewals:results.map(({owner_email,...r})=>({...r,is_owner:owner_email===email}))});
  }
  if(path===""&&method==="POST"){
- let values;try{values=validate(await request.json());}catch(e){return json({error:e.message},400);}
+ let values,b;try{b=await request.json();values=validate(b);}catch(e){return json({error:e.message},400);}
  const id=crypto.randomUUID(),now=new Date().toISOString();
- await env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at) VALUES ("+Array(16).fill("?").join(",")+")").bind(id,email,...values,now,now).run();
+ const insert=env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at) VALUES ("+Array(16).fill("?").join(",")+")").bind(id,email,...values,now,now);
+ if(b.document_id!=null){
+ if(typeof b.document_id!=="string"||! /^[0-9a-f-]{36}$/i.test(b.document_id))return json({error:"Invalid document"},400);
+ const vaultEmail=await vaultAccess(request,env);if(vaultEmail instanceof Response)return vaultEmail;
+ if(vaultEmail!==email)return json({error:"Forbidden"},403);
+ const doc=await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status!='deleting'").bind(b.document_id).first();
+ if(!doc)return json({error:"Document unavailable"},404);
+ await env.DB.batch([insert,env.DB.prepare("INSERT INTO renewal_documents (renewal_id,document_id,linked_at) VALUES (?,(SELECT id FROM vault_documents WHERE id=? AND status!='deleting'),?)").bind(id,b.document_id,now)]);
+ }else await insert.run();
  return json({id},201);
  }
  const links=path.match(/^\/([0-9a-f-]{36})\/documents(?:\/([0-9a-f-]{36}))?$/i);
