@@ -7,13 +7,15 @@ import worker from "../src/worker.js";
 test("renewals enforce two-account privacy and owner-only mutations",async t=>{
  const sql=new DatabaseSync(":memory:");t.after(()=>sql.close());
  sql.exec(readFileSync(new URL("../migrations/vault/0011_financial_renewals.sql",import.meta.url),"utf8"));
+ sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE vault_documents(id TEXT PRIMARY KEY,title TEXT,status TEXT);");
+ sql.exec(readFileSync(new URL("../migrations/vault/0012_renewal_documents.sql",import.meta.url),"utf8"));
  const {publicKey,privateKey}=generateKeyPairSync("rsa",{modulusLength:2048});
  const issuer="https://renewals-test.example.com",audience="renewals-test",origin="https://example.com";
  const key={...publicKey.export({format:"jwk"}),kid:"renewals-test"};
  t.mock.method(globalThis,"fetch",async()=>Response.json({keys:[key]}));
  const encode=v=>Buffer.from(JSON.stringify(v)).toString("base64url");
  const token=email=>{const s=encode({alg:"RS256",kid:key.kid})+"."+encode({iss:issuer,aud:[audience],email,exp:Math.floor(Date.now()/1000)+300});return s+"."+sign("RSA-SHA256",Buffer.from(s),privateKey).toString("base64url");};
- const env={VAULT_ACCESS_ISSUER:issuer,VAULT_ACCESS_AUDIENCE:audience,RENEWALS_ALLOWED_EMAILS:"a@example.com,b@example.com",DB:{
+ const env={VAULT_ACCESS_ISSUER:issuer,VAULT_ACCESS_AUDIENCE:audience,RENEWALS_ALLOWED_EMAILS:"a@example.com,b@example.com",VAULT_ALLOWED_EMAILS:"a@example.com",DB:{
  prepare(q){return {bind(...args){const s=sql.prepare(q);return {first:async()=>s.get(...args),all:async()=>({results:s.all(...args)}),run:async()=>({meta:s.run(...args)})};}};},
  async batch(stmts){sql.exec("BEGIN");try{const results=[];for(const s of stmts)results.push(await s.run());sql.exec("COMMIT");return results;}catch(e){sql.exec("ROLLBACK");throw e;}}
  }};
@@ -32,6 +34,25 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
  assert.equal((await call(b,"/"+shared,"PUT",record)).status,404);
  assert.equal((await call(b,"/"+aid+"/decision","POST",{action:"cancelled"})).status,404);
  assert.equal((await call(a,"/"+aid,"PUT",record,"https://other.example.com")).status,403);
+ const doc="12345678-1234-1234-1234-123456789abc";
+ sql.prepare("INSERT INTO vault_documents VALUES (?,?,?)").run(doc,"Policy","ready");
+ const link="/"+aid+"/documents", target=link+"/"+doc;
+ assert.equal((await call(a,target,"PUT")).status,200);
+ assert.equal((await call(a,target,"PUT")).status,200);
+ assert.deepEqual((await (await call(a,link)).json()).documents,[{id:doc,title:"Policy"}]);
+ assert.equal((await call(b,link)).status,403);
+ assert.equal((await call(b,"/"+shared+"/documents")).status,403);
+ assert.equal((await call(b,target,"DELETE")).status,403);
+ assert.equal((await call(a,target,"DELETE",undefined,"https://other.example.com")).status,403);
+ assert.equal((await call(a,"/"+bid+"/documents")).status,404);
+ assert.equal((await call(a,target,"DELETE")).status,200);
+ assert.deepEqual((await (await call(a,link)).json()).documents,[]);
+ const linked=await create(a,{...record,document_id:doc});
+ assert.equal((await (await call(a,"/"+linked+"/documents")).json()).documents.length,1);
+ assert.equal((await call(b,"","POST",{...record,document_id:doc})).status,403);
+ sql.prepare("DELETE FROM vault_documents WHERE id=?").run(doc);
+ assert.deepEqual((await (await call(a,"/"+linked+"/documents")).json()).documents,[]);
+ assert.ok((await list(a)).some(r=>r.id===linked));
  const old=(await list(a)).find(r=>r.id===aid);
  const decision=await call(a,"/"+aid+"/decision","POST",{action:"renewed",expected_updated_at:old.updated_at});
  assert.equal(decision.status,200);
