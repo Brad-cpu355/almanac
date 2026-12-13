@@ -885,7 +885,7 @@
 <label>Repeat every (months)<input type="number" name="recurrence_months" min="1" max="120" placeholder="Blank for one-off"></label>
 <label>Cost (SEK)<input type="number" name="cost" min="0" max="1000000000" step=".01"></label>
 <label>Reminder (days before deadline)<input type="number" name="reminder_days" min="0" max="365" value="30" required></label>
-<label>Automatic renewal<select name="auto_renew"><option value="">Unknown</option><option value="1">Yes</option><option value="0">No</option></select></label>
+<label>Automatic renewal<select name="auto_renew"><option value="">Unknown</option><option value="1">Yes</option><option value="0">No</option><option value="2">Conditional</option></select></label>
 <label>Status<select name="status"><option value="active">Active</option><option value="review">Under review</option><option value="cancelled">Cancelled</option><option value="completed">Completed</option></select></label>
 <label class="renew-wide">Notes<textarea name="notes" maxlength="4000" rows="3"></textarea></label>
 </div><div class="renew-actions"><button class="btn btn-primary" type="submit">Save agreement</button><button class="btn btn-ghost" type="button" id="renewClose">Close</button></div></form>
