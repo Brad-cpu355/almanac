@@ -39,7 +39,7 @@ window.addEventListener("pagehide",()=>{generation++;rows=[];sourceDoc=null;form
 window.addEventListener("pageshow",e=>{if(e.persisted)refresh();});
 function edit(r){editing=r;sourceDoc=null;form.querySelectorAll('[data-renew-source]').forEach(n=>n.remove());form.reset();for(const el of form.elements){if(!el.name)continue;if(r&&Object.hasOwn(r,el.name))el.value=r[el.name]??"";}if(r?.renewal_conditional===1)form.elements.auto_renew.value="2";if(r)form.elements.cost.value=r.cost_ore==null?"":r.cost_ore/100;form.hidden=false;form.elements.name.focus();}
 async function decision(r,action){if(busy)return;const body={action,expected_updated_at:r.updated_at};if(action==="renewed"){const next=prompt("Next renewal date (YYYY-MM-DD). Leave blank to use recurrence.","");if(next===null)return;if(next)body.renewal_date=next;const deadline=prompt("New cancellation deadline (YYYY-MM-DD). Leave blank if unknown.","");if(deadline===null)return;if(deadline)body.cancellation_deadline=deadline;}else if(!confirm(action==="cancelled"?"Cancel this agreement?":"Mark this agreement complete?"))return;busy=true;try{await api("/"+r.id+"/decision","POST",body);await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}}
-form.onsubmit=async e=>{e.preventDefault();if(busy)return;const b=Object.fromEntries(new FormData(form));for(const k of ["recurrence_months","auto_renew","reminder_days"])b[k]=b[k]===""?null:Number(b[k]);b.renewal_conditional=b.auto_renew===2?1:0;if(b.auto_renew===2)b.auto_renew=null;b.cost_ore=b.cost===""?null:Math.round(Number(b.cost)*100);delete b.cost;if(sourceDoc&&!editing)b.document_id=sourceDoc.id;b.cancellation_deadline=b.cancellation_deadline||null;busy=true;try{await api(editing?"/"+editing.id:"",editing?"PUT":"POST",b);form.hidden=true;await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}};
+form.onsubmit=async e=>{e.preventDefault();if(busy)return;const b=Object.fromEntries(new FormData(form));for(const k of ["recurrence_months","auto_renew","reminder_days"])b[k]=b[k]===""?null:Number(b[k]);b.renewal_conditional=b.auto_renew===2?1:0;if(b.auto_renew===2)b.auto_renew=null;b.cost_ore=b.cost===""?null:Math.round(Number(b.cost)*100);delete b.cost;if(sourceDoc){b.document_id=sourceDoc.id;if(editing)b.expected_updated_at=editing.updated_at;}b.cancellation_deadline=b.cancellation_deadline||null;busy=true;try{await api(editing?"/"+editing.id:"",editing?"PUT":"POST",b);form.hidden=true;await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}};
 document.getElementById("renewAdd").onclick=()=>edit(null);
 document.getElementById("renewClose").onclick=()=>{form.hidden=true;};
 document.getElementById("renewFilter").onchange=render;
@@ -108,6 +108,25 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  }
  if(!Object.keys(extraction.suggestions).length)panel.append(node("p","No supported terms found. Enter details manually."));
  form.prepend(panel);
+ if(["inspection","tax"].includes(extraction.kind)){
+ api("/vehicle-match","POST",{document_id:d.id,kind:extraction.kind}).then(({matches})=>{
+ if(!panel.isConnected||sourceDoc?.id!==d.id)return;
+ for(const r of matches){
+ const nextDate=extraction.kind==="inspection"?extraction.suggestions.renewal_date?.value:form.elements.renewal_date.value;
+ const nextCost=extraction.kind==="tax"?extraction.vehicle.tax+extraction.vehicle.fee:null;
+ const comparison=node("section","","renew-card");
+ comparison.append(node("h3","Existing obligation: "+r.name),node("p","Current date: "+r.renewal_date+" → Proposed: "+(nextDate||"Unknown")));
+ if(nextCost!==null)comparison.append(node("p","Current cost: "+(r.cost_ore==null?"Unknown":money(r.cost_ore))+" → Proposed: "+money(nextCost*100)));
+ comparison.append(button("Update existing reminder",()=>{
+ if(!confirm("Review and update this existing reminder? Previous supporting documents will be retained."))return;
+ edit(r);sourceDoc={id:d.id,title:d.title};
+ if(nextDate)form.elements.renewal_date.value=nextDate;
+ if(nextCost!==null)form.elements.cost.value=nextCost;
+ const notice=node("p","Updating existing reminder. Review the fields and Save to confirm.","hint");notice.dataset.renewSource="true";form.prepend(notice);
+ }));panel.prepend(comparison);
+ }
+ }).catch(e=>{if(panel.isConnected)panel.append(node("p",e.message,"renew-warning"));});
+ }
  }
  api().then(async data=>{
  const matches=[];
