@@ -4,7 +4,8 @@ export function checkedSuggestions(raw,rows){
  const parsed=JSON.parse(raw);const result={};
  for(const field of renewalFields){
  const item=parsed?.[field];if(!item||item.value==null||typeof item.quote!=="string"||!item.quote.trim())continue;
- const row=rows.find(r=>r.chunk_index===item.section-1&&r.chunk_text.includes(item.quote));
+ const normalize=t=>t.replace(/\s+/gu," ").trim();
+ const row=rows.find(r=>r.chunk_index===item.section-1&&normalize(r.chunk_text).includes(normalize(item.quote)));
  if(!row)continue;
  const value=item.value;
  if(["name","provider","category"].includes(field)&&(typeof value!=="string"||value.length>160))continue;
@@ -12,7 +13,9 @@ export function checkedSuggestions(raw,rows){
  if(field==="cost"&&(!Number.isFinite(value)||value<0||item.currency!=="SEK"))continue;
  if(field==="recurrence_months"&&(!Number.isInteger(value)||value<1||value>120))continue;
  if(field==="auto_renew"&&typeof value!=="boolean")continue;
- result[field]={value,quote:item.quote,section:item.section,page:row.page_number};
+ const pattern=item.quote.trim().split(/\s+/u).map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\result[field]={value,quote:item.quote,section:item.section,page:row.page_number};")).join("\\s+");
+ const original=row.chunk_text.match(new RegExp(pattern,"u"))?.[0];if(!original)continue;
+ result[field]={value,quote:original,section:item.section,page:row.page_number};
  }
  return result;
 }
@@ -25,6 +28,14 @@ export async function extractRenewal(env,id){
  if(!raw)return {error:failure,status:503};
  let suggestions;
  try{suggestions=checkedSuggestions(raw,rows);}catch{return {error:"AI returned invalid extraction; review manually",status:422};}
+ if(!suggestions.provider){
+ const candidates=[];
+ for(const row of rows){
+ const match=row.chunk_text.match(/(?:^|\n)Försäkringsgivare för försäkringen är\s+([^\n.]{2,100})(?:\s*\n\s*genom\s+([^\n.]{2,100}))?/iu);
+ if(match){const value=(match[2]||match[1]).trim();candidates.push({value,quote:match[0].trim(),section:row.chunk_index+1,page:row.page_number});}
+ }
+ if(candidates.length&&new Set(candidates.map(c=>c.value)).size===1)suggestions.provider=candidates[0];
+ }
  const missing=renewalFields.filter(field=>!(field in suggestions));
  if(missing.length){
   try{
@@ -32,5 +43,5 @@ export async function extractRenewal(env,id){
    if(retry){const recovered=checkedSuggestions(retry,rows);for(const field of missing)if(recovered[field])suggestions[field]=recovered[field];}
   }catch{/* Preserve validated first-pass results if recovery fails. */}
  }
- return {suggestions,estimatedCost,currency:"USD"};
+ return {suggestions,estimatedCost,currency:"USD",missingFields:renewalFields.filter(field=>!(field in suggestions))};
 }
