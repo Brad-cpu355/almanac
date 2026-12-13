@@ -1,3 +1,4 @@
+import { webFileType } from "./vault-web.js";
 import { extractRenewal } from "./renewal-extraction.js";
 import { askVault, vaultBudgetStatus } from "./vault-ai.js";
 import { enqueueVault, vaultId, vaultJobsAvailable } from "./vault-jobs.js";
@@ -165,7 +166,8 @@ export async function handleVault(request,env) {
         category = form.get("category");
         processAI = form.get("processAI") !== "false";
       }
-      if (!(file instanceof File) || !types.has(file.type) || !file.size || file.size > limit)
+      if(file instanceof File && webFileType(file.name)) file=new File([file],file.name,{type:webFileType(file.name)});
+      if (!(file instanceof File) || !(types.has(file.type)||webFileType(file.name)===file.type) || !file.size || file.size > limit)
         return json({error:"Unsupported file or file too large"},400);
       if (category != null && category !== "" && !categories.has(category)) return json({error:"Invalid category"},400);
       if (processAI && !vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
