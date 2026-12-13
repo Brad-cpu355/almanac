@@ -34,9 +34,9 @@ window.renewalCalendarItems=()=>rows.filter(active).flatMap(r=>[
  ...(r.cancellation_deadline?[{date:r.cancellation_deadline,title:"Cancel by: "+r.name,kind:"Cancellation deadline",id:r.id}]:[])
 ]);
 async function refresh(){const token=++generation;try{const data=await api();if(token!==generation)return;rows=data.renewals;status.textContent="";render();}catch(e){if(token!==generation)return;rows=[];render();status.textContent=e.message;}window.refreshRenewalCalendar?.();}
-window.addEventListener("pagehide",()=>{generation++;rows=[];sourceDoc=null;form.querySelector('[data-renew-source]')?.remove();form.reset();form.hidden=true;editing=null;render();window.refreshRenewalCalendar?.();});
+window.addEventListener("pagehide",()=>{generation++;rows=[];sourceDoc=null;form.querySelectorAll('[data-renew-source]').forEach(n=>n.remove());form.reset();form.hidden=true;editing=null;render();window.refreshRenewalCalendar?.();});
 window.addEventListener("pageshow",e=>{if(e.persisted)refresh();});
-function edit(r){editing=r;sourceDoc=null;form.querySelector('[data-renew-source]')?.remove();form.reset();for(const el of form.elements){if(!el.name)continue;if(r&&Object.hasOwn(r,el.name))el.value=r[el.name]??"";}if(r)form.elements.cost.value=r.cost_ore==null?"":r.cost_ore/100;form.hidden=false;form.elements.name.focus();}
+function edit(r){editing=r;sourceDoc=null;form.querySelectorAll('[data-renew-source]').forEach(n=>n.remove());form.reset();for(const el of form.elements){if(!el.name)continue;if(r&&Object.hasOwn(r,el.name))el.value=r[el.name]??"";}if(r)form.elements.cost.value=r.cost_ore==null?"":r.cost_ore/100;form.hidden=false;form.elements.name.focus();}
 async function decision(r,action){if(busy)return;const body={action,expected_updated_at:r.updated_at};if(action==="renewed"){const next=prompt("Next renewal date (YYYY-MM-DD). Leave blank to use recurrence.","");if(next===null)return;if(next)body.renewal_date=next;const deadline=prompt("New cancellation deadline (YYYY-MM-DD). Leave blank if unknown.","");if(deadline===null)return;if(deadline)body.cancellation_deadline=deadline;}else if(!confirm(action==="cancelled"?"Cancel this agreement?":"Mark this agreement complete?"))return;busy=true;try{await api("/"+r.id+"/decision","POST",body);await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}}
 form.onsubmit=async e=>{e.preventDefault();if(busy)return;const b=Object.fromEntries(new FormData(form));for(const k of ["recurrence_months","auto_renew","reminder_days"])b[k]=b[k]===""?null:Number(b[k]);b.cost_ore=b.cost===""?null:Math.round(Number(b.cost)*100);delete b.cost;if(sourceDoc&&!editing)b.document_id=sourceDoc.id;b.cancellation_deadline=b.cancellation_deadline||null;busy=true;try{await api(editing?"/"+editing.id:"",editing?"PUT":"POST",b);form.hidden=true;await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}};
 document.getElementById("renewAdd").onclick=()=>edit(null);
@@ -66,9 +66,28 @@ async function documents(r){
  }
  await load();
 }
-window.createRenewalFromVault=d=>{
+window.createRenewalFromVault=(d,extraction=null)=>{
  document.querySelector('[data-view="renewals"]').click();edit(null);sourceDoc={id:d.id,title:d.title};form.elements.name.value=d.title.slice(0,160);form.elements.visibility.value="private";
  const hint=node("p","Supporting document: "+d.title,"hint");hint.dataset.renewSource="true";form.prepend(hint);
+ if(extraction){
+ const panel=node("section","","renew-card");panel.dataset.renewSource="true";
+ panel.append(node("h3","Review AI suggestions"),node("p","Check each original quotation before applying. Missing terms are not inferred. Estimated extraction cost: $"+Number(extraction.estimatedCost).toFixed(4),"hint"));
+ form.elements.status.value="review";
+ for(const [key,item] of Object.entries(extraction.suggestions)){
+ const field=form.elements.namedItem(key);if(!field)continue;
+ const value=key==="auto_renew"?String(Number(item.value)):String(item.value);
+ if(field.tagName==="SELECT"&&![...field.options].some(o=>o.value===value))continue;
+ const line=node("div","","renew-meta");line.append(node("strong",field.labels?.[0]?.textContent?.trim()||key),node("p",value),node("p",(item.page?"Page "+item.page:"Section "+item.section)+": "+item.quote));
+ line.append(button("Apply suggestion",()=>{field.value=value;}));panel.append(line);
+ }
+ if(!Object.keys(extraction.suggestions).length)panel.append(node("p","No supported terms found. Enter details manually."));
+ form.prepend(panel);
+ }
+ api().then(async data=>{
+ const matches=[];
+ for(const r of data.renewals){try{const links=await api("/"+r.id+"/documents");if(links.documents.some(x=>x.id===d.id))matches.push(r.name);}catch{}}
+ if(sourceDoc?.id===d.id&&hint.isConnected&&matches.length)hint.append(node("p","Possible duplicate — document already linked to: "+matches.join(", "),"renew-warning"));
+ }).catch(()=>{});
 };
 window.refreshRenewals=refresh;
 refresh();
