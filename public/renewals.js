@@ -31,7 +31,8 @@ function render(){
 let generation=0;
 window.renewalCalendarItems=()=>rows.filter(active).flatMap(r=>[
  {date:r.renewal_date,title:"Renewal: "+r.name,kind:"Renewal",id:r.id},
- ...(r.cancellation_deadline?[{date:r.cancellation_deadline,title:"Cancel by: "+r.name,kind:"Cancellation deadline",id:r.id}]:[])
+ ...(r.cancellation_deadline?[{date:r.cancellation_deadline,title:"Cancel by: "+r.name,kind:"Cancellation deadline",id:r.id}]:[]),
+ ...(r.reminder_days>0?[{date:new Date(Date.parse(due(r))-r.reminder_days*86400000).toISOString().slice(0,10),title:"Reminder: "+r.name,kind:"Reminder",id:r.id}]:[])
 ]);
 async function refresh(){const token=++generation;try{const data=await api();if(token!==generation)return;rows=data.renewals;status.textContent="";render();}catch(e){if(token!==generation)return;rows=[];render();status.textContent=e.message;}window.refreshRenewalCalendar?.();}
 window.addEventListener("pagehide",()=>{generation++;rows=[];sourceDoc=null;form.querySelectorAll('[data-renew-source]').forEach(n=>n.remove());form.reset();form.hidden=true;editing=null;render();window.refreshRenewalCalendar?.();});
