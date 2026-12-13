@@ -94,7 +94,7 @@ async function renderPdfPage(bytes,maxSize,pageNumber=1){
   const pdf=await task.promise;const page=await pdf.getPage(pageNumber);
   const base=page.getViewport({scale:1});const viewport=page.getViewport({scale:Math.min(3,maxSize/Math.max(base.width,base.height))});
   const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.ceil(viewport.width));canvas.height=Math.max(1,Math.ceil(viewport.height));
-  await page.render({canvasContext:canvas.getContext("2d"),viewport}).promise;
+  await page.render({canvas,canvasContext:canvas.getContext("2d"),viewport}).promise;
   return {canvas,pages:pdf.numPages};
  }finally{await task.destroy();}
 }
@@ -167,7 +167,7 @@ function render(){
   const content=node("div");content.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start";
   const details=node("div");details.style.minWidth="0";while(card.firstChild)details.append(card.firstChild);
   const thumb=node("button");thumb.type="button";thumb.title="Preview "+d.title;thumb.setAttribute("aria-label",thumb.title);thumb.style.cssText="width:clamp(52px,12vw,120px);min-height:40px;padding:0;border:0;background:transparent;cursor:pointer";
-  const img=node("img");img.alt="";img.style.cssText="width:100%;max-height:150px;object-fit:contain;border-radius:4px";thumb.append(img);thumb.onclick=()=>run(()=>previewVaultImage(d));thumb.loadThumb=async()=>{try{img.src=await imageThumb(d);}catch{thumb.hidden=true;}};content.append(details,thumb);card.append(content);thumbObserver.observe(thumb);
+  const img=node("img");img.alt="";img.style.cssText="width:100%;max-height:150px;object-fit:contain;border-radius:4px";thumb.append(img);thumb.onclick=()=>run(()=>previewVaultImage(d));thumb.loadThumb=async()=>{try{img.src=await imageThumb(d);img.hidden=false;thumb.querySelector("[data-thumb-error]")?.remove();}catch(e){img.hidden=true;if(!thumb.querySelector("[data-thumb-error]")){const fallback=node("span","Preview unavailable");fallback.dataset.thumbError="true";fallback.style.cssText="display:block;font-size:11px;overflow-wrap:anywhere";thumb.append(fallback);}thumb.title="Preview unavailable: "+e.message;thumb.onclick=()=>run(async()=>{await thumb.loadThumb();if(!img.hidden)await previewVaultImage(d);else throw Error(thumb.title);});}};content.append(details,thumb);card.append(content);thumbObserver.observe(thumb);
  }
  const actions=node("div");actions.className="vault-actions";
  actions.append(link(d.id,"Download original"));
