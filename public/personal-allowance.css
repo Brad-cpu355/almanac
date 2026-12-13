@@ -1,0 +1,66 @@
+:root:has(#allowanceManager) {
+  color-scheme: light dark;
+  --page-bg: light-dark(#f0f0ee, #101722);
+  --surface: light-dark(#fff, #192331);
+  --surface-hover: light-dark(#ececec, #263549);
+  --text: light-dark(#2a2a26, #e5ecf6);
+  --border: light-dark(#d5d5d0, #3a4b61);
+  --link: light-dark(#1a5fa0, #9dcaff);
+  background: var(--page-bg);
+  color: var(--text);
+  font: 16px/1.5 system-ui, sans-serif;
+}
+#allowanceManager a { color: var(--link); }
+#allowanceManager {
+  max-width: 48rem;
+  margin: 2rem auto;
+  padding: 0 1rem;
+}
+#allowanceManager form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
+  margin-block: 1rem;
+}
+#allowanceManager label {
+  display: grid;
+  gap: .25rem;
+}
+#allowanceManager :is(input, select, button) {
+  font: inherit;
+  padding: .35rem;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: .25rem;
+}
+#allowanceManager button:not(:disabled):hover { background: var(--surface-hover); }
+#allowanceManager li button {
+  margin-inline-start: .5rem;
+}
+#allowanceManager pre {
+  overflow: auto;
+}
+
+.allowance-balance:not([hidden]) {
+  display: inline-block;
+  padding: .08em .45em;
+  border-radius: .3em;
+}
+.allowance-balance[data-balance="over"] {
+  color: light-dark(#842219, #ffc4bb);
+  background: light-dark(#fbe0db, #562c32);
+}
+.allowance-balance[data-balance="near"] {
+  color: light-dark(#6b4c00, #ffe599);
+  background: light-dark(#fff0ba, #51401a);
+}
+.allowance-balance[data-balance="under"] {
+  color: light-dark(#135434, #a9edc3);
+  background: light-dark(#dff4e7, #213f34);
+}
+#personalAllowance summary .allowance-balance {
+  margin-inline-start: .65rem;
+  font-size: .85rem;
+}

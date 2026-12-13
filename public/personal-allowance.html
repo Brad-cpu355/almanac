@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Personal allowance · Almanac</title>
+<link rel="stylesheet" href="/personal-allowance.css">
+<script type="module" src="/personal-allowance.js"></script>
+<main id="allowanceManager">
+  <p><a href="/">Almanac</a></p>
+  <h1>Personal allowance</h1>
+  <p id="allowanceStatus" role="status"></p>
+  <div id="allowancePrivate" hidden>
+    <p id="allowanceTotals"></p>
+    <form id="allowanceSettings">
+      <label>Monthly allowance (SEK) <input name="monthly" type="number" step="0.01" min="0" max="10000000" required autocomplete="off"></label>
+      <button>Save allowance</button>
+    </form>
+    <h2>Accounts and imports</h2>
+    <form id="allowanceAccount">
+      <label>Account name <input name="name" maxlength="120" required autocomplete="off"></label>
+      <button>Add account</button>
+    </form>
+    <form id="allowanceImport">
+      <label>Account <select name="accountId" required></select></label>
+      <label>Transaction file (CSV or JSON) <input name="file" type="file" accept=".csv,text/csv,.tsv,text/tab-separated-values,.json,application/json" required></label>
+      <button>Import transactions</button>
+    </form>
+    <details>
+      <summary>Transaction file format</summary>
+      <p>Upload up to 500 transactions. CSV accepts commas, semicolons or tabs. Use negative amounts for debits and positive amounts for credits.</p>
+      <pre>Bokföringsdatum;Beskrivning;Belopp
+2026-12-01;Groceries;-123,45</pre>
+      <p>CSV amounts are in SEK unless the column is named <code>amountOre</code>. Include a <code>sourceId</code> column if your export has a stable transaction ID. Without IDs, repeat imports match the date, description, amount and number of identical rows. Export overlapping periods with all rows included.</p>
+      <p>JSON uses integer amounts in öre and requires a stable <code>sourceId</code>.</p>
+      <pre>[{"sourceId":"bank-123","bookedOn":"2026-12-01",
+  "description":"Groceries","amountOre":-12345}]</pre>
+    </details>
+    <h2>Classification rules</h2>
+    <p>Debits count toward spending by default. Rules match part of the description, ignoring case. The longest match wins. Equal-length matches are applied in alphabetical order.</p>
+    <form id="allowanceRule">
+      <label>Description contains <input name="pattern" maxlength="160" required autocomplete="off"></label>
+      <label>Action <select name="include"><option value="false">Exclude debit</option><option value="true">Include debit</option></select></label>
+      <button>Save rule</button>
+    </form>
+    <ul id="allowanceRules"></ul>
+    <h2>Transactions</h2>
+    <p>By default, this list shows the transactions in the current pay cycle, from the 25th through the 24th. Credits reduce net spending.</p>
+    <label><input id="allowanceAllTransactions" type="checkbox"> Show past and excluded transactions</label>
+    <ul id="allowanceTransactions"></ul>
+    <nav aria-label="Transactions">
+      <button id="allowancePrevious" type="button">Previous</button>
+      <button id="allowanceNext" type="button">Next</button>
+    </nav>
+    <h2>Recent import history</h2>
+    <ul id="allowanceImports"></ul>
+  </div>
+</main>
+</html>
