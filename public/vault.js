@@ -187,7 +187,7 @@ function render(){
  if(d.status==="ready"){
   actions.append(button("Extract reminders",async()=>{
    const result=await api("/reminder-extraction","POST",{documentId:d.id});
-   if(!result.kind){alert("No explicit inspection deadline found. Use Create renewal to enter a deadline manually.");return;}
+   if(!result.kind){alert("No explicit inspection deadline or separate annual register fee found. Use Create renewal to enter details manually.");return;}
    window.createRenewalFromVault(d,result);
   }));
   actions.append(button("Extract renewal with AI",async()=>{

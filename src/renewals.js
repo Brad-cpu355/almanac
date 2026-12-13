@@ -1,4 +1,4 @@
-import { vehicleDetails } from "./vault-reminders.js";
+import { standaloneFee,vehicleDetails } from "./vault-reminders.js";
 import { vaultAccess } from "./vault.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
@@ -15,15 +15,18 @@ function validate(b){
  return [visibility,str(b.name,160,true),str(b.provider??"",160),str(b.category??"Other",80,true),renewal,b.recurrence_months==null?null:int(b.recurrence_months,1,120),b.cost_ore==null?null:int(b.cost_ore,0,100000000000),deadline,int(b.reminder_days??30,0,365),b.auto_renew==null?null:int(b.auto_renew,0,1),int(b.renewal_conditional??0,0,1),status,str(b.notes??"",4000)];
 }
 function vehiclePrefix(kind){
+ if(kind==="register_fee")return "Road traffic register fee — ";
  return kind==="inspection"?"Vehicle inspection — ":kind==="tax"?"Vehicle tax — ":null;
 }
 function legacyKind(row){
  // Match the case-insensitive prefix comparison used by SQLite LIKE in vehicleMatches.
  return row.category==="Vehicle" ? ["inspection","tax"].find(k=>row.name.toLowerCase().startsWith(vehiclePrefix(k).toLowerCase())) : null;
 }
-async function documentRegistration(db,id){
+async function documentRegistration(db,id,kind){
  const chunks=await db.prepare("SELECT chunk_text FROM vault_chunks WHERE document_id=?").bind(id).all();
- return vehicleDetails(chunks.results).registration;
+ const vehicle=vehicleDetails(chunks.results);
+ if(kind==="register_fee"&&!standaloneFee(chunks.results,vehicle))return null;
+ return vehicle.registration;
 }
 async function vehicleMatches(db,email,kind,registration){
  const prefix=vehiclePrefix(kind);
@@ -64,7 +67,7 @@ export async function handleRenewals(request,env){
  if(!prefix)return json({error:"Invalid obligation"},400);
  const doc=await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status='ready'").bind(b.document_id).first();
  if(!doc)return json({error:"Document unavailable"},404);
- const registration=await documentRegistration(env.DB,doc.id);
+ const registration=await documentRegistration(env.DB,doc.id,b.kind);
  const matches=registration?await vehicleMatches(env.DB,email,b.kind,registration):[];
  return json({matches});
  }
@@ -80,7 +83,8 @@ export async function handleRenewals(request,env){
  if(!doc)return json({error:"Document unavailable"},404);
  const kind=b.vehicle_kind??legacyKind(b);
  if(kind!=null&&!vehiclePrefix(kind))return json({error:"Invalid obligation"},400);
- const registration=kind?await documentRegistration(env.DB,doc.id):null;
+ const registration=kind?await documentRegistration(env.DB,doc.id,kind):null;
+ if(kind==="register_fee"&&!registration)return json({error:"No separate register fee found for this vehicle"},409);
  if(registration&&(await vehicleMatches(env.DB,email,kind,registration)).length)
    return json({error:"A matching vehicle obligation already exists. Review the existing reminder."},409);
  const guarded=env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at,vehicle_registration,vehicle_kind) SELECT "+Array(19).fill("?").join(",")+" WHERE NOT EXISTS (SELECT 1 FROM renewals r JOIN renewal_documents l ON l.renewal_id=r.id WHERE l.document_id=? AND r.owner_email=? AND r.category=? AND r.renewal_date=? AND r.name=? AND (r.vehicle_kind IS NULL OR ? IS NULL OR r.vehicle_kind=?)) ON CONFLICT DO NOTHING").bind(id,email,...values,now,now,registration,registration?kind:null,b.document_id,email,values[3],values[4],values[1],kind??null,kind??null);
@@ -167,7 +171,7 @@ export async function handleRenewals(request,env){
  if(old.updated_at!==b.expected_updated_at)return json({error:"Agreement changed; refresh and retry"},409);
  const kind=old.vehicle_kind??legacyKind(old)??null;
  if(b.vehicle_kind!=null&&kind!==b.vehicle_kind)return json({error:"Vehicle obligation does not match"},409);
- const registration=kind?await documentRegistration(env.DB,doc.id):null;
+ const registration=kind?await documentRegistration(env.DB,doc.id,kind):null;
  if(kind){
    const matches=registration?await vehicleMatches(env.DB,email,kind,registration):[];
    if(!matches.some(r=>r.id===id)||matches.some(r=>r.id!==id&&r.vehicle_registration))

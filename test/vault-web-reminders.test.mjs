@@ -1,7 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {extractWebText} from "../src/vault-web.js";
-import {inspectionSuggestions,vehicleDetails} from "../src/vault-reminders.js";
+import {inspectionSuggestions,vehicleDetails,extractReminders} from "../src/vault-reminders.js";
+test("fee evidence works with or without inspection and excludes combined tax or conflicting fees",async()=>{
+ const extract=async extra=>{
+  const results=[{chunk_index:0,chunk_text:"Registreringsnummer ABC12X\n"+extra},{chunk_index:1,chunk_text:"Vägtrafikregisteravgift\n\n74 kr"}];
+  return extractReminders({DB:{prepare:()=>({bind:()=>({first:async()=>({status:"ready"}),all:async()=>({results})})})}},"doc");
+ };
+ const only=await extract("Fordonskattepliktigt Nej");
+ assert.equal(only.kind,"register_fee");
+ assert.equal(only.registerFee.section,2);
+ assert.deepEqual(only.suggestions,{});
+ const both=await extract("Besiktigas senast 2028-07-31");
+ assert.equal(both.kind,"inspection");
+ assert.equal(both.registerFee.value,74);
+ for(const extra of ["Årsskatt 1200 kronor","Fordonskattepliktigt Ja","Vägtrafikregisteravgift 80 kr","Registreringsnummer DEF45G"]){
+  assert.equal((await extract(extra)).registerFee,null);
+ }
+});
 test("Transportstyrelsen Word paragraphs yield one trailer inspection and a separate register fee",()=>{
  const deadline="Besiktigas senast\n\n2028-07-31";
  const rows=[
