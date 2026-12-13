@@ -878,7 +878,7 @@
 <form id="renewEditor" hidden><div class="renew-form-grid">
 <label>Agreement name<input name="name" required maxlength="160"></label>
 <label>Provider<input name="provider" maxlength="160"></label>
-<label>Category<input name="category" list="renewCategories" value="Other" required maxlength="80"></label><datalist id="renewCategories"><option>Insurance</option><option>Subscription</option><option>Household services</option><option>Membership</option><option>Financial agreement</option><option>Warranty</option><option>Vehicle</option><option>Other</option></datalist>
+<label>Category<select name="category"><option>Insurance</option><option>Subscription</option><option>Household services</option><option>Membership</option><option>Financial agreement</option><option>Warranty</option><option>Vehicle</option><option selected>Other</option></select></label>
 <label>Visibility<select name="visibility"><option value="private">Private</option><option value="shared">Shared</option></select></label>
 <label>Renewal or expiry date<input type="date" name="renewal_date" required></label>
 <label>Cancellation deadline<input type="date" name="cancellation_deadline"></label>
@@ -2389,7 +2389,7 @@
   }
   function renewalItems(){return UI.filter==="all"&&!UI.categories.length?(window.renewalCalendarItems?.()||[]):[];}
   function openRenewals(){setView("renewals");}
-  function renewalButton(r){var b=document.createElement("button");b.type="button";b.className="month-event"+(r.kind==="Cancellation deadline"?" week-overdue":"");b.textContent=r.date+" · "+r.title;b.style.color=r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)";b.addEventListener("click",openRenewals);return b;}
+  function renewalButton(r){var b=document.createElement("button");b.type="button";b.className="month-event"+(r.kind==="Cancellation deadline"?" week-overdue":"");var marker=document.createElement("span");marker.className="marker";marker.setAttribute("aria-hidden","true");var name=document.createElement("span");name.className="name";name.textContent=r.title;var dates=document.createElement("span");dates.className="dates";dates.textContent=strToDate(r.date).toLocaleDateString("en-GB",{day:"numeric",month:"short"});b.append(marker,name,dates);b.style.setProperty("--event-color",r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)");b.style.color=r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)";b.addEventListener("click",openRenewals);return b;}
   window.refreshRenewalCalendar=function(){refreshCalendar();if(currentDayStr&&!el.dayOverlay.hidden)openDayModal(currentDayStr);};
   function refreshCalendar(){
     renderSearch();
