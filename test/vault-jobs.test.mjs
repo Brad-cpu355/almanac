@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import { handleVault } from "../src/vault.js";
+import { handleVault,validPdfPages } from "../src/vault.js";
 import { askVault } from "../src/vault-ai.js";
 import { consumeVaultJobs, enqueueVault, recoverVaultJobs } from "../src/vault-jobs.js";
 import worker from "../src/worker.js";
@@ -20,6 +20,7 @@ const setup = (t, status = "pending") => {
   if (!t.name.startsWith("category migration")) {
     sql.exec(readFileSync(new URL("../migrations/vault/0009_book_and_health_categories.sql", import.meta.url), "utf8"));
     sql.exec("ALTER TABLE vault_documents ADD COLUMN ai_processing_enabled INTEGER NOT NULL DEFAULT 1 CHECK(ai_processing_enabled IN (0,1))");
+    sql.exec(readFileSync(new URL("../migrations/vault/0015_pdf_ocr.sql",import.meta.url),"utf8"));
   }
   const prepare = query => ({
     bind: (...args) => {
@@ -60,6 +61,17 @@ const setup = (t, status = "pending") => {
   const doc = () => sql.prepare("SELECT * FROM vault_documents WHERE id=?").get(id);
   return {env,sql,queued,vectors,consume,doc};
 };
+
+test("PDF OCR validates page text and preserves page numbers through queue processing",async t=>{
+  for(const invalid of [null,[],[" "],["ok",{}],["a".repeat(120001)]])assert.equal(validPdfPages(invalid),false);
+  const pages=["Native policy details","","OCR premium 2174 SEK"];
+  assert.ok(validPdfPages(pages));
+  const {sql,consume,doc}=setup(t);
+  sql.prepare("UPDATE vault_documents SET file_type='application/pdf',pdf_ocr_pages=?").run(JSON.stringify(pages));
+  await consume();
+  assert.equal(doc().status,"ready");
+  assert.deepEqual(sql.prepare("SELECT page_number,chunk_text FROM vault_chunks ORDER BY chunk_index").all().map(r=>[r.page_number,r.chunk_text]),[[1,pages[0]],[3,pages[2]]]);
+});
 
 test("recovery requeues a legacy stalled note and duplicate deliveries index it once", async t => {
   const {env,sql,queued,vectors,consume,doc} = setup(t,"processing");

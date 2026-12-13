@@ -87,10 +87,13 @@ jobs:
           npx wrangler d1 migrations apply almanac-preview-db --remote --config wrangler.dev.toml
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/allowance/0001_personal_allowance.sql
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --command 'SELECT count(*) FROM allowance_settings; SELECT count(*) FROM allowance_transactions;'
-      - name: Apply and verify vehicle identity and document history
+      - name: Apply and verify vehicle identity, document history and PDF OCR
         if: github.ref == 'refs/heads/feature/vault-household-reminders'
         run: |
+          node --check public/vault-ocr.js
+          test -s public/vendor/ocr/swe.traineddata && test -s public/vendor/ocr/eng.traineddata
           npx wrangler d1 migrations apply almanac-preview-db --remote --config wrangler.dev.toml
+          npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --command 'SELECT pdf_ocr_pages FROM vault_documents LIMIT 0;'
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --command 'SELECT vehicle_registration,vehicle_kind FROM renewals INDEXED BY renewals_vehicle_identity WHERE vehicle_registration IS NOT NULL AND vehicle_kind IS NOT NULL LIMIT 0; SELECT renewal_id,previous_renewal_date,previous_cost_ore,recorded_at,notes FROM renewal_document_updates LIMIT 0;'
       - name: Apply conditional renewal migration
         if: github.ref == 'refs/heads/feature/vault-extraction-reliability'

@@ -8,6 +8,12 @@ import { verifiedAccessEmail } from "./budget-access.js";
 const categories = new Set(["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Books","Health & Medical","Other"]);
 const types = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
 const limit = 10 * 1024 * 1024;
+const pagePayloadLimit=768*1024;
+export function validPdfPages(pages){
+  return Array.isArray(pages) && pages.length>0 && pages.length<=2000 &&
+    pages.every(p=>typeof p==="string") && pages.some(p=>p.trim()) &&
+    pages.reduce((n,p)=>n+p.length+18,0)<=120000;
+}
 const json = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
 const publicDocumentFields = "id,title,category,tags,summary,original_filename,file_type,file_size,uploaded_by,created_at,status,processing_error,ai_processing_enabled";
 
@@ -113,11 +119,19 @@ export async function handleVault(request,env) {
     if (request.method === "POST" && retry && vaultId.test(retry[1])) {
       if (!vaultJobsAvailable(env)) return json({error:"Document processing is unavailable"},503);
       const id = retry[1];
+      let pageData=null;
+      if(request.body){
+        if(Number(request.headers.get("Content-Length")||Infinity)>pagePayloadLimit)return json({error:"OCR result too large"},413);
+        const body=await request.json().catch(()=>null);
+        if(!validPdfPages(body?.pages))return json({error:"Invalid OCR pages"},400);
+        pageData=JSON.stringify(body.pages);
+      }
       const job = await env.DB.prepare(`
         UPDATE vault_documents SET ai_processing_enabled=1,status='pending',processing_attempts=0,processing_due_at=0,
-          processing_error=NULL,processing_token=NULL
-        WHERE id=? AND (status IN ('failed','ready') OR (status='pending' AND ai_processing_enabled=0)) RETURNING id,status
-      `).bind(id).first();
+          processing_error=NULL,processing_token=NULL,pdf_ocr_pages=COALESCE(?,pdf_ocr_pages)
+        WHERE id=? AND (? IS NULL OR file_type='application/pdf')
+          AND (status IN ('failed','ready') OR (status='pending' AND ai_processing_enabled=0)) RETURNING id,status
+      `).bind(pageData,id,pageData).first();
       if (!job) {
         const doc = await env.DB.prepare("SELECT status FROM vault_documents WHERE id=?").bind(id).first();
         return doc ? json({error:"Only ready or failed documents can be reprocessed"},409) : json({error:"Not found"},404);
@@ -153,8 +167,8 @@ export async function handleVault(request,env) {
     }
     if (request.method === "POST" && (path === "/upload" || path === "/note")) {
       const length = Number(request.headers.get("Content-Length"));
-      if (!Number.isFinite(length) || length <= 0 || length > limit + 65536) return json({error:"Invalid upload size"},413);
-      let file, category, processAI=true;
+      if (!Number.isFinite(length) || length <= 0 || length > limit + 65536 + pagePayloadLimit) return json({error:"Invalid upload size"},413);
+      let file, category, processAI=true,pageData=null;
       if (path === "/note") {
         const body = await request.json();
         if (typeof body.text !== "string" || !body.text.trim() || body.text.length > 50000) return json({error:"Invalid note"},400);
@@ -166,6 +180,15 @@ export async function handleVault(request,env) {
         file = form.get("file");
         category = form.get("category");
         processAI = form.get("processAI") !== "false";
+        if(form.has("ocrPages")){
+          const value=form.get("ocrPages");
+          if(!processAI||file?.type!=="application/pdf"||typeof value!=="string"||value.length>pagePayloadLimit)
+            return json({error:"Invalid OCR upload"},400);
+          let pages;
+          try{pages=JSON.parse(value);}catch{}
+          if(!validPdfPages(pages))return json({error:"Invalid OCR pages or document too long"},400);
+          pageData=JSON.stringify(pages);
+        }
       }
       if(file instanceof File && webFileType(file.name)) file=new File([file],file.name,{type:webFileType(file.name)});
       if (!(file instanceof File) || !(types.has(file.type)||webFileType(file.name)===file.type) || !file.size || file.size > limit)
@@ -185,8 +208,8 @@ export async function handleVault(request,env) {
         if(results.length>100) throw new Error("Too many matching-size files to verify");
         for(const existing of results){const object=await env.VAULT_FILES.get(existing.r2_key);if(!object)throw new Error("Existing file unavailable");if(await digest(await object.arrayBuffer())===hash){await env.DB.prepare("DELETE FROM vault_gmail_claims WHERE hash=? AND document_id=?").bind(hash,id).run();return json({error:"Identical document already stored"},409);}}
         await env.VAULT_FILES.put(key,bytes,{httpMetadata:{contentType:file.type},customMetadata:{sha256:hash}});
-        await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected,ai_processing_enabled,status) VALUES (?,?,?,?,?,?,?,?,?,?,?)")
-          .bind(id,filename,key,filename,file.type,file.size,email,category||"Other",Number(Boolean(category)),Number(processAI),processAI?'pending':'failed').run();
+        await env.DB.prepare("INSERT INTO vault_documents (id,title,r2_key,original_filename,file_type,file_size,uploaded_by,category,category_selected,ai_processing_enabled,status,pdf_ocr_pages) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")
+          .bind(id,filename,key,filename,file.type,file.size,email,category||"Other",Number(Boolean(category)),Number(processAI),processAI?'pending':'failed',pageData).run();
       } catch (error) {
         await env.VAULT_FILES.delete(key);
         await env.DB.prepare("DELETE FROM vault_gmail_claims WHERE hash=? AND document_id=?").bind(hash,id).run();

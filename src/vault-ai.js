@@ -58,17 +58,20 @@ export async function ingestVault(env,doc) {
     const object = await env.VAULT_FILES.get(doc.r2_key);
     if (!object) throw new VaultProcessingError(stage, "The original file is missing. Upload it again.", false);
     stage = "extraction";
-    let text;
+    let text,pages;
     if(doc.file_type==="text/plain") text=await object.text();
     else if(["text/html","multipart/related"].includes(doc.file_type)) text=extractWebText(await object.text(),doc.file_type);
-    else if(doc.file_type==="application/pdf"){
+    else if(doc.file_type==="application/pdf" && doc.pdf_ocr_pages){
+      pages=JSON.parse(doc.pdf_ocr_pages);
+      text=pages.join("\n\n");
+    }else if(doc.file_type==="application/pdf"){
       const bytes=new Uint8Array(await object.arrayBuffer());
       const pdf=await getDocumentProxy(bytes);
       try {
         const native=await extractText(pdf,{mergePages:false});
-        const pages=native.text;
+        pages=native.text;
         if(!Array.isArray(pages)||!pages.length)throw new Error("No PDF pages");
-        if(pages.some(p=>!p.trim()))throw new VaultProcessingError(stage,"At least one PDF page has no embedded text. Visual OCR is required.",false);
+        if(pages.some(p=>!p.trim()))throw new VaultProcessingError(stage,"Some pages have no embedded text. Select Run OCR in Vault to read the saved PDF.",false);
         text=pages.map((p,i)=>"### Page "+(i+1)+"\n"+p).join("\n\n");
       } finally {await pdf.destroy();}
     }
@@ -90,8 +93,7 @@ export async function ingestVault(env,doc) {
     const summary=typeof meta?.summary==="string"?meta.summary.slice(0,2000):"";
     const category=categories.includes(meta?.category)?meta.category:"Other";
     const tags=Array.isArray(meta?.tags)?meta.tags.filter(t=>typeof t==="string").slice(0,20).map(t=>t.slice(0,80)):[];
-    const pageSections=doc.file_type==="application/pdf"?text.split(/^### Page (\d+)\n/gm):null;
-    const chunks=pageSections?pageSections.slice(1).flatMap((p,i)=>i%2===0?splitText(pageSections[i+2]).map(chunk=>({text:chunk,page:Number(p)})):[]):splitText(text).map(chunk=>({text:chunk,page:null}));
+    const chunks=pages?pages.flatMap((page,i)=>splitText(page).map(chunk=>({text:chunk,page:i+1}))):splitText(text).map(chunk=>({text:chunk,page:null}));
     for(let i=0;i<chunks.length;i+=8){
       const group = chunks.slice(i, i+8);
       stage = "embedding";

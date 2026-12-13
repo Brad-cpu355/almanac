@@ -205,8 +205,34 @@ function render(){
   actions.append(button("View extracted text",async()=>{const data=await api("/text/"+d.id);const dialog=node("dialog");const close=node("button","Close");close.type="button";close.onclick=()=>dialog.close();dialog.addEventListener("close",()=>dialog.remove());const pre=node("pre",data.sections.map(s=>"Section "+(s.chunk_index+1)+"\n"+s.chunk_text).join("\n\n"));pre.style.whiteSpace="pre-wrap";pre.style.overflowWrap="anywhere";dialog.style.maxWidth="90vw";dialog.style.maxHeight="85vh";dialog.append(node("h3",data.title),close,pre);document.body.append(dialog);dialog.showModal();}));
  }
  actions.append(button("Edit",async()=>{const title=prompt("Title",d.title);if(title===null)return;const value=prompt("Tags (comma separated)",tags.join(", "));if(value===null)return;await api("/documents/"+d.id,"PATCH",{title,tags:value.split(",").map(x=>x.trim()).filter(Boolean)});await load();}));
- if(d.ai_processing_enabled===0)actions.append(button("Process with AI",async()=>{if(confirm("Process this document with AI? This uses your Vault AI budget.")){await api("/retry/"+d.id,"POST");await load();}}));
- if(d.status==="failed"&&d.ai_processing_enabled!==0)actions.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
+ const pdf=d.file_type==="application/pdf";
+ if(pdf&&["failed","ready"].includes(d.status)){
+  actions.append(button("Run OCR",async()=>{
+   if(!confirm("Read this PDF on your device and rebuild its searchable text with AI? The original file and links will be kept."))return;
+   const progress=node("p");progress.setAttribute("role","status");card.append(progress);
+   try{
+    const response=await fetch("/api/vault/files/"+encodeURIComponent(d.id),{cache:"no-store"});
+    if(!response.ok)throw Error("PDF unavailable");
+    const {recognizePdf}=await import("./vault-ocr.js");
+    const pages=await recognizePdf(await response.blob(),message=>progress.textContent=message);
+    await api("/retry/"+d.id,"POST",{pages});
+    await load();
+   }catch(error){progress.textContent=error.message||"OCR failed. Please retry.";throw error;}
+  }));
+ }
+ if(d.ai_processing_enabled===0)actions.append(button("Process with AI",async()=>{
+  if(!confirm("Process this document with AI? This uses your Vault AI budget."))return;
+  let body;
+  if(pdf){
+   const response=await fetch("/api/vault/files/"+encodeURIComponent(d.id),{cache:"no-store"});
+   if(!response.ok)throw Error("PDF unavailable");
+   const file=await response.blob(),{inspectPdf,recognizePdf}=await import("./vault-ocr.js");
+   const inspection=await inspectPdf(file);
+   if(inspection.scans.length)body={pages:await recognizePdf(file,message=>status.textContent=message,inspection)};
+  }
+  await api("/retry/"+d.id,"POST",body);await load();
+ }));
+ if(d.status==="failed"&&d.ai_processing_enabled!==0&&!(pdf&&/embedded text|OCR/i.test(d.processing_error)))actions.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
  actions.append(button("Delete",async()=>{if(confirm("Delete this document permanently?")){await api("/documents/"+d.id,"DELETE");await load();}}));
  card.append(actions);list.append(card);
  }
@@ -302,6 +328,7 @@ function chooseFile(photo){
  else field.removeAttribute("capture");
  $("vaultFileLabel").textContent=photo?"Photo up to 10 MB":"File up to 10 MB";
  field.value="";
+ pdfHint.textContent="";
  field.click();
 }
 $("vaultTakePhoto").onclick=()=>chooseFile(true);
@@ -319,11 +346,45 @@ function openNote(){
 $("vaultQuickNote").onclick=openNote;
 $("vaultFilter").oninput=render;$("vaultCategory").onchange=render;
 const uploadAI=aiChoice(),noteAI=aiChoice();
+const pdfHint=node("p");pdfHint.setAttribute("role","status");
+$("vaultFile").after(pdfHint);
+let pdfCheck;
+$("vaultFile").onchange=()=>{
+ const file=$("vaultFile").files[0];
+ pdfHint.textContent="";pdfCheck=null;
+ if(file?.type!=="application/pdf")return;
+ pdfHint.textContent="Checking PDF pages for embedded text…";
+ const check=pdfCheck={file};
+ check.result=import("./vault-ocr.js").then(m=>m.inspectPdf(file)).then(info=>{
+  if(check===pdfCheck)pdfHint.textContent=info.scans.length
+   ? info.scans.length+" of "+info.pages.length+" pages have little or no embedded text. Process with AI will run OCR on this device before upload."
+   : "Embedded text found on all "+info.pages.length+" pages. No OCR needed.";
+  return info;
+ }).catch(error=>{
+  if(check===pdfCheck)pdfHint.textContent="PDF check failed. "+error.message;
+  return null;
+ });
+};
 $("vaultUpload").prepend(uploadAI.label);$("vaultNote").prepend(noteAI.label);
 $("vaultUpload").onsubmit=e=>{e.preventDefault();run(async()=>{
  const form=new FormData(e.target);form.set("processAI",String((uploadAI.check.value==="ai")));
+ const file=$("vaultFile").files[0];
+ if(file?.type==="application/pdf"&&form.get("processAI")==="true"){
+  if(pdfCheck?.file!==file)$("vaultFile").onchange();
+  const inspection=await pdfCheck.result;
+  if(!inspection)throw Error("Could not read the PDF. Check that it is unlocked, or choose Store only.");
+  if(inspection.scans.length){
+   const {recognizePdf}=await import("./vault-ocr.js");
+   try{
+    const pages=await recognizePdf(file,message=>pdfHint.textContent=message,inspection);
+    form.set("ocrPages",JSON.stringify(pages));
+    pdfHint.textContent="OCR complete. Uploading the original PDF and searchable text…";
+   }catch(error){pdfHint.textContent=error.message||"OCR failed. Please retry.";throw error;}
+  }
+ }
  let job;try{job=await api("/upload","POST",form);}catch(e){if(/Identical document already stored|Identical document already stored or upload in progress/i.test(e.message)){const warning=node("dialog");warning.style.cssText="background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:20px;width:min(420px,90vw);box-sizing:border-box";const close=node("button","OK");close.type="button";close.className="btn btn-ghost";close.onclick=()=>warning.close();warning.append(node("h3","Duplicate document"),node("p","An identical document already exists in the Vault or is currently being uploaded. No additional copy was stored."),close);warning.addEventListener("close",()=>warning.remove());document.body.append(warning);warning.showModal();return;}throw e;}
  recentUpload={...job,title:form.get("file").name};
+ pdfCheck=null;pdfHint.textContent="";
  showRecent();
  e.target.reset();
  for(const choice of [uploadAI,noteAI]){choice.check.value="ai";choice.check.onchange();}

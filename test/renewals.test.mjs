@@ -112,6 +112,29 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
    const legacyLinks=await (await call(a,"/"+legacy+"/documents")).json();
    assert.deepEqual(legacyLinks.documents.map(d=>d.id).sort(),[other,revised].sort());
  });
+ await t.test("two registrations with identical names cannot update each other's reminders",async()=>{
+   const makeDoc=reg=>{
+     const doc=crypto.randomUUID();
+     sql.prepare("INSERT INTO vault_documents VALUES (?,?,?)").run(doc,"QA","ready");
+     sql.prepare("INSERT INTO vault_chunks VALUES (?,?)").run(doc,"Registreringsnummer: "+reg);
+     return doc;
+   };
+   for(const vehicle_kind of ["inspection","tax"]){
+     const body={...record,name:"Same vehicle title",vehicle_kind};
+     const first=await create(a,{...body,document_id:makeDoc("QXA71K")});
+     const second=await create(a,{...body,document_id:makeDoc("QXB72K")});
+     const get=async id=>(await list(a)).find(r=>r.id===id);
+     const before=await get(second),document_id=makeDoc("QXA71K");
+     const update={...body,document_id,vehicle_registration:"QXB72K",renewal_date:"2028-07-01",cost_ore:217400};
+     const matches=await (await call(a,"/vehicle-match","POST",{kind:vehicle_kind,document_id})).json();
+     assert.deepEqual(matches.matches.map(r=>r.id),[first]);
+     assert.equal((await call(a,"/"+second,"PUT",{...update,expected_updated_at:before.updated_at})).status,409);
+     assert.equal((await call(a,"/"+first,"PUT",{...update,expected_updated_at:(await get(first)).updated_at})).status,200);
+     assert.deepEqual(await get(second),before);
+     assert.equal((await (await call(a,"/"+second+"/documents")).json()).documents.length,1);
+     assert.deepEqual((await (await call(a,"/"+second+"/history")).json()).history,[]);
+   }
+ });
  await t.test("legacy tax title matching and updates agree on case and retain prior history",async()=>{
    const id=await create(a,{...record,category:"Vehicle",name:"Vehicle Tax — qzx82k"});
    const get=async()=> (await list(a)).find(r=>r.id===id);
