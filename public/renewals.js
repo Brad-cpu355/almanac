@@ -25,7 +25,8 @@ function render(){
  const actions=node("div","","renew-actions");
  if(r.is_owner){actions.append(button("Edit",()=>edit(r)));if(active(r))actions.append(button("Renew",()=>decision(r,"renewed")),button("Cancel agreement",()=>decision(r,"cancelled")),button("Complete",()=>decision(r,"completed")));}
  actions.append(button("Documents",()=>documents(r)));
- actions.append(button("History",async()=>{try{const data=await api("/"+r.id+"/history");const panel=node("div","","renew-meta");for(const h of data.history)panel.append(node("p",(h.action==="document_update"?"Updated from document":h.action)+" · "+new Date(h.recorded_at).toLocaleString()+" · Previous date: "+displayDate(h.previous_renewal_date)+(h.previous_cost_ore==null?"":" · "+money(h.previous_cost_ore))));if(!data.history.length)panel.textContent="No history yet.";card.append(panel);}catch(e){status.textContent=e.message;}}));card.append(actions);list.append(card);
+ const panel=node("div","","renew-meta");panel.hidden=true;
+ actions.append(button("History",async()=>{if(!panel.hidden){panel.hidden=true;return;}try{const data=await api("/"+r.id+"/history");panel.replaceChildren();panel.hidden=false;for(const h of data.history)panel.append(node("p",(h.action==="document_update"?"Updated from document":h.action)+" · "+new Date(h.recorded_at).toLocaleString()+" · Previous date: "+displayDate(h.previous_renewal_date)+(h.previous_cost_ore==null?"":" · "+money(h.previous_cost_ore))));if(!data.history.length)panel.textContent="No history yet.";}catch(e){status.textContent=e.message;}}));card.append(actions,panel);list.append(card);
  }
 }
 let generation=0;
