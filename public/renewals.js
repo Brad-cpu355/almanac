@@ -77,7 +77,7 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  const field=form.elements.namedItem(key);if(!field)continue;
  const value=key==="auto_renew"?String(Number(item.value)):String(item.value);
  if(field.tagName==="SELECT"&&![...field.options].some(o=>o.value===value))continue;
- const line=node("div","","renew-meta");line.append(node("strong",field.labels?.[0]?.textContent?.trim()||key),node("p",value),node("p",(item.page?"Page "+item.page:"Section "+item.section)+": "+item.quote));
+ const line=node("div","","renew-meta");line.append(node("strong",({name:"Agreement name",provider:"Provider",category:"Category",renewal_date:"Renewal or expiry date",cancellation_deadline:"Cancellation deadline",cost:"Cost (SEK)",recurrence_months:"Repeat every (months)",auto_renew:"Automatic renewal"})[key]||key),node("p",value),node("p",(item.page?"Page "+item.page:"Section "+item.section)+": "+item.quote));
  line.append(button("Apply suggestion",()=>{field.value=value;}));panel.append(line);
  }
  if(!Object.keys(extraction.suggestions).length)panel.append(node("p","No supported terms found. Enter details manually."));
