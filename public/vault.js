@@ -185,6 +185,13 @@ function render(){
   const footer=node("div");footer.style.cssText="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;border-top:1px solid var(--line);padding-top:12px;margin-top:16px";const emailAction=dialog.querySelector("a");if(emailAction){emailAction.style.cssText="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:40px";footer.append(emailAction);}close.style.cssText="display:inline-flex;align-items:center;justify-content:center;min-height:40px";footer.append(close);dialog.append(footer);document.body.append(dialog);dialog.showModal();
  }));
  if(d.status==="ready"){
+  actions.append(button("Extract renewal with AI",async()=>{
+   if(!confirm("Extract agreement terms using your Vault AI budget? Nothing will be saved until you review and save the agreement."))return;
+   const result=await api("/renewal-extraction","POST",{documentId:d.id});
+   await refreshAiBudget();
+   if(!window.createRenewalFromVault)throw Error("Renewals unavailable");
+   window.createRenewalFromVault(d,result);
+  }));
   const ask=node("button","Ask about this document");
   ask.type="button";ask.className="btn btn-ghost";
   ask.onclick=()=>{showView("ask");$("vaultAskDocument").value=d.id;$("vaultQuestion").focus();};
