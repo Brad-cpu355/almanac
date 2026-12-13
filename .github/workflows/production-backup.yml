@@ -25,19 +25,11 @@ jobs:
         run: |
           umask 077
           mkdir -p "$RUNNER_TEMP/almanac-backup"
-          npx wrangler d1 export almanac-db --remote --config wrangler.toml --output "$RUNNER_TEMP/almanac-backup/production.sql"
+          npx wrangler d1 export almanac-db --remote --config wrangler.toml --output "$RUNNER_TEMP/almanac-backup/production.sql" > "$RUNNER_TEMP/d1-export.log" 2>&1 || { echo "D1 export failed"; exit 1; }
           test -s "$RUNNER_TEMP/almanac-backup/production.sql"
       - name: Verify database export locally
         run: |
-          python - <<'PY'
-          import sqlite3, os, pathlib
-          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"almanac-backup"
-          db=sqlite3.connect(":memory:")
-          db.executescript((p/"production.sql").read_text())
-          assert db.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
-          assert db.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]>0
-          print("Export restored in memory; integrity check passed.")
-          PY
+          python scripts/verify-d1-export.py "$RUNNER_TEMP/almanac-backup/production.sql"
       - name: Export and verify production R2 objects
         run: |
           umask 077
@@ -107,6 +99,6 @@ jobs:
           retention-days: 30
       - name: Remove plaintext export
         if: always()
-        run: rm -rf "$RUNNER_TEMP/almanac-backup"
+        run: rm -rf "$RUNNER_TEMP/almanac-backup" "$RUNNER_TEMP/d1-export.log"
 
 # Pre-release backup for Vault AI cost optimisation.
