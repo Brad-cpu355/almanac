@@ -17,7 +17,10 @@ const setup = (t, status = "pending") => {
     VALUES(?, 'Note.txt','vault/file','text/plain',10,'test@example.com',?)`).run(id,status);
   sql.exec(readFileSync(new URL("../migrations/vault/0005_processing_jobs.sql", import.meta.url), "utf8"));
   sql.exec(readFileSync(new URL("../migrations/vault/0008_selected_category.sql", import.meta.url), "utf8"));
-  sql.exec("ALTER TABLE vault_documents ADD COLUMN ai_processing_enabled INTEGER NOT NULL DEFAULT 1 CHECK(ai_processing_enabled IN (0,1))");
+  if (!t.name.startsWith("category migration")) {
+    sql.exec(readFileSync(new URL("../migrations/vault/0009_book_and_health_categories.sql", import.meta.url), "utf8"));
+    sql.exec("ALTER TABLE vault_documents ADD COLUMN ai_processing_enabled INTEGER NOT NULL DEFAULT 1 CHECK(ai_processing_enabled IN (0,1))");
+  }
   const prepare = query => ({
     bind: (...args) => {
       const stmt = sql.prepare(query);
@@ -291,7 +294,6 @@ test("authenticated development task links persist, deduplicate, and reject cros
     assert.deepEqual((await inventory()).storage,{files:0,bytes:0});
   });
   await t.test("book inventory is complete and counts files once across AI settings",async()=>{
-    sql.exec(readFileSync(new URL("../migrations/vault/0009_book_and_health_categories.sql", import.meta.url), "utf8"));
     const insert = sql.prepare(`
       INSERT INTO vault_documents(id,title,category,r2_key,file_type,file_size,uploaded_by,status)
       VALUES (?,?,?,?,'image/png',1,'test@example.com',?)
@@ -354,7 +356,6 @@ test("category migration preserves document records, search chunks, and cascadin
 
 test("Vault indexes a book screenshot and assigns the Books category", async t => {
   const {env,sql,vectors,consume,doc} = setup(t);
-  sql.exec(readFileSync(new URL("../migrations/vault/0009_book_and_health_categories.sql", import.meta.url), "utf8"));
   sql.exec("UPDATE vault_documents SET file_type='image/png', original_filename='screenshot.png'");
   env.VAULT_FILES.get = async () => ({arrayBuffer:async () => new Uint8Array([1,2,3]).buffer});
   env.AI.toMarkdown = async ([file]) => {
