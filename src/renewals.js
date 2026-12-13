@@ -36,7 +36,9 @@ export async function handleRenewals(request,env){
  if(vaultEmail!==email)return json({error:"Forbidden"},403);
  const doc=await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status!='deleting'").bind(b.document_id).first();
  if(!doc)return json({error:"Document unavailable"},404);
- await env.DB.batch([insert,env.DB.prepare("INSERT INTO renewal_documents (renewal_id,document_id,linked_at) VALUES (?,(SELECT id FROM vault_documents WHERE id=? AND status!='deleting'),?)").bind(id,b.document_id,now)]);
+ const guarded=env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at) SELECT "+Array(17).fill("?").join(",")+" WHERE NOT EXISTS (SELECT 1 FROM renewals r JOIN renewal_documents l ON l.renewal_id=r.id WHERE l.document_id=? AND r.owner_email=? AND r.category=? AND r.renewal_date=? AND r.name=?)").bind(id,email,...values,now,now,b.document_id,email,values[3],values[4],values[1]);
+ const results=await env.DB.batch([guarded,env.DB.prepare("INSERT INTO renewal_documents (renewal_id,document_id,linked_at) SELECT id,?,? FROM renewals WHERE id=?").bind(b.document_id,now,id)]);
+ if(!results[0].meta.changes)return json({error:"An identical reminder or renewal already exists for this document"},409);
  }else await insert.run();
  return json({id},201);
  }
