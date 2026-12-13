@@ -1,3 +1,4 @@
+import { extractRenewal } from "./renewal-extraction.js";
 import { askVault, vaultBudgetStatus } from "./vault-ai.js";
 import { enqueueVault, vaultId, vaultJobsAvailable } from "./vault-jobs.js";
 import { verifiedAccessEmail } from "./budget-access.js";
@@ -52,6 +53,14 @@ export async function handleVault(request,env) {
   try {
     const path = url.pathname.slice("/api/vault".length);
     if(request.method==="GET" && path==="/ai-budget") return json(await vaultBudgetStatus(env));
+    if(request.method==="POST" && path==="/renewal-extraction"){
+      const body=await request.json();
+      if(typeof body.documentId!=="string"||!vaultId.test(body.documentId))return json({error:"Invalid document"},400);
+      const allowed=new Set((env.RENEWALS_ALLOWED_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()));
+      if(!allowed.has(email))return json({error:"Forbidden"},403);
+      const result=await extractRenewal(env,body.documentId);
+      return json(result,result.status||200);
+    }
     if (request.method === "POST" && path === "/ask") {
       const body = await request.json();
       if (typeof body.question !== "string" || !body.question.trim() || body.question.length > 2000) return json({error:"Invalid question"},400);
