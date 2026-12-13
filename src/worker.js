@@ -1,3 +1,4 @@
+import { handleRenewals } from "./renewals.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 import { handleVault, vaultAccess } from "./vault.js";
 import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueueVault } from "./vault-jobs.js";
@@ -49,6 +50,7 @@ export default {
     if (["/api/vault/gmail/check","/api/vault/gmail/import","/api/vault/gmail/preview"].includes(url.pathname)) return checkVaultGmail(request, env, url);
     if (url.pathname === "/api/vault/gmail/search") return searchVaultGmail(request, env, url);
     if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);
+    if (url.pathname === "/api/renewals" || url.pathname.startsWith("/api/renewals/")) return handleRenewals(request, env);
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
       try {
