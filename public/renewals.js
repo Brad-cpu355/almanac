@@ -70,11 +70,28 @@ async function documents(r){
 window.createRenewalFromVault=(d,extraction=null)=>{
  document.querySelector('[data-view="renewals"]').click();edit(null);sourceDoc={id:d.id,title:d.title};form.elements.name.value=d.title.slice(0,160);form.elements.visibility.value="private";
  const hint=node("p","Supporting document: "+d.title,"hint");hint.dataset.renewSource="true";form.prepend(hint);
+ if(extraction?.vehicle?.registration && extraction.vehicle.month && extraction.vehicle.tax!==null && extraction.vehicle.fee!==null && extraction.kind!=="tax"){
+ const v=extraction.vehicle;
+ const choice=node("div","","renew-actions");choice.dataset.renewSource="true";
+ choice.append(button("Review vehicle tax",()=>window.createRenewalFromVault(d,{...extraction,kind:"tax",suggestions:{}})));form.prepend(choice);
+ }
  if(extraction){
  const panel=node("section","","renew-card");panel.dataset.renewSource="true";
  panel.append(node("h3",extraction.kind==="inspection"?"Review inspection deadline":"Review AI suggestions"),node("p",extraction.kind==="inspection"?"Check the official deadline against the quotation, apply it and save. No automatic recurrence.":"Check each original quotation before applying. Missing terms are not inferred. Estimated extraction cost: $"+Number(extraction.estimatedCost).toFixed(4),"hint"));
+ if(extraction.kind==="tax"){
+ const v=extraction.vehicle;
+ const months=["JANUARI","FEBRUARI","MARS","APRIL","MAJ","JUNI","JULI","AUGUSTI","SEPTEMBER","OKTOBER","NOVEMBER","DECEMBER"];
+ const m=months.indexOf(v.month),now=today(),y=Number(now.slice(0,4));
+ let date=new Date(Date.UTC(y,m-1,1)).toISOString().slice(0,10);
+ if(date<now)date=new Date(Date.UTC(y+1,m-1,1)).toISOString().slice(0,10);
+ panel.replaceChildren(node("h3","Review vehicle tax"),node("p","Registration: "+v.registration+" · Annual tax: "+v.tax+" SEK · Register fee: "+v.fee+" SEK · Payment month: "+v.month),node("p","Planning reminder only; official payment deadline unknown.","hint"));
+ form.elements.name.value="Vehicle tax — "+v.registration;
+ form.elements.category.value="Vehicle";form.elements.renewal_date.value=date;
+ form.elements.cost.value=v.tax+v.fee;form.elements.recurrence_months.value="12";form.elements.reminder_days.value="0";
+ form.elements.notes.value="Planning reminder, not official payment deadline. Payment month: "+v.month+". Annual tax "+v.tax+" SEK; register fee "+v.fee+" SEK.";
+ }
  if(extraction.kind==="inspection"){
- form.elements.name.value="Vehicle inspection — "+d.title.slice(0,130);
+ form.elements.name.value="Vehicle inspection — "+(extraction.vehicle?.registration||d.title.slice(0,130));
  form.elements.category.value="Vehicle";
  form.elements.recurrence_months.value="";
  form.elements.auto_renew.value="0";
