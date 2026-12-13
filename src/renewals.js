@@ -1,3 +1,4 @@
+import { vehicleDetails } from "./vault-reminders.js";
 import { vaultAccess } from "./vault.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
@@ -36,9 +37,20 @@ export async function handleRenewals(request,env){
  if(vaultEmail!==email)return json({error:"Forbidden"},403);
  const doc=await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status!='deleting'").bind(b.document_id).first();
  if(!doc)return json({error:"Document unavailable"},404);
- const guarded=env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at) SELECT "+Array(17).fill("?").join(",")+" WHERE NOT EXISTS (SELECT 1 FROM renewals r JOIN renewal_documents l ON l.renewal_id=r.id WHERE l.document_id=? AND r.owner_email=? AND r.category=? AND r.renewal_date=? AND r.name=?)").bind(id,email,...values,now,now,b.document_id,email,values[3],values[4],values[1]);
+ let vehicleGuard="",vehicleArgs=[];
+ const kind=values[3]==="Vehicle"&&values[1].startsWith("Vehicle inspection — ")?"Vehicle inspection — ":values[3]==="Vehicle"&&values[1].startsWith("Vehicle tax — ")?"Vehicle tax — ":null;
+ if(kind){
+ const chunks=await env.DB.prepare("SELECT chunk_text FROM vault_chunks WHERE document_id=?").bind(b.document_id).all();
+ const registration=vehicleDetails(chunks.results).registration;
+ if(registration){
+ values[1]=kind+registration;
+ vehicleGuard=" AND NOT EXISTS (SELECT 1 FROM renewals WHERE owner_email=? AND category='Vehicle' AND name=?)";
+ vehicleArgs=[email,values[1]];
+ }
+ }
+ const guarded=env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at) SELECT "+Array(17).fill("?").join(",")+" WHERE NOT EXISTS (SELECT 1 FROM renewals r JOIN renewal_documents l ON l.renewal_id=r.id WHERE l.document_id=? AND r.owner_email=? AND r.category=? AND r.renewal_date=? AND r.name=?)"+vehicleGuard).bind(id,email,...values,now,now,b.document_id,email,values[3],values[4],values[1],...vehicleArgs);
  const results=await env.DB.batch([guarded,env.DB.prepare("INSERT INTO renewal_documents (renewal_id,document_id,linked_at) SELECT id,?,? FROM renewals WHERE id=?").bind(b.document_id,now,id)]);
- if(!results[0].meta.changes)return json({error:"An identical reminder or renewal already exists for this document"},409);
+ if(!results[0].meta.changes)return json({error:"A matching vehicle obligation or document reminder already exists. Edit the existing agreement instead."},409);
  }else await insert.run();
  return json({id},201);
  }
