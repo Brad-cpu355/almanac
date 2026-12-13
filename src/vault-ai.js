@@ -1,3 +1,4 @@
+import { extractWebText } from "./vault-web.js";
 import { extractText, getDocumentProxy } from "unpdf";
 import { advancedAnswer, vaultBudgetStatus } from "./vault-ai-budget.js";
 export { advancedAnswer, vaultBudgetStatus } from "./vault-ai-budget.js";
@@ -59,6 +60,7 @@ export async function ingestVault(env,doc) {
     stage = "extraction";
     let text;
     if(doc.file_type==="text/plain") text=await object.text();
+    else if(["text/html","multipart/related"].includes(doc.file_type)) text=extractWebText(await object.text(),doc.file_type);
     else if(doc.file_type==="application/pdf"){
       const bytes=new Uint8Array(await object.arrayBuffer());
       const pdf=await getDocumentProxy(bytes);
