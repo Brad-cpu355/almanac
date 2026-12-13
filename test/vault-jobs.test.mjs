@@ -62,6 +62,36 @@ const setup = (t, status = "pending") => {
   return {env,sql,queued,vectors,consume,doc};
 };
 
+function pdfWithTrailingPage(content){
+  const stream=text=>"<< /Length "+text.length+" >>\nstream\n"+text+"\nendstream";
+  const objects=[
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 612 792] >>",
+    "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    stream("BT /F1 12 Tf 50 700 Td (Test insurance policy with native text) Tj ET"),
+    stream(content)
+  ];
+  let data="%PDF-1.4\n",xref="xref\n0 8\n0000000000 65535 f \n";
+  objects.forEach((obj,i)=>{
+    xref+=String(data.length).padStart(10,"0")+" 00000 n \n";
+    data+=(i+1)+" 0 obj\n"+obj+"\nendobj\n";
+  });
+  return new Blob([data,xref,"trailer\n<< /Size 8 /Root 1 0 R >>\nstartxref\n"+data.length+"\n%%EOF"]);
+}
+test("native PDF processing skips a blank final page but never discards visible content",async t=>{
+  for(const [content,status] of [["q Q","ready"],["q 10 10 100 100 re f Q","failed"]]){
+    const {sql,env,consume,doc}=setup(t);
+    sql.exec("UPDATE vault_documents SET file_type='application/pdf'");
+    env.VAULT_FILES.get=async()=>pdfWithTrailingPage(content);
+    await consume();
+    assert.equal(doc().status,status);
+    if(status==="failed")assert.match(doc().processing_error,/Run OCR/);
+    else assert.equal(sql.prepare("SELECT page_number FROM vault_chunks").get().page_number,1);
+  }
+});
+
 test("PDF OCR validates page text and preserves page numbers through queue processing",async t=>{
   for(const invalid of [null,[],[" "],["ok",{}],["a".repeat(120001)]])assert.equal(validPdfPages(invalid),false);
   const pages=["Native policy details","","OCR premium 2174 SEK"];

@@ -359,8 +359,9 @@ $("vaultFile").onchange=()=>{
   if(check===pdfCheck){
    const count=info.pages.length;
    pdfHint.textContent=info.scans.length
-    ? (count===1?"This page has":info.scans.length+" of "+count+" pages have")+" little or no embedded text. Process with AI will run OCR on this device before upload."
-    : "Embedded text found "+(count===1?"on this page":"on all "+count+" pages")+". No OCR needed.";
+    ? "Pages needing OCR: "+info.scans.length+" of "+count+". Process with AI will read these on this device before upload."
+    : "Embedded text found. No OCR needed.";
+   if(info.blanks.length)pdfHint.textContent+=" Blank pages skipped: "+info.blanks.join(", ")+".";
   }
   return info;
  }).catch(error=>{

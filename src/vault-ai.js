@@ -1,5 +1,5 @@
 import { extractWebText } from "./vault-web.js";
-import { extractText, getDocumentProxy } from "unpdf";
+import { extractText, getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import { advancedAnswer, vaultBudgetStatus } from "./vault-ai-budget.js";
 export { advancedAnswer, vaultBudgetStatus } from "./vault-ai-budget.js";
 const embeddingModel = "@cf/baai/bge-m3";
@@ -71,7 +71,15 @@ export async function ingestVault(env,doc) {
         const native=await extractText(pdf,{mergePages:false});
         pages=native.text;
         if(!Array.isArray(pages)||!pages.length)throw new Error("No PDF pages");
-        if(pages.some(p=>!p.trim()))throw new VaultProcessingError(stage,"Some pages have no embedded text. Select Run OCR in Vault to read the saved PDF.",false);
+        const {OPS}=await getResolvedPDFJS();
+        for(const [index,pageText] of pages.entries()){
+          if(pageText.trim())continue;
+          const page=await pdf.getPage(index+1);
+          const {fnArray}=await page.getOperatorList();
+          if(fnArray.some(op=>op!==OPS.save&&op!==OPS.restore))
+            throw new VaultProcessingError(stage,"Some pages have no embedded text. Select Run OCR in Vault to read the saved PDF.",false);
+        }
+        if(!pages.some(p=>p.trim()))throw new VaultProcessingError(stage,"The PDF contains only blank pages.",false);
         text=pages.map((p,i)=>"### Page "+(i+1)+"\n"+p).join("\n\n");
       } finally {await pdf.destroy();}
     }
