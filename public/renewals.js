@@ -131,6 +131,9 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  }));panel.prepend(comparison);
  }
  }).catch(e=>{if(panel.isConnected)panel.append(node("p",e.message,"renew-warning"));});
+ // A single vehicle notice can support both tax and inspection. The match
+ // above already checks the registration and the selected obligation.
+ if(extraction.vehicle?.registration)return;
  }
  }
  api().then(async data=>{
