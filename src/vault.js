@@ -1,3 +1,4 @@
+import { extractReminders } from "./vault-reminders.js";
 import { webFileType } from "./vault-web.js";
 import { extractRenewal } from "./renewal-extraction.js";
 import { askVault, vaultBudgetStatus } from "./vault-ai.js";
@@ -54,12 +55,12 @@ export async function handleVault(request,env) {
   try {
     const path = url.pathname.slice("/api/vault".length);
     if(request.method==="GET" && path==="/ai-budget") return json(await vaultBudgetStatus(env));
-    if(request.method==="POST" && path==="/renewal-extraction"){
+    if(request.method==="POST" && ["/renewal-extraction","/reminder-extraction"].includes(path)){
       const body=await request.json();
       if(typeof body.documentId!=="string"||!vaultId.test(body.documentId))return json({error:"Invalid document"},400);
       const allowed=new Set((env.RENEWALS_ALLOWED_EMAILS||"").split(",").map(x=>x.trim().toLowerCase()));
       if(!allowed.has(email))return json({error:"Forbidden"},403);
-      const result=await extractRenewal(env,body.documentId);
+      const result=await (path==="/reminder-extraction"?extractReminders:extractRenewal)(env,body.documentId);
       return json(result,result.status||200);
     }
     if (request.method === "POST" && path === "/ask") {
