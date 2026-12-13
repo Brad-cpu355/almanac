@@ -1,6 +1,6 @@
 (()=>{
 const root=document.getElementById("view-renewals"), form=document.getElementById("renewEditor"), list=document.getElementById("renewList"), status=document.getElementById("renewStatus"), badge=document.getElementById("renewBadge");
-let rows=[],editing=null,busy=false;
+let rows=[],editing=null,busy=false,sourceDoc=null;
 const node=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
 const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const days=d=>Math.round((Date.parse(d)-Date.parse(today()))/86400000);
@@ -24,6 +24,7 @@ function render(){
  if(r.notes)card.append(node("p",r.notes,"renew-meta"));
  const actions=node("div","","renew-actions");
  if(r.is_owner){actions.append(button("Edit",()=>edit(r)));if(active(r))actions.append(button("Renew",()=>decision(r,"renewed")),button("Cancel agreement",()=>decision(r,"cancelled")),button("Complete",()=>decision(r,"completed")));}
+ actions.append(button("Documents",()=>documents(r)));
  actions.append(button("History",async()=>{try{const data=await api("/"+r.id+"/history");const panel=node("div","","renew-meta");for(const h of data.history)panel.append(node("p",h.action+" · "+h.previous_renewal_date+(h.previous_cost_ore==null?"":" · "+money(h.previous_cost_ore))));if(!data.history.length)panel.textContent="No history yet.";card.append(panel);}catch(e){status.textContent=e.message;}}));card.append(actions);list.append(card);
  }
 }
@@ -33,14 +34,42 @@ window.renewalCalendarItems=()=>rows.filter(active).flatMap(r=>[
  ...(r.cancellation_deadline?[{date:r.cancellation_deadline,title:"Cancel by: "+r.name,kind:"Cancellation deadline",id:r.id}]:[])
 ]);
 async function refresh(){const token=++generation;try{const data=await api();if(token!==generation)return;rows=data.renewals;status.textContent="";render();}catch(e){if(token!==generation)return;rows=[];render();status.textContent=e.message;}window.refreshRenewalCalendar?.();}
-window.addEventListener("pagehide",()=>{generation++;rows=[];form.reset();form.hidden=true;editing=null;render();window.refreshRenewalCalendar?.();});
+window.addEventListener("pagehide",()=>{generation++;rows=[];sourceDoc=null;form.querySelector('[data-renew-source]')?.remove();form.reset();form.hidden=true;editing=null;render();window.refreshRenewalCalendar?.();});
 window.addEventListener("pageshow",e=>{if(e.persisted)refresh();});
-function edit(r){editing=r;form.reset();for(const el of form.elements){if(!el.name)continue;if(r&&Object.hasOwn(r,el.name))el.value=r[el.name]??"";}if(r)form.elements.cost.value=r.cost_ore==null?"":r.cost_ore/100;form.hidden=false;form.elements.name.focus();}
+function edit(r){editing=r;sourceDoc=null;form.querySelector('[data-renew-source]')?.remove();form.reset();for(const el of form.elements){if(!el.name)continue;if(r&&Object.hasOwn(r,el.name))el.value=r[el.name]??"";}if(r)form.elements.cost.value=r.cost_ore==null?"":r.cost_ore/100;form.hidden=false;form.elements.name.focus();}
 async function decision(r,action){if(busy)return;const body={action,expected_updated_at:r.updated_at};if(action==="renewed"){const next=prompt("Next renewal date (YYYY-MM-DD). Leave blank to use recurrence.","");if(next===null)return;if(next)body.renewal_date=next;const deadline=prompt("New cancellation deadline (YYYY-MM-DD). Leave blank if unknown.","");if(deadline===null)return;if(deadline)body.cancellation_deadline=deadline;}else if(!confirm(action==="cancelled"?"Cancel this agreement?":"Mark this agreement complete?"))return;busy=true;try{await api("/"+r.id+"/decision","POST",body);await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}}
-form.onsubmit=async e=>{e.preventDefault();if(busy)return;const b=Object.fromEntries(new FormData(form));for(const k of ["recurrence_months","auto_renew","reminder_days"])b[k]=b[k]===""?null:Number(b[k]);b.cost_ore=b.cost===""?null:Math.round(Number(b.cost)*100);delete b.cost;b.cancellation_deadline=b.cancellation_deadline||null;busy=true;try{await api(editing?"/"+editing.id:"",editing?"PUT":"POST",b);form.hidden=true;await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}};
+form.onsubmit=async e=>{e.preventDefault();if(busy)return;const b=Object.fromEntries(new FormData(form));for(const k of ["recurrence_months","auto_renew","reminder_days"])b[k]=b[k]===""?null:Number(b[k]);b.cost_ore=b.cost===""?null:Math.round(Number(b.cost)*100);delete b.cost;if(sourceDoc&&!editing)b.document_id=sourceDoc.id;b.cancellation_deadline=b.cancellation_deadline||null;busy=true;try{await api(editing?"/"+editing.id:"",editing?"PUT":"POST",b);form.hidden=true;await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}};
 document.getElementById("renewAdd").onclick=()=>edit(null);
 document.getElementById("renewClose").onclick=()=>{form.hidden=true;};
 document.getElementById("renewFilter").onchange=render;
+async function documents(r){
+ const dialog=node("dialog","");dialog.style.cssText="width:min(560px,90vw);max-height:85vh;overflow:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:20px;box-sizing:border-box";
+ const content=node("div",""),message=node("p","","hint");
+ dialog.append(node("h3","Supporting documents"),content,message,button("Close",()=>dialog.close()));
+ dialog.addEventListener("close",()=>dialog.remove());document.body.append(dialog);dialog.showModal();
+ async function load(){
+ content.replaceChildren();message.textContent="";
+ try{
+ const data=await api("/"+r.id+"/documents");
+ for(const d of data.documents){
+ const line=node("div","","renew-actions"),a=node("a","Open document: "+d.title,"btn btn-ghost");a.href="/api/vault/files/"+encodeURIComponent(d.id);a.target="_blank";a.rel="noopener noreferrer";line.append(a);
+ if(r.is_owner)line.append(button("Unlink",async()=>{try{await api("/"+r.id+"/documents/"+d.id,"DELETE");await load();}catch(e){message.textContent=e.message;}}));content.append(line);
+ }
+ if(!data.documents.length)content.append(node("p","No linked documents."));
+ if(r.is_owner){
+ const response=await fetch("/api/vault/documents",{cache:"no-store"});if(!response.ok)throw Error("Vault unavailable");
+ const available=(await response.json()).documents.filter(d=>!data.documents.some(x=>x.id===d.id));
+ const select=node("select","");select.setAttribute("aria-label","Choose Vault document");select.append(new Option("Choose a document",""),...available.map(d=>new Option(d.title,d.id)));select.style.maxWidth="100%";
+ const add=button("Link document",async()=>{if(!select.value)return;add.disabled=true;try{await api("/"+r.id+"/documents/"+select.value,"PUT");await load();}catch(e){message.textContent=e.message;add.disabled=false;}});content.append(select,add);
+ }
+ }catch(e){message.textContent=e.message;}
+ }
+ await load();
+}
+window.createRenewalFromVault=d=>{
+ document.querySelector('[data-view="renewals"]').click();edit(null);sourceDoc={id:d.id,title:d.title};form.elements.name.value=d.title.slice(0,160);form.elements.visibility.value="private";
+ const hint=node("p","Supporting document: "+d.title,"hint");hint.dataset.renewSource="true";form.prepend(hint);
+};
 window.refreshRenewals=refresh;
 refresh();
 })();
