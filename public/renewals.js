@@ -71,7 +71,15 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  const hint=node("p","Supporting document: "+d.title,"hint");hint.dataset.renewSource="true";form.prepend(hint);
  if(extraction){
  const panel=node("section","","renew-card");panel.dataset.renewSource="true";
- panel.append(node("h3","Review AI suggestions"),node("p","Check each original quotation before applying. Missing terms are not inferred. Estimated extraction cost: $"+Number(extraction.estimatedCost).toFixed(4),"hint"));
+ panel.append(node("h3",extraction.kind==="inspection"?"Review inspection deadline":"Review AI suggestions"),node("p",extraction.kind==="inspection"?"Check the official deadline against the quotation, apply it and save. No automatic recurrence.":"Check each original quotation before applying. Missing terms are not inferred. Estimated extraction cost: $"+Number(extraction.estimatedCost).toFixed(4),"hint"));
+ if(extraction.kind==="inspection"){
+ form.elements.name.value="Vehicle inspection — "+d.title.slice(0,130);
+ form.elements.category.value="Vehicle";
+ form.elements.recurrence_months.value="";
+ form.elements.auto_renew.value="0";
+ form.elements.reminder_days.value="60";
+ form.elements.notes.value="Official inspection deadline. Confirm the new deadline after inspection.";
+ }
  form.elements.status.value="review";
  for(const [key,item] of Object.entries(extraction.suggestions)){
  const field=form.elements.namedItem(key);if(!field)continue;
