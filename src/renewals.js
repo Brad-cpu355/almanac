@@ -27,6 +27,29 @@ export async function handleRenewals(request,env){
  const {results}=await env.DB.prepare("SELECT * FROM renewals WHERE "+scope+" ORDER BY renewal_date,id").bind(email).all();
  return json({renewals:results.map(({owner_email,...r})=>({...r,is_owner:owner_email===email}))});
  }
+ if(path==="/vehicle-match"&&method==="POST"){
+ const vaultEmail=await vaultAccess(request,env);if(vaultEmail instanceof Response)return vaultEmail;
+ if(vaultEmail!==email)return json({error:"Forbidden"},403);
+ const b=await request.json();
+ const prefix=b.kind==="inspection"?"Vehicle inspection — ":b.kind==="tax"?"Vehicle tax — ":null;
+ if(!prefix)return json({error:"Invalid obligation"},400);
+ const doc=await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status='ready'").bind(b.document_id).first();
+ if(!doc)return json({error:"Document unavailable"},404);
+ const chunks=await env.DB.prepare("SELECT chunk_text FROM vault_chunks WHERE document_id=?").bind(doc.id).all();
+ const registration=vehicleDetails(chunks.results).registration;
+ if(!registration)return json({matches:[]});
+ const candidates=await env.DB.prepare("SELECT * FROM renewals WHERE owner_email=? AND category='Vehicle' AND (name=? OR name LIKE ?)").bind(email,prefix+registration,prefix+"%").all();
+ const matches=[];
+ for(const r of candidates.results){
+ let match=r.name===prefix+registration;
+ if(!match){
+ const linked=await env.DB.prepare("SELECT c.chunk_text FROM renewal_documents l JOIN vault_chunks c ON c.document_id=l.document_id WHERE l.renewal_id=?").bind(r.id).all();
+ match=vehicleDetails(linked.results).registration===registration;
+ }
+ if(match){const {owner_email,...safe}=r;matches.push(safe);}
+ }
+ return json({matches});
+ }
  if(path===""&&method==="POST"){
  let values,b;try{b=await request.json();values=validate(b);}catch(e){return json({error:e.message},400);}
  const id=crypto.randomUUID(),now=new Date().toISOString();
