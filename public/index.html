@@ -646,6 +646,7 @@
 @media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
   </style>
 <link rel="stylesheet" href="/budget-bills.css">
+<link rel="stylesheet" href="/renewals.css">
 <link rel="stylesheet" href="./vault.css?v=ai-polish-20261210">
 <script type="module" src="/budget-bills.js"></script>
 <style>
@@ -691,6 +692,7 @@
         <button type="button" data-view="personal" class="review-tab"><span>Personal</span><span id="personalTabBadge" class="review-badge" hidden></span></button>
         <button type="button" data-view="lists" class="review-tab"><span>Lists</span><span id="shoppingTabBadge" class="review-badge" aria-hidden="true" hidden></span></button>
         <button type="button" data-view="vault">Vault</button>
+<button type="button" data-view="renewals" class="review-tab"><span>Renewals</span><span id="renewBadge" class="review-badge" hidden></span></button>
       </div>
       <div class="quick-add">
         <button type="button" class="btn btn-primary" id="addBtn" aria-expanded="false" aria-controls="quickAddOptions">+ Add event/Task</button>
@@ -868,7 +870,27 @@
       </div>
     </section>
 
-    <section class="view" id="view-vault">
+    <section class="view" id="view-renewals">
+<div class="renew-head"><h2>Financial renewals</h2><button class="btn btn-primary" type="button" id="renewAdd">+ Add agreement</button></div>
+<p class="hint">Track agreements and cancellation deadlines. Private agreements are visible only to you.</p>
+<label>Show<select id="renewFilter"><option value="active">Active agreements</option><option value="attention">Needs attention</option><option value="all">All agreements</option></select></label>
+<form id="renewEditor" hidden><div class="renew-form-grid">
+<label>Agreement name<input name="name" required maxlength="160"></label>
+<label>Provider<input name="provider" maxlength="160"></label>
+<label>Category<input name="category" list="renewCategories" value="Other" required maxlength="80"></label><datalist id="renewCategories"><option>Insurance</option><option>Subscription</option><option>Household services</option><option>Membership</option><option>Financial agreement</option><option>Warranty</option><option>Vehicle</option><option>Other</option></datalist>
+<label>Visibility<select name="visibility"><option value="private">Private</option><option value="shared">Shared</option></select></label>
+<label>Renewal or expiry date<input type="date" name="renewal_date" required></label>
+<label>Cancellation deadline<input type="date" name="cancellation_deadline"></label>
+<label>Repeat every (months)<input type="number" name="recurrence_months" min="1" max="120" placeholder="Blank for one-off"></label>
+<label>Cost (SEK)<input type="number" name="cost" min="0" max="1000000000" step=".01"></label>
+<label>Reminder (days before deadline)<input type="number" name="reminder_days" min="0" max="365" value="30" required></label>
+<label>Automatic renewal<select name="auto_renew"><option value="">Unknown</option><option value="1">Yes</option><option value="0">No</option></select></label>
+<label>Status<select name="status"><option value="active">Active</option><option value="review">Under review</option><option value="cancelled">Cancelled</option><option value="completed">Completed</option></select></label>
+<label class="renew-wide">Notes<textarea name="notes" maxlength="4000" rows="3"></textarea></label>
+</div><div class="renew-actions"><button class="btn btn-primary" type="submit">Save agreement</button><button class="btn btn-ghost" type="button" id="renewClose">Close</button></div></form>
+<p id="renewStatus" role="status" class="hint"></p><div id="renewList" class="renew-grid"></div>
+</section>
+<section class="view" id="view-vault">
       <div class="vault-shell">
         <h2 class="vault-heading">Family Document Vault <span id="vaultLock" role="img" aria-label="Private Vault"></span></h2>
         <nav class="vault-nav" aria-label="Vault views">
@@ -1463,8 +1485,10 @@
     document.getElementById("view-lists").classList.toggle("active", v==="lists");
     document.getElementById("view-vault").classList.toggle("active", v==="vault");
     if(v==="vault") window.refreshVault?.();
-    document.getElementById("almanacSearch").closest("section").hidden = v==="lists" || v==="vault";
-    el.mainFilters.hidden = v==="school" || v==="personal" || v==="lists" || v==="vault";
+    document.getElementById("view-renewals").classList.toggle("active",v==="renewals");
+    if(v==="renewals") window.refreshRenewals?.();
+    document.getElementById("almanacSearch").closest("section").hidden = v==="lists" || v==="vault" || v==="renewals";
+    el.mainFilters.hidden = v==="school" || v==="personal" || v==="lists" || v==="vault" || v==="renewals";
     document.getElementById("categoryFilters").hidden = el.mainFilters.hidden;
     if(v==="school") renderSchoolTab();
     if(v==="lists" || v==="agenda") {
@@ -3938,5 +3962,6 @@
 })();
 </script>
 <script src="./vault.js?v=word-stockholm-20261211"></script>
+<script src="/renewals.js"></script>
 </body>
 </html>
