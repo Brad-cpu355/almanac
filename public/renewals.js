@@ -11,6 +11,9 @@ const displayDate=d=>new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"long"
 const money=n=>new Intl.NumberFormat("sv-SE",{style:"currency",currency:"SEK"}).format(n/100);
 async function api(path="",method="GET",body){const res=await fetch("/api/renewals"+path,{method,cache:"no-store",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});const data=await res.json();if(!res.ok)throw Error(data.error||"Request failed");return data;}
 function button(label,fn){const b=node("button",label,"btn btn-ghost");b.type="button";b.onclick=fn;return b;}
+let focusId=null;
+window.focusRenewal=id=>{focusId=id;};
+window.homeRenewals=()=>status.dataset.loaded==="yes"?rows.filter(active).map(({id,name,renewal_date,cancellation_deadline,reminder_days,status,cost_ore,category,vehicle_registration})=>({id,name,renewal_date,cancellation_deadline,reminder_days,status,cost_ore,category,vehicle_registration})):null;
 function render(){
  const date=today(),attention=r=>needsAttention(r,date);
  const count=rows.filter(attention).length;badge.hidden=!count;badge.textContent=count;
@@ -23,6 +26,10 @@ function render(){
  if(r.cancellation_deadline)card.append(node("p","Cancel by: "+displayDate(r.cancellation_deadline),attention(r)?"renew-warning":""));
  if(attention(r)){const d=daysUntilDue(r,date);card.append(node("p",d<0?"Deadline passed "+(-d)+" days ago":d===0?"Decision due today":"Decision due in "+d+" days","renew-warning"));}
  if(r.notes)card.append(node("p",r.notes,"renew-meta"));
+ if(focusId===r.id){
+   card.tabIndex=-1;
+   requestAnimationFrame(()=>{if(card.isConnected){card.focus();card.scrollIntoView({block:"center"});}});
+ }
  const actions=node("div","","renew-actions");
  if(r.is_owner){actions.append(button("Edit",()=>edit(r)));if(active(r))actions.append(button("Renew",()=>decision(r,"renewed")),button("Cancel agreement",()=>decision(r,"cancelled")),button("Complete",()=>decision(r,"completed")));}
  actions.append(button("Documents",()=>documents(r)));
@@ -36,7 +43,7 @@ window.renewalCalendarItems=()=>rows.filter(active).flatMap(r=>[
  ...(r.cancellation_deadline?[{date:r.cancellation_deadline,title:"Cancel by: "+r.name,kind:"Cancellation deadline",id:r.id}]:[]),
  ...(r.reminder_days>0?[{date:new Date(Date.parse(due(r))-r.reminder_days*86400000).toISOString().slice(0,10),title:"Reminder: "+r.name,kind:"Reminder",id:r.id}]:[])
 ]);
-async function refresh(){const token=++generation;try{const data=await api();if(token!==generation)return;rows=data.renewals;status.textContent="";render();}catch(e){if(token!==generation)return;rows=[];render();status.textContent=e.message;}window.refreshRenewalCalendar?.();}
+async function refresh(){const token=++generation;try{const data=await api();if(token!==generation)return;rows=data.renewals;status.dataset.loaded="yes";status.textContent="";render();}catch(e){if(token!==generation)return;rows=[];status.dataset.loaded="no";render();status.textContent=e.message;}focusId=null;window.refreshRenewalCalendar?.();}
 window.addEventListener("pagehide",()=>{generation++;rows=[];sourceDoc=null;form.querySelectorAll('[data-renew-source]').forEach(n=>n.remove());form.reset();form.hidden=true;editing=null;render();window.refreshRenewalCalendar?.();});
 window.addEventListener("pageshow",e=>{if(e.persisted)refresh();});
 function edit(r){status.textContent="";editing=r;sourceDoc=null;form.querySelectorAll('[data-renew-source]').forEach(n=>n.remove());form.reset();for(const el of form.elements){if(!el.name)continue;if(r&&Object.hasOwn(r,el.name))el.value=r[el.name]??"";}if(r?.renewal_conditional===1)form.elements.auto_renew.value="2";if(r)form.elements.cost.value=r.cost_ore==null?"":r.cost_ore/100;form.hidden=false;form.elements.name.focus();}
