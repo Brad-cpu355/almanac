@@ -35,8 +35,8 @@ jobs:
           set -euo pipefail
           umask 077
           test -n "$BACKUP_PASSPHRASE"
-          npx wrangler d1 export almanac-db --remote --config wrangler.toml --output "$RUNNER_TEMP/production.sql"
-          python -c 'import sqlite3,os,pathlib; db=sqlite3.connect(":memory:"); db.executescript((pathlib.Path(os.environ["RUNNER_TEMP"])/"production.sql").read_text()); assert db.execute("PRAGMA integrity_check").fetchone()[0]=="ok"'
+          npx wrangler d1 export almanac-db --remote --config wrangler.toml --output "$RUNNER_TEMP/production.sql" > "$RUNNER_TEMP/d1-export.log" 2>&1 || { echo "D1 export failed"; exit 1; }
+          python scripts/verify-d1-export.py "$RUNNER_TEMP/production.sql"
           openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -in "$RUNNER_TEMP/production.sql" -out "$RUNNER_TEMP/production.sql.enc" -pass env:BACKUP_PASSPHRASE
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in "$RUNNER_TEMP/production.sql.enc" -pass env:BACKUP_PASSPHRASE | cmp "$RUNNER_TEMP/production.sql" -
           rm "$RUNNER_TEMP/production.sql"
@@ -68,3 +68,7 @@ jobs:
             .[0].success == true and
             (([$before[0][0].results[].ledger_month] - [.[0].results[].ledger_month]) | length == 0)
           ' "$RUNNER_TEMP/vault-ledger-after.json" > /dev/null
+
+      - name: Remove temporary backup files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/production.sql" "$RUNNER_TEMP/d1-export.log"
