@@ -17,6 +17,7 @@ const setup = (t, status = "pending") => {
     VALUES(?, 'Note.txt','vault/file','text/plain',10,'test@example.com',?)`).run(id,status);
   sql.exec(readFileSync(new URL("../migrations/vault/0005_processing_jobs.sql", import.meta.url), "utf8"));
   sql.exec(readFileSync(new URL("../migrations/vault/0008_selected_category.sql", import.meta.url), "utf8"));
+  sql.exec("ALTER TABLE vault_documents ADD COLUMN ai_processing_enabled INTEGER NOT NULL DEFAULT 1 CHECK(ai_processing_enabled IN (0,1))");
   const prepare = query => ({
     bind: (...args) => {
       const stmt = sql.prepare(query);
