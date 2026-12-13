@@ -141,7 +141,19 @@ export async function handleRenewals(request,env){
  }
  if(match[2])return json({error:"Method not allowed"},405);
  if(method==="PUT"){
- let values;try{values=validate(await request.json());}catch(e){return json({error:e.message},400);}
+ let values,b;try{b=await request.json();values=validate(b);}catch(e){return json({error:e.message},400);}
+ if(b.document_id){
+ const vaultEmail=await vaultAccess(request,env);if(vaultEmail instanceof Response)return vaultEmail;
+ if(vaultEmail!==email)return json({error:"Forbidden"},403);
+ const doc=await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status='ready'").bind(b.document_id).first();
+ if(!doc)return json({error:"Document unavailable"},404);
+ const now=new Date().toISOString();
+ const results=await env.DB.batch([
+ env.DB.prepare("UPDATE renewals SET "+fields.split(",").map(f=>f+"=?").join(",")+",updated_at=? WHERE id=? AND owner_email=? AND updated_at=?").bind(...values,now,id,email,b.expected_updated_at),
+ env.DB.prepare("INSERT OR IGNORE INTO renewal_documents (renewal_id,document_id,linked_at) SELECT id,?,? FROM renewals WHERE id=? AND owner_email=? AND updated_at=?").bind(doc.id,now,id,email,now)
+ ]);
+ return results[0].meta.changes?json({ok:true}):json({error:"Agreement changed; refresh and retry"},409);
+ }
  const result=await env.DB.prepare("UPDATE renewals SET "+fields.split(",").map(f=>f+"=?").join(",")+",updated_at=? WHERE id=? AND owner_email=?").bind(...values,new Date().toISOString(),id,email).run();
  return result.meta.changes?json({ok:true}):json({error:"Not found"},404);
  }
