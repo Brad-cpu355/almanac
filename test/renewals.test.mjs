@@ -157,4 +157,32 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
      ["document_update","2027-02-28",10000],["renewed","2027-01-31",10000]
    ]);
  });
+ await t.test("fee migration preserves existing reminders, links and history",()=>{
+   const snapshot=()=>["renewals","renewal_documents","renewal_history","renewal_document_updates"].map(table=>sql.prepare("SELECT * FROM "+table+" ORDER BY rowid").all());
+   const before=snapshot();
+   sql.exec(readFileSync(new URL("../migrations/vault/0016_vehicle_register_fee.sql",import.meta.url),"utf8"));
+   assert.deepEqual(snapshot(),before);
+   assert.deepEqual(sql.prepare("PRAGMA foreign_key_check").all(),[]);
+ });
+ await t.test("annual register fee updates independently of inspection and cannot be duplicated",async()=>{
+   function notice(fee){
+     const doc=crypto.randomUUID();
+     sql.prepare("INSERT INTO vault_documents VALUES (?,?,?)").run(doc,"Trailer","ready");
+     sql.prepare("INSERT INTO vault_chunks VALUES (?,?)").run(doc,"Registreringsnummer\nABC12X\nFordonskattepliktigt Nej\nVägtrafikregisteravgift "+fee+" kr");
+     return doc;
+   }
+   const body={name:"Trailer",category:"Vehicle",document_id:notice(74),renewal_date:"2027-06-01",vehicle_kind:"register_fee",cost_ore:7400,recurrence_months:12};
+   const inspection=await create(a,{...body,vehicle_kind:"inspection",cost_ore:null,recurrence_months:null});
+   const get=async id=>(await list(a)).find(r=>r.id===id);
+   const before=await get(inspection);
+   const fee=await create(a,body),old=await get(fee);
+   assert.equal(old.vehicle_kind,"register_fee");
+   assert.equal(old.recurrence_months,12);
+   const revised={...body,document_id:notice(80),cost_ore:8000,expected_updated_at:old.updated_at};
+   assert.equal((await call(a,"","POST",revised)).status,409);
+   assert.equal((await call(a,"/"+fee,"PUT",revised)).status,200);
+   assert.equal((await get(fee)).cost_ore,8000);
+   assert.equal((await (await call(a,"/"+fee+"/history")).json()).history[0].previous_cost_ore,7400);
+   assert.deepEqual(await get(inspection),before);
+ });
 });
