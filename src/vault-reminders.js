@@ -1,7 +1,7 @@
 export function inspectionSuggestions(sections) {
  const found=new Map();
  for(const row of sections){
-  const pattern=/\bBesiktas\s+senast\s*:?\s*(\d{4}-\d{2}-\d{2})\b/giu;
+  const pattern=/\bBesikt(?:ig)?as\s+senast\s*:?\s*(\d{4}-\d{2}-\d{2})\b/giu;
   for(const match of row.chunk_text.matchAll(pattern)){
    const value=match[1], parsed=new Date(value);
    if(!Number.isFinite(+parsed)||parsed.toISOString().slice(0,10)!==value)continue;
@@ -15,8 +15,8 @@ export function vehicleDetails(sections){
  const text=sections.map(r=>r.chunk_text).join("\n");
  const unique=(regex)=>{const values=[...new Set([...text.matchAll(regex)].map(m=>m[1].trim().toUpperCase()))];return values.length===1?values[0]:null;};
  const registration=unique(/Registreringsnummer\s*:?\s*([A-Z]{3}\d{2}[A-Z0-9])\b/gi);
- const tax=unique(/Årsskatt\s*:?\s*(\d[\d ]*)\s*kronor\b/gi);
- const fee=unique(/Vägtrafikregisteravgift\s*:?\s*(\d[\d ]*)\s*kronor\b/gi);
+ const tax=unique(/Årsskatt\s*:?\s*(\d[\d ]*)\s*kr(?:onor)?\b/gi);
+ const fee=unique(/Vägtrafikregisteravgift\s*:?\s*(\d[\d ]*)\s*kr(?:onor)?\b/gi);
  const month=unique(/Betalningsmånad\/er\s*:?\s*(januari|februari|mars|april|maj|juni|juli|augusti|september|oktober|november|december)\b/gi);
  return {registration,tax:tax===null?null:Number(tax.replace(/ /g,"")),fee:fee===null?null:Number(fee.replace(/ /g,"")),month};
 }

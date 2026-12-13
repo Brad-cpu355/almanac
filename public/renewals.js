@@ -93,6 +93,9 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  form.elements.notes.value=taxNotes(v);
  }
  if(extraction.kind==="inspection"){
+ if(extraction.vehicle?.fee!=null&&extraction.vehicle.tax==null){
+  panel.append(node("p","Vehicle register fee: "+money(extraction.vehicle.fee*100)+". This fee is separate from the inspection cost.","hint"));
+ }
  form.elements.name.value="Vehicle inspection — "+(extraction.vehicle?.registration||d.title.slice(0,130));
  form.elements.category.value="Vehicle";
  form.elements.recurrence_months.value="";
