@@ -9,6 +9,7 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
  sql.exec(readFileSync(new URL("../migrations/vault/0011_financial_renewals.sql",import.meta.url),"utf8"));
  sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE vault_documents(id TEXT PRIMARY KEY,title TEXT,status TEXT);");
  sql.exec(readFileSync(new URL("../migrations/vault/0012_renewal_documents.sql",import.meta.url),"utf8"));
+ sql.exec(readFileSync(new URL("../migrations/vault/0013_conditional_renewal.sql",import.meta.url),"utf8"));
  const {publicKey,privateKey}=generateKeyPairSync("rsa",{modulusLength:2048});
  const issuer="https://renewals-test.example.com",audience="renewals-test",origin="https://example.com";
  const key={...publicKey.export({format:"jwk"}),kid:"renewals-test"};
@@ -53,10 +54,14 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
  sql.prepare("DELETE FROM vault_documents WHERE id=?").run(doc);
  assert.deepEqual((await (await call(a,"/"+linked+"/documents")).json()).documents,[]);
  assert.ok((await list(a)).some(r=>r.id===linked));
+ assert.equal((await call(a,"/"+aid,"PUT",{...record,auto_renew:null,renewal_conditional:1})).status,200);
+ assert.equal((await list(a)).find(r=>r.id===aid).renewal_conditional,1);
+ assert.equal((await list(a)).find(r=>r.id===aid).auto_renew,null);
  const old=(await list(a)).find(r=>r.id===aid);
  const decision=await call(a,"/"+aid+"/decision","POST",{action:"renewed",expected_updated_at:old.updated_at});
  assert.equal(decision.status,200);
  const next=(await list(a)).find(r=>r.id===aid);
+ assert.equal(next.renewal_conditional,1);
  assert.equal(next.renewal_date,"2027-02-28");assert.equal(next.cancellation_deadline,null);
  const history=await (await call(a,"/"+aid+"/history")).json();
  assert.equal(history.history.length,1);assert.equal(history.history[0].previous_cost_ore,10000);
