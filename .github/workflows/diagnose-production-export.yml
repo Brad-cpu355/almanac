@@ -1,0 +1,45 @@
+name: Diagnose production export
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/diagnose-production-export.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: vault-production
+    concurrency: almanac-production
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Inspect export format without logging contents
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/diagnostic.sql" "$RUNNER_TEMP/export.log"' EXIT
+          npx wrangler d1 export almanac-db --remote --config wrangler.toml --output "$RUNNER_TEMP/diagnostic.sql" > "$RUNNER_TEMP/export.log" 2>&1 || { echo "Export failed"; exit 1; }
+          python - <<'PY'
+          import pathlib, os
+          b=(pathlib.Path(os.environ["RUNNER_TEMP"])/"diagnostic.sql").read_bytes()
+          print("Bytes:",len(b))
+          print("SQLite binary header:",b.startswith(b"SQLite format 3\x00"))
+          print("UTF16 BOM:",b.startswith((b"\xff\xfe",b"\xfe\xff")))
+          print("Gzip header:",b.startswith(b"\x1f\x8b"))
+          print("Null bytes:",b.count(b"\x00"))
+          print("Null-containing lines:",sum(b"\x00" in line for line in b.splitlines()))
+          print("Null-containing INSERT lines:",sum(b"\x00" in line and line.lstrip().upper().startswith(b"INSERT") for line in b.splitlines()))
+          try:
+              b.decode("utf-8")
+              print("Valid UTF8: yes")
+          except UnicodeDecodeError:
+              print("Valid UTF8: no")
+          PY
