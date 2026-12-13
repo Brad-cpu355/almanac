@@ -13,7 +13,7 @@ export function checkedSuggestions(raw,rows){
  if(field==="cost"&&(!Number.isFinite(value)||value<0||item.currency!=="SEK"))continue;
  if(field==="recurrence_months"&&(!Number.isInteger(value)||value<1||value>120))continue;
  if(field==="auto_renew"&&typeof value!=="boolean")continue;
- const pattern=item.quote.trim().split(/\s+/u).map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,"\\result[field]={value,quote:item.quote,section:item.section,page:row.page_number};")).join("\\s+");
+ const pattern=item.quote.trim().split(/\s+/u).map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,c=>"\\"+c)).join("\\s+");
  const original=row.chunk_text.match(new RegExp(pattern,"u"))?.[0];if(!original)continue;
  result[field]={value,quote:original,section:item.section,page:row.page_number};
  }
