@@ -31,12 +31,43 @@ export async function handleRenewals(request,env){
  await env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at) VALUES ("+Array(16).fill("?").join(",")+")").bind(id,email,...values,now,now).run();
  return json({id},201);
  }
- const match=path.match(/^\/([0-9a-f-]{36})(\/history)?$/i);
+ const match=path.match(/^\/([0-9a-f-]{36})(\/history|\/decision)?$/i);
  if(!match)return json({error:"Not found"},404);
  const id=match[1];
- if(match[2]&&method==="GET"){
+ if(match[2]==="/history"&&method==="GET"){
  const {results}=await env.DB.prepare("SELECT h.id,h.action,h.previous_renewal_date,h.previous_cost_ore,h.recorded_at,h.notes FROM renewal_history h JOIN renewals r ON r.id=h.renewal_id WHERE r.id=? AND (r.owner_email=? OR r.visibility='shared') ORDER BY h.recorded_at DESC").bind(id,email).all();
  return json({history:results});
+ }
+ if(match[2]==="/decision"&&method==="POST"){
+ let b;try{b=await request.json();if(!b||!["renewed","cancelled","completed"].includes(b.action)||typeof (b.notes??"")!=="string"||(b.notes??"").length>4000)throw new Error();}catch{return json({error:"Invalid decision"},400);}
+ const old=await env.DB.prepare("SELECT * FROM renewals WHERE id=? AND owner_email=?").bind(id,email).first();
+ if(!old)return json({error:"Not found"},404);
+ if(!["active","review"].includes(old.status))return json({error:"Agreement is closed"},409);
+ if(b.expected_updated_at!==old.updated_at)return json({error:"Agreement changed; refresh and retry"},409);
+ let values;
+ try{
+ const next={...old,status:b.action==="renewed"?"active":b.action==="cancelled"?"cancelled":"completed"};
+ if(b.action==="renewed"){
+ if(!old.recurrence_months&&!b.renewal_date)throw new Error("Next renewal date required");
+ if(b.renewal_date)next.renewal_date=date(b.renewal_date);
+ else {
+ const [y,m,d]=old.renewal_date.split("-").map(Number);
+ const target=new Date(Date.UTC(y,m-1+old.recurrence_months,1));
+ const last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
+ target.setUTCDate(Math.min(d,last));next.renewal_date=date(target.toISOString().slice(0,10));
+ }
+ if(next.renewal_date<=old.renewal_date)throw new Error("Next date must be later");
+ next.cancellation_deadline=b.cancellation_deadline??null;
+ if(Object.hasOwn(b,"cost_ore"))next.cost_ore=b.cost_ore;
+ }
+ values=validate(next);
+ }catch(e){return json({error:e.message},400);}
+ const now=new Date().toISOString(), historyId=crypto.randomUUID();
+ const results=await env.DB.batch([
+ env.DB.prepare("INSERT INTO renewal_history (id,renewal_id,actor_email,action,previous_renewal_date,previous_cost_ore,recorded_at,notes) SELECT ?,id,owner_email,?,renewal_date,cost_ore,?,? FROM renewals WHERE id=? AND owner_email=? AND updated_at=? AND status IN ('active','review')").bind(historyId,b.action,now,b.notes??"",id,email,old.updated_at),
+ env.DB.prepare("UPDATE renewals SET "+fields.split(",").map(f=>f+"=?").join(",")+",updated_at=? WHERE id=? AND owner_email=? AND updated_at=? AND EXISTS (SELECT 1 FROM renewal_history WHERE id=?)").bind(...values,now,id,email,old.updated_at,historyId)
+ ]);
+ return results[1].meta.changes?json({ok:true}):json({error:"Agreement changed; refresh and retry"},409);
  }
  if(match[2])return json({error:"Method not allowed"},405);
  if(method==="PUT"){
