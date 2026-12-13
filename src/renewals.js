@@ -2,7 +2,7 @@ import { vaultAccess } from "./vault.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
 const scope="(owner_email=? OR visibility='shared')";
-const fields="visibility,name,provider,category,renewal_date,recurrence_months,cost_ore,cancellation_deadline,reminder_days,auto_renew,status,notes";
+const fields="visibility,name,provider,category,renewal_date,recurrence_months,cost_ore,cancellation_deadline,reminder_days,auto_renew,renewal_conditional,status,notes";
 function date(v){if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString().slice(0,10)!==v)throw new Error("Invalid date");return v;}
 function validate(b){
  const str=(v,max,required=false)=>{if(typeof v!=="string"||v.length>max||(required&&!v.trim()))throw new Error("Invalid text");return v.trim();};
@@ -11,7 +11,7 @@ function validate(b){
  const renewal=date(b.renewal_date), deadline=b.cancellation_deadline==null?null:date(b.cancellation_deadline);
  if(deadline&&deadline>renewal)throw new Error("Deadline after renewal");
  const status=b.status??"active";if(!["active","review","cancelled","completed"].includes(status))throw new Error("Invalid status");
- return [visibility,str(b.name,160,true),str(b.provider??"",160),str(b.category??"Other",80,true),renewal,b.recurrence_months==null?null:int(b.recurrence_months,1,120),b.cost_ore==null?null:int(b.cost_ore,0,100000000000),deadline,int(b.reminder_days??30,0,365),b.auto_renew==null?null:int(b.auto_renew,0,1),status,str(b.notes??"",4000)];
+ return [visibility,str(b.name,160,true),str(b.provider??"",160),str(b.category??"Other",80,true),renewal,b.recurrence_months==null?null:int(b.recurrence_months,1,120),b.cost_ore==null?null:int(b.cost_ore,0,100000000000),deadline,int(b.reminder_days??30,0,365),b.auto_renew==null?null:int(b.auto_renew,0,1),int(b.renewal_conditional??0,0,1),status,str(b.notes??"",4000)];
 }
 export async function handleRenewals(request,env){
  const allowed=new Set((env.RENEWALS_ALLOWED_EMAILS??"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
@@ -29,7 +29,7 @@ export async function handleRenewals(request,env){
  if(path===""&&method==="POST"){
  let values,b;try{b=await request.json();values=validate(b);}catch(e){return json({error:e.message},400);}
  const id=crypto.randomUUID(),now=new Date().toISOString();
- const insert=env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at) VALUES ("+Array(16).fill("?").join(",")+")").bind(id,email,...values,now,now);
+ const insert=env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at) VALUES ("+Array(17).fill("?").join(",")+")").bind(id,email,...values,now,now);
  if(b.document_id!=null){
  if(typeof b.document_id!=="string"||! /^[0-9a-f-]{36}$/i.test(b.document_id))return json({error:"Invalid document"},400);
  const vaultEmail=await vaultAccess(request,env);if(vaultEmail instanceof Response)return vaultEmail;
