@@ -171,6 +171,7 @@ function render(){
  }
  const actions=node("div");actions.className="vault-actions";
  actions.append(link(d.id,"Download original"));
+ actions.append(button("Create renewal",async()=>{if(!window.createRenewalFromVault)throw Error("Renewals unavailable");window.createRenewalFromVault(d);}));
  actions.append(button("Source",async()=>{
   const data=await api("/documents/"+d.id);
   const dialog=node("dialog");dialog.style.width="min(560px,90vw)";dialog.style.maxHeight="85vh";dialog.style.overflowWrap="anywhere";dialog.style.cssText+=";box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:20px;font-family:inherit;font-size:inherit;line-height:1.5;overflow:auto;";
