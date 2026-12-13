@@ -17,7 +17,7 @@ function render(){
  const visible=rows.filter(r=>filter==="all"||(filter==="attention"?attention(r):active(r))).sort((a,b)=>Number(attention(b))-Number(attention(a))||due(a).localeCompare(due(b)));
  if(!visible.length)list.append(node("p","No agreements in this view.","hint"));
  for(const r of visible){
- const card=node("article","","renew-card"+(attention(r)?" attention":""));card.append(node("h3",r.name),node("p",[r.provider,r.category,r.visibility,r.status].filter(Boolean).join(" · "),"renew-meta"));
+ const card=node("article","","renew-card"+(attention(r)?" attention":""));card.append(node("h3",r.name),node("p",[r.provider,r.category,r.vehicle_registration&&[r.vehicle_registration,r.vehicle_kind].join(' '),r.visibility,r.status].filter(Boolean).join(" · "),"renew-meta"));
  card.append(node("p","Renewal: "+displayDate(r.renewal_date)+(r.cost_ore==null?"":" · "+money(r.cost_ore))));
  if(r.cancellation_deadline)card.append(node("p","Cancel by: "+displayDate(r.cancellation_deadline),attention(r)?"renew-warning":""));
  if(attention(r)){const d=days(due(r));card.append(node("p",d<0?"Deadline passed "+(-d)+" days ago":d===0?"Decision due today":"Decision due in "+d+" days","renew-warning"));}
@@ -25,7 +25,7 @@ function render(){
  const actions=node("div","","renew-actions");
  if(r.is_owner){actions.append(button("Edit",()=>edit(r)));if(active(r))actions.append(button("Renew",()=>decision(r,"renewed")),button("Cancel agreement",()=>decision(r,"cancelled")),button("Complete",()=>decision(r,"completed")));}
  actions.append(button("Documents",()=>documents(r)));
- actions.append(button("History",async()=>{try{const data=await api("/"+r.id+"/history");const panel=node("div","","renew-meta");for(const h of data.history)panel.append(node("p",h.action+" · "+h.previous_renewal_date+(h.previous_cost_ore==null?"":" · "+money(h.previous_cost_ore))));if(!data.history.length)panel.textContent="No history yet.";card.append(panel);}catch(e){status.textContent=e.message;}}));card.append(actions);list.append(card);
+ actions.append(button("History",async()=>{try{const data=await api("/"+r.id+"/history");const panel=node("div","","renew-meta");for(const h of data.history)panel.append(node("p",(h.action==="document_update"?"Updated from document":h.action)+" · "+new Date(h.recorded_at).toLocaleString()+" · Previous date: "+displayDate(h.previous_renewal_date)+(h.previous_cost_ore==null?"":" · "+money(h.previous_cost_ore))));if(!data.history.length)panel.textContent="No history yet.";card.append(panel);}catch(e){status.textContent=e.message;}}));card.append(actions);list.append(card);
  }
 }
 let generation=0;
@@ -39,7 +39,7 @@ window.addEventListener("pagehide",()=>{generation++;rows=[];sourceDoc=null;form
 window.addEventListener("pageshow",e=>{if(e.persisted)refresh();});
 function edit(r){editing=r;sourceDoc=null;form.querySelectorAll('[data-renew-source]').forEach(n=>n.remove());form.reset();for(const el of form.elements){if(!el.name)continue;if(r&&Object.hasOwn(r,el.name))el.value=r[el.name]??"";}if(r?.renewal_conditional===1)form.elements.auto_renew.value="2";if(r)form.elements.cost.value=r.cost_ore==null?"":r.cost_ore/100;form.hidden=false;form.elements.name.focus();}
 async function decision(r,action){if(busy)return;const body={action,expected_updated_at:r.updated_at};if(action==="renewed"){const next=prompt("Next renewal date (YYYY-MM-DD). Leave blank to use recurrence.","");if(next===null)return;if(next)body.renewal_date=next;const deadline=prompt("New cancellation deadline (YYYY-MM-DD). Leave blank if unknown.","");if(deadline===null)return;if(deadline)body.cancellation_deadline=deadline;}else if(!confirm(action==="cancelled"?"Cancel this agreement?":"Mark this agreement complete?"))return;busy=true;try{await api("/"+r.id+"/decision","POST",body);await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}}
-form.onsubmit=async e=>{e.preventDefault();if(busy)return;const b=Object.fromEntries(new FormData(form));for(const k of ["recurrence_months","auto_renew","reminder_days"])b[k]=b[k]===""?null:Number(b[k]);b.renewal_conditional=b.auto_renew===2?1:0;if(b.auto_renew===2)b.auto_renew=null;b.cost_ore=b.cost===""?null:Math.round(Number(b.cost)*100);delete b.cost;if(sourceDoc){b.document_id=sourceDoc.id;if(editing)b.expected_updated_at=editing.updated_at;}b.cancellation_deadline=b.cancellation_deadline||null;busy=true;try{await api(editing?"/"+editing.id:"",editing?"PUT":"POST",b);form.hidden=true;await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}};
+form.onsubmit=async e=>{e.preventDefault();if(busy)return;const b=Object.fromEntries(new FormData(form));for(const k of ["recurrence_months","auto_renew","reminder_days"])b[k]=b[k]===""?null:Number(b[k]);b.renewal_conditional=b.auto_renew===2?1:0;if(b.auto_renew===2)b.auto_renew=null;b.cost_ore=b.cost===""?null:Math.round(Number(b.cost)*100);delete b.cost;if(sourceDoc){b.document_id=sourceDoc.id;if(['inspection','tax'].includes(sourceDoc.kind))b.vehicle_kind=sourceDoc.kind;if(editing)b.expected_updated_at=editing.updated_at;}b.cancellation_deadline=b.cancellation_deadline||null;busy=true;try{await api(editing?"/"+editing.id:"",editing?"PUT":"POST",b);form.hidden=true;await refresh();}catch(e){status.textContent=e.message;}finally{busy=false;}};
 document.getElementById("renewAdd").onclick=()=>edit(null);
 document.getElementById("renewClose").onclick=()=>{form.hidden=true;};
 document.getElementById("renewFilter").onchange=render;
@@ -68,7 +68,7 @@ async function documents(r){
  await load();
 }
 window.createRenewalFromVault=(d,extraction=null)=>{
- document.querySelector('[data-view="renewals"]').click();edit(null);sourceDoc={id:d.id,title:d.title};form.elements.name.value=d.title.slice(0,160);form.elements.visibility.value="private";
+ document.querySelector('[data-view="renewals"]').click();edit(null);sourceDoc={id:d.id,title:d.title,kind:extraction?.kind};form.elements.name.value=d.title.slice(0,160);form.elements.visibility.value="private";
  const hint=node("p","Supporting document: "+d.title,"hint");hint.dataset.renewSource="true";form.prepend(hint);
  if(extraction?.vehicle?.registration && extraction.vehicle.month && extraction.vehicle.tax!==null && extraction.vehicle.fee!==null && extraction.kind!=="tax"){
  const v=extraction.vehicle;
@@ -119,7 +119,7 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  if(nextCost!==null)comparison.append(node("p","Current cost: "+(r.cost_ore==null?"Unknown":money(r.cost_ore))+" → Proposed: "+money(nextCost*100)));
  comparison.append(button("Update existing reminder",()=>{
  if(!confirm("Review and update this existing reminder? Previous supporting documents will be retained."))return;
- edit(r);sourceDoc={id:d.id,title:d.title};
+ edit(r);sourceDoc={id:d.id,title:d.title,kind:extraction?.kind};
  if(nextDate)form.elements.renewal_date.value=nextDate;
  if(nextCost!==null)form.elements.cost.value=nextCost;
  const notice=node("p","Updating existing reminder. Review the fields and Save to confirm.","hint");notice.dataset.renewSource="true";form.prepend(notice);

@@ -14,6 +14,34 @@ function validate(b){
  const status=b.status??"active";if(!["active","review","cancelled","completed"].includes(status))throw new Error("Invalid status");
  return [visibility,str(b.name,160,true),str(b.provider??"",160),str(b.category??"Other",80,true),renewal,b.recurrence_months==null?null:int(b.recurrence_months,1,120),b.cost_ore==null?null:int(b.cost_ore,0,100000000000),deadline,int(b.reminder_days??30,0,365),b.auto_renew==null?null:int(b.auto_renew,0,1),int(b.renewal_conditional??0,0,1),status,str(b.notes??"",4000)];
 }
+function vehiclePrefix(kind){
+ return kind==="inspection"?"Vehicle inspection — ":kind==="tax"?"Vehicle tax — ":null;
+}
+function legacyKind(row){
+ return row.category==="Vehicle" ? ["inspection","tax"].find(k=>row.name.startsWith(vehiclePrefix(k))) : null;
+}
+async function documentRegistration(db,id){
+ const chunks=await db.prepare("SELECT chunk_text FROM vault_chunks WHERE document_id=?").bind(id).all();
+ return vehicleDetails(chunks.results).registration;
+}
+async function vehicleMatches(db,email,kind,registration){
+ const prefix=vehiclePrefix(kind);
+ const candidates=await db.prepare("SELECT * FROM renewals WHERE owner_email=? AND ((vehicle_registration=? AND vehicle_kind=?) OR (vehicle_registration IS NULL AND vehicle_kind IS NULL AND category='Vehicle' AND name LIKE ?)) ORDER BY vehicle_registration IS NULL,id").bind(email,registration,kind,prefix+"%").all();
+ const matches=[];
+ for(const {owner_email,...r} of candidates.results){
+   if(!r.vehicle_registration){
+     const suffix=r.name.slice(prefix.length).trim().toUpperCase();
+     if(/^[A-Z]{3}\d{2}[A-Z0-9]$/.test(suffix)){
+       if(suffix!==registration)continue;
+     }else{
+       const linked=await db.prepare("SELECT c.chunk_text FROM renewal_documents l JOIN vault_chunks c ON c.document_id=l.document_id WHERE l.renewal_id=?").bind(r.id).all();
+       if(vehicleDetails(linked.results).registration!==registration)continue;
+     }
+   }
+   matches.push(r);
+ }
+ return matches;
+}
 export async function handleRenewals(request,env){
  const allowed=new Set((env.RENEWALS_ALLOWED_EMAILS??"").split(",").map(x=>x.trim().toLowerCase()).filter(Boolean));
  if(!allowed.size||!env.VAULT_ACCESS_ISSUER||!env.VAULT_ACCESS_AUDIENCE||!env.DB)return json({error:"Renewals not configured"},503);
@@ -31,23 +59,12 @@ export async function handleRenewals(request,env){
  const vaultEmail=await vaultAccess(request,env);if(vaultEmail instanceof Response)return vaultEmail;
  if(vaultEmail!==email)return json({error:"Forbidden"},403);
  const b=await request.json();
- const prefix=b.kind==="inspection"?"Vehicle inspection — ":b.kind==="tax"?"Vehicle tax — ":null;
+ const prefix=vehiclePrefix(b.kind);
  if(!prefix)return json({error:"Invalid obligation"},400);
  const doc=await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status='ready'").bind(b.document_id).first();
  if(!doc)return json({error:"Document unavailable"},404);
- const chunks=await env.DB.prepare("SELECT chunk_text FROM vault_chunks WHERE document_id=?").bind(doc.id).all();
- const registration=vehicleDetails(chunks.results).registration;
- if(!registration)return json({matches:[]});
- const candidates=await env.DB.prepare("SELECT * FROM renewals WHERE owner_email=? AND category='Vehicle' AND (name=? OR name LIKE ?)").bind(email,prefix+registration,prefix+"%").all();
- const matches=[];
- for(const r of candidates.results){
- let match=r.name===prefix+registration;
- if(!match){
- const linked=await env.DB.prepare("SELECT c.chunk_text FROM renewal_documents l JOIN vault_chunks c ON c.document_id=l.document_id WHERE l.renewal_id=?").bind(r.id).all();
- match=vehicleDetails(linked.results).registration===registration;
- }
- if(match){const {owner_email,...safe}=r;matches.push(safe);}
- }
+ const registration=await documentRegistration(env.DB,doc.id);
+ const matches=registration?await vehicleMatches(env.DB,email,b.kind,registration):[];
  return json({matches});
  }
  if(path===""&&method==="POST"){
@@ -60,18 +77,12 @@ export async function handleRenewals(request,env){
  if(vaultEmail!==email)return json({error:"Forbidden"},403);
  const doc=await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status!='deleting'").bind(b.document_id).first();
  if(!doc)return json({error:"Document unavailable"},404);
- let vehicleGuard="",vehicleArgs=[];
- const kind=values[3]==="Vehicle"&&values[1].startsWith("Vehicle inspection — ")?"Vehicle inspection — ":values[3]==="Vehicle"&&values[1].startsWith("Vehicle tax — ")?"Vehicle tax — ":null;
- if(kind){
- const chunks=await env.DB.prepare("SELECT chunk_text FROM vault_chunks WHERE document_id=?").bind(b.document_id).all();
- const registration=vehicleDetails(chunks.results).registration;
- if(registration){
- values[1]=kind+registration;
- vehicleGuard=" AND NOT EXISTS (SELECT 1 FROM renewals WHERE owner_email=? AND category='Vehicle' AND name=?)";
- vehicleArgs=[email,values[1]];
- }
- }
- const guarded=env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at) SELECT "+Array(17).fill("?").join(",")+" WHERE NOT EXISTS (SELECT 1 FROM renewals r JOIN renewal_documents l ON l.renewal_id=r.id WHERE l.document_id=? AND r.owner_email=? AND r.category=? AND r.renewal_date=? AND r.name=?)"+vehicleGuard).bind(id,email,...values,now,now,b.document_id,email,values[3],values[4],values[1],...vehicleArgs);
+ const kind=b.vehicle_kind??legacyKind(b);
+ if(kind!=null&&!vehiclePrefix(kind))return json({error:"Invalid obligation"},400);
+ const registration=kind?await documentRegistration(env.DB,doc.id):null;
+ if(registration&&(await vehicleMatches(env.DB,email,kind,registration)).length)
+   return json({error:"A matching vehicle obligation already exists. Review the existing reminder."},409);
+ const guarded=env.DB.prepare("INSERT INTO renewals (id,owner_email,"+fields+",created_at,updated_at,vehicle_registration,vehicle_kind) SELECT "+Array(19).fill("?").join(",")+" WHERE NOT EXISTS (SELECT 1 FROM renewals r JOIN renewal_documents l ON l.renewal_id=r.id WHERE l.document_id=? AND r.owner_email=? AND r.category=? AND r.renewal_date=? AND r.name=? AND (r.vehicle_kind IS NULL OR ? IS NULL OR r.vehicle_kind=?)) ON CONFLICT DO NOTHING").bind(id,email,...values,now,now,registration,registration?kind:null,b.document_id,email,values[3],values[4],values[1],kind??null,kind??null);
  const results=await env.DB.batch([guarded,env.DB.prepare("INSERT INTO renewal_documents (renewal_id,document_id,linked_at) SELECT id,?,? FROM renewals WHERE id=?").bind(b.document_id,now,id)]);
  if(!results[0].meta.changes)return json({error:"A matching vehicle obligation or document reminder already exists. Edit the existing agreement instead."},409);
  }else await insert.run();
@@ -105,7 +116,10 @@ export async function handleRenewals(request,env){
  if(!match)return json({error:"Not found"},404);
  const id=match[1];
  if(match[2]==="/history"&&method==="GET"){
- const {results}=await env.DB.prepare("SELECT h.id,h.action,h.previous_renewal_date,h.previous_cost_ore,h.recorded_at,h.notes FROM renewal_history h JOIN renewals r ON r.id=h.renewal_id WHERE r.id=? AND (r.owner_email=? OR r.visibility='shared') ORDER BY h.recorded_at DESC").bind(id,email).all();
+ const {results}=await env.DB.prepare(`SELECT h.id,h.action,h.previous_renewal_date,h.previous_cost_ore,h.recorded_at,h.notes FROM (
+ SELECT id,renewal_id,action,previous_renewal_date,previous_cost_ore,recorded_at,notes FROM renewal_history
+ UNION ALL SELECT id,renewal_id,'document_update',previous_renewal_date,previous_cost_ore,recorded_at,notes FROM renewal_document_updates
+ ) h JOIN renewals r ON r.id=h.renewal_id WHERE r.id=? AND (r.owner_email=? OR r.visibility='shared') ORDER BY h.recorded_at DESC,h.id`).bind(id,email).all();
  return json({history:results});
  }
  if(match[2]==="/decision"&&method==="POST"){
@@ -132,7 +146,7 @@ export async function handleRenewals(request,env){
  }
  values=validate(next);
  }catch(e){return json({error:e.message},400);}
- const now=new Date().toISOString(), historyId=crypto.randomUUID();
+ const now=new Date(Math.max(Date.now(),Date.parse(old.updated_at)+1)).toISOString(), historyId=crypto.randomUUID();
  const results=await env.DB.batch([
  env.DB.prepare("INSERT INTO renewal_history (id,renewal_id,actor_email,action,previous_renewal_date,previous_cost_ore,recorded_at,notes) SELECT ?,id,owner_email,?,renewal_date,cost_ore,?,? FROM renewals WHERE id=? AND owner_email=? AND updated_at=? AND status IN ('active','review')").bind(historyId,b.action,now,b.notes??"",id,email,old.updated_at),
  env.DB.prepare("UPDATE renewals SET "+fields.split(",").map(f=>f+"=?").join(",")+",updated_at=? WHERE id=? AND owner_email=? AND updated_at=? AND EXISTS (SELECT 1 FROM renewal_history WHERE id=?)").bind(...values,now,id,email,old.updated_at,historyId)
@@ -147,10 +161,23 @@ export async function handleRenewals(request,env){
  if(vaultEmail!==email)return json({error:"Forbidden"},403);
  const doc=await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status='ready'").bind(b.document_id).first();
  if(!doc)return json({error:"Document unavailable"},404);
- const now=new Date().toISOString();
+ const old=await env.DB.prepare("SELECT * FROM renewals WHERE id=? AND owner_email=?").bind(id,email).first();
+ if(!old)return json({error:"Not found"},404);
+ if(old.updated_at!==b.expected_updated_at)return json({error:"Agreement changed; refresh and retry"},409);
+ const kind=old.vehicle_kind??legacyKind(old)??null;
+ if(b.vehicle_kind!=null&&kind!==b.vehicle_kind)return json({error:"Vehicle obligation does not match"},409);
+ const registration=kind?await documentRegistration(env.DB,doc.id):null;
+ if(kind){
+   const matches=registration?await vehicleMatches(env.DB,email,kind,registration):[];
+   if(!matches.some(r=>r.id===id)||matches.some(r=>r.id!==id&&r.vehicle_registration))
+     return json({error:"Document does not match this vehicle obligation"},409);
+ }
+ const now=new Date(Math.max(Date.now(),Date.parse(old.updated_at)+1)).toISOString();
+ const updateId=crypto.randomUUID();
  const results=await env.DB.batch([
- env.DB.prepare("UPDATE renewals SET "+fields.split(",").map(f=>f+"=?").join(",")+",updated_at=? WHERE id=? AND owner_email=? AND updated_at=?").bind(...values,now,id,email,b.expected_updated_at),
- env.DB.prepare("INSERT OR IGNORE INTO renewal_documents (renewal_id,document_id,linked_at) SELECT id,?,? FROM renewals WHERE id=? AND owner_email=? AND updated_at=?").bind(doc.id,now,id,email,now)
+ env.DB.prepare("INSERT INTO renewal_document_updates (id,renewal_id,previous_renewal_date,previous_cost_ore,recorded_at,notes) SELECT ?,id,renewal_date,cost_ore,?,? FROM renewals WHERE id=? AND owner_email=? AND updated_at=? AND EXISTS (SELECT 1 FROM vault_documents WHERE id=? AND status='ready') AND NOT EXISTS (SELECT 1 FROM renewals WHERE owner_email=? AND vehicle_registration=? AND vehicle_kind=? AND id<>?)").bind(updateId,now,"Updated from a supporting document",id,email,old.updated_at,doc.id,email,registration,kind,id),
+ env.DB.prepare("UPDATE renewals SET "+fields.split(",").map(f=>f+"=?").join(",")+",vehicle_registration=?,vehicle_kind=?,updated_at=? WHERE id=? AND EXISTS (SELECT 1 FROM renewal_document_updates WHERE id=?)").bind(...values,registration,kind,now,id,updateId),
+ env.DB.prepare("INSERT OR IGNORE INTO renewal_documents (renewal_id,document_id,linked_at) SELECT renewal_id,?,? FROM renewal_document_updates WHERE id=?").bind(doc.id,now,updateId)
  ]);
  return results[0].meta.changes?json({ok:true}):json({error:"Agreement changed; refresh and retry"},409);
  }

@@ -10,6 +10,8 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
  sql.exec("PRAGMA foreign_keys=ON; CREATE TABLE vault_documents(id TEXT PRIMARY KEY,title TEXT,status TEXT);");
  sql.exec(readFileSync(new URL("../migrations/vault/0012_renewal_documents.sql",import.meta.url),"utf8"));
  sql.exec(readFileSync(new URL("../migrations/vault/0013_conditional_renewal.sql",import.meta.url),"utf8"));
+ sql.exec(readFileSync(new URL("../migrations/vault/0014_vehicle_identity.sql",import.meta.url),"utf8"));
+ sql.exec("CREATE TABLE vault_chunks(document_id TEXT,chunk_text TEXT)");
  const {publicKey,privateKey}=generateKeyPairSync("rsa",{modulusLength:2048});
  const issuer="https://renewals-test.example.com",audience="renewals-test",origin="https://example.com";
  const key={...publicKey.export({format:"jwk"}),kid:"renewals-test"};
@@ -68,4 +70,43 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
  assert.deepEqual((await (await call(b,"/"+aid+"/history")).json()).history,[]);
  assert.equal((await call(a,"/"+aid+"/decision","POST",{action:"cancelled",expected_updated_at:next.updated_at})).status,200);
  assert.equal((await list(a)).find(r=>r.id===aid).status,"cancelled");
+
+ await t.test("vehicle identity survives edits and document updates preserve history",async()=>{
+   function document(reg){
+     const id=crypto.randomUUID();
+     sql.prepare("INSERT INTO vault_documents VALUES (?,?,?)").run(id,"Vehicle","ready");
+     sql.prepare("INSERT INTO vault_chunks VALUES (?,?)").run(id,"Registreringsnummer: "+reg);
+     return id;
+   }
+   const first=document("abc123"),second=document("ABC123"),other=document("XYZ123");
+   const body={...record,document_id:first,vehicle_kind:"inspection",vehicle_registration:"FAKE99",name:"Family car"};
+   const id=await create(a,body);
+   const get=async()=> (await list(a)).find(r=>r.id===id);
+   assert.equal((await get()).vehicle_registration,"ABC123");
+   assert.equal((await call(a,"/"+id,"PUT",{...record,name:"Renamed"})).status,200);
+   const find=async(kind,document_id=second)=>(await (await call(a,"/vehicle-match","POST",{kind,document_id})).json()).matches;
+   assert.deepEqual((await find("inspection")).map(r=>r.id),[id]);
+   assert.equal((await call(a,"","POST",{...body,document_id:second,renewal_date:"2028-01-31"})).status,409);
+   const tax=await create(a,{...body,vehicle_kind:"tax"});
+   assert.deepEqual((await find("tax")).map(r=>r.id),[tax]);
+   const update={...body,document_id:second,expected_updated_at:(await get()).updated_at,renewal_date:"2028-01-31",cost_ore:0};
+   const put=data=>call(a,"/"+id,"PUT",data);
+   assert.equal((await put({...update,document_id:other})).status,409);
+   assert.equal((await put({...update,vehicle_kind:"tax"})).status,409);
+   assert.equal((await put(update)).status,200);
+   assert.equal((await put(update)).status,409);
+   assert.equal((await get()).cost_ore,0);
+   assert.equal((await (await call(a,"/"+id+"/documents")).json()).documents.length,2);
+   const events=async email=>(await (await call(email,"/"+id+"/history")).json()).history;
+   assert.deepEqual(await events(b),[]);
+   assert.deepEqual((await events(a)).map(h=>[h.action,h.previous_renewal_date,h.previous_cost_ore]),[["document_update",record.renewal_date,10000]]);
+   assert.equal((await call(a,"/"+id+"/decision","POST",{action:"completed",expected_updated_at:(await get()).updated_at})).status,200);
+   assert.deepEqual((await events(a)).map(h=>h.action),["completed","document_update"]);
+   const legacy=await create(a,{...record,category:"Vehicle",name:"Vehicle inspection \u2014 Old title"});
+   await call(a,"/"+legacy+"/documents/"+other,"PUT");
+   const [match]=await find("inspection",other);
+   assert.equal(match.id,legacy);
+   assert.equal((await call(a,"/"+legacy,"PUT",{...update,document_id:other,expected_updated_at:match.updated_at})).status,200);
+   assert.equal((await find("inspection",other))[0].vehicle_registration,"XYZ123");
+ });
 });
