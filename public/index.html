@@ -646,6 +646,7 @@
 @media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
   </style>
 <link rel="stylesheet" href="/budget-bills.css">
+<link rel="stylesheet" href="/renewals.css">
 <link rel="stylesheet" href="./vault.css?v=ai-polish-20261210">
 <script type="module" src="/budget-bills.js"></script>
 <style>
@@ -691,6 +692,7 @@
         <button type="button" data-view="personal" class="review-tab"><span>Personal</span><span id="personalTabBadge" class="review-badge" hidden></span></button>
         <button type="button" data-view="lists" class="review-tab"><span>Lists</span><span id="shoppingTabBadge" class="review-badge" aria-hidden="true" hidden></span></button>
         <button type="button" data-view="vault">Vault</button>
+<button type="button" data-view="renewals" class="review-tab"><span>Renewals</span><span id="renewBadge" class="review-badge" hidden></span></button>
       </div>
       <div class="quick-add">
         <button type="button" class="btn btn-primary" id="addBtn" aria-expanded="false" aria-controls="quickAddOptions">+ Add event/Task</button>
@@ -737,6 +739,7 @@
           <div id="budgetBillsList"></div>
           <a class="budget-bills-link" href="https://family-budget-planner.brad11man.workers.dev/">Open financial planner ↗</a>
         </details>
+        <details id="weekRenewals" hidden><summary><strong>Financial renewals</strong> <span id="weekRenewalCount"></span></summary><div id="weekRenewalList"></div></details>
         <div id="weekItems"></div>
       </section>
       <section class="school-card" id="emailReviewSummary" aria-label="Emails awaiting review">
@@ -868,7 +871,27 @@
       </div>
     </section>
 
-    <section class="view" id="view-vault">
+    <section class="view" id="view-renewals">
+<div class="renew-head"><h2>Financial renewals</h2><button class="btn btn-primary" type="button" id="renewAdd">+ Add agreement</button></div>
+<p class="hint">Track agreements and cancellation deadlines. Private agreements are visible only to you.</p>
+<label>Show<select id="renewFilter"><option value="active">Active agreements</option><option value="attention">Needs attention</option><option value="all">All agreements</option></select></label>
+<form id="renewEditor" hidden><div class="renew-form-grid">
+<label>Agreement name<input name="name" required maxlength="160"></label>
+<label>Provider<input name="provider" maxlength="160"></label>
+<label>Category<select name="category"><option>Insurance</option><option>Subscription</option><option>Household services</option><option>Membership</option><option>Financial agreement</option><option>Warranty</option><option>Vehicle</option><option selected>Other</option></select></label>
+<label>Visibility<select name="visibility"><option value="private">Private</option><option value="shared">Shared</option></select></label>
+<label>Renewal or expiry date<input type="date" name="renewal_date" required></label>
+<label>Cancellation deadline<input type="date" name="cancellation_deadline"></label>
+<label>Repeat every (months)<input type="number" name="recurrence_months" min="1" max="120" placeholder="Blank for one-off"></label>
+<label>Cost (SEK)<input type="number" name="cost" min="0" max="1000000000" step=".01"></label>
+<label>Reminder (days before deadline)<input type="number" name="reminder_days" min="0" max="365" value="30" required></label>
+<label>Automatic renewal<select name="auto_renew"><option value="">Unknown</option><option value="1">Yes</option><option value="0">No</option></select></label>
+<label>Status<select name="status"><option value="active">Active</option><option value="review">Under review</option><option value="cancelled">Cancelled</option><option value="completed">Completed</option></select></label>
+<label class="renew-wide">Notes<textarea name="notes" maxlength="4000" rows="3"></textarea></label>
+</div><div class="renew-actions"><button class="btn btn-primary" type="submit">Save agreement</button><button class="btn btn-ghost" type="button" id="renewClose">Close</button></div></form>
+<p id="renewStatus" role="status" class="hint"></p><div id="renewList" class="renew-grid"></div>
+</section>
+<section class="view" id="view-vault">
       <div class="vault-shell">
         <h2 class="vault-heading">Family Document Vault <span id="vaultLock" role="img" aria-label="Private Vault"></span></h2>
         <nav class="vault-nav" aria-label="Vault views">
@@ -1463,8 +1486,10 @@
     document.getElementById("view-lists").classList.toggle("active", v==="lists");
     document.getElementById("view-vault").classList.toggle("active", v==="vault");
     if(v==="vault") window.refreshVault?.();
-    document.getElementById("almanacSearch").closest("section").hidden = v==="lists" || v==="vault";
-    el.mainFilters.hidden = v==="school" || v==="personal" || v==="lists" || v==="vault";
+    document.getElementById("view-renewals").classList.toggle("active",v==="renewals");
+    if(v==="renewals") window.refreshRenewals?.();
+    document.getElementById("almanacSearch").closest("section").hidden = v==="lists" || v==="vault" || v==="renewals";
+    el.mainFilters.hidden = v==="school" || v==="personal" || v==="lists" || v==="vault" || v==="renewals";
     document.getElementById("categoryFilters").hidden = el.mainFilters.hidden;
     if(v==="school") renderSchoolTab();
     if(v==="lists" || v==="agenda") {
@@ -2362,6 +2387,10 @@
         '</ul>';
     }
   }
+  function renewalItems(){return UI.filter==="all"&&!UI.categories.length?(window.renewalCalendarItems?.()||[]):[];}
+  function openRenewals(){setView("renewals");}
+  function renewalButton(r){var b=document.createElement("button");b.type="button";b.className="month-event"+(r.kind==="Cancellation deadline"?" week-overdue":"");var marker=document.createElement("span");marker.className="marker";marker.setAttribute("aria-hidden","true");var name=document.createElement("span");name.className="name";name.textContent=r.title;var dates=document.createElement("span");dates.className="dates";dates.textContent=strToDate(r.date).toLocaleDateString("en-GB",{day:"numeric",month:"short"});b.append(marker,name,dates);b.style.setProperty("--event-color",r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)");b.style.color=r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)";b.addEventListener("click",openRenewals);return b;}
+  window.refreshRenewalCalendar=function(){refreshCalendar();if(currentDayStr&&!el.dayOverlay.hidden)openDayModal(currentDayStr);};
   function refreshCalendar(){
     renderSearch();
     var events = filteredEvents(Store.events);
@@ -2457,6 +2486,10 @@
     var dayLabel = new Intl.DateTimeFormat(undefined, {weekday:"long", day:"numeric", month:"short"});
     document.getElementById("weekDates").textContent =
       shortDate.format(week.days[0]) + " – " + shortDate.format(week.days[6]);
+    var renewList=document.getElementById("weekRenewalList");renewList.replaceChildren();
+    var renewItems=renewalItems().filter(function(r){return r.date<=dateToStr(week.days[6])&&(r.date>=dateToStr(today)||r.kind==="Cancellation deadline");}).sort(function(a,b){return a.date.localeCompare(b.date);});
+    renewItems.forEach(function(r){renewList.appendChild(renewalButton(r));});
+    document.getElementById("weekRenewals").hidden=!renewItems.length;document.getElementById("weekRenewalCount").textContent=renewItems.length;
     var list = document.getElementById("weekItems");
     list.replaceChildren();
     if(noticeLoadError){
@@ -2563,6 +2596,7 @@
         if(UI.filter==="all"&&!UI.categories.length)(generalTasks||[]).filter(function(t){return !t.done&&t.dueDate===key;}).forEach(function(t){
           item(body,t.text,"Task",function(){focusGeneralTask(t);},null,key<dateToStr(today));
         });
+        renewalItems().filter(function(r){return r.date===key;}).forEach(function(r){item(body,r.title,r.kind,openRenewals,r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)",r.kind==="Cancellation deadline"&&key<dateToStr(today));});
         if(!body.children.length){var empty=document.createElement("p");empty.className="hint";empty.textContent="No events";body.appendChild(empty);}
         var add=document.createElement("button");add.type="button";add.className="btn btn-ghost";add.textContent="+ Add";add.setAttribute("aria-label","Add event on "+key);add.addEventListener("click",function(){openEventModal({mode:"add",date:key});});body.appendChild(add);
       })(new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));
@@ -2803,7 +2837,8 @@
       var date = new Date(year, month, day);
       var key = dateToStr(date);
       var singleEvents = singleDays.get(key) || [];
-      var count = singleEvents.length + ranges.filter(function(item){ return item.start <= date && item.end >= date; }).length;
+      var financial=renewalItems().filter(function(r){return r.date===key;});
+      var count = financial.length + singleEvents.length + ranges.filter(function(item){ return item.start <= date && item.end >= date; }).length;
       var cell = document.createElement("button");
       cell.type = "button";
       cell.className = "day-cell" + (sameDay(date, today) ? " today" : "");
@@ -2817,6 +2852,7 @@
       }).join("");
       if(singleEvents.length > 3) dots += '<span class="more">+' + (singleEvents.length - 3) + '</span>';
       cell.innerHTML = '<span>' + day + '</span><span class="day-dots" aria-hidden="true">' + dots + '</span>';
+      if(financial.length){var marker=document.createElement("span");marker.className="dot";marker.style.background=financial.some(function(r){return r.kind==="Cancellation deadline";})?"var(--danger)":"var(--accent)";cell.querySelector(".day-dots").appendChild(marker);cell.setAttribute("aria-label",cell.getAttribute("aria-label")+", "+financial.length+" financial dates");}
       var astroRating = astroRatings.get(key);
       if(astroRating){
         cell.classList.add("astro-day-" + astroRating.toLowerCase());
@@ -2949,6 +2985,8 @@
         card.appendChild(buildMonthWeek(monthStart, monthEnd, firstDay, singleDays, ranges, today));
       }
       if(monthItems.length) card.appendChild(buildMonthSummary(monthItems, today, expanded.has(String(m))));
+      var financial=renewalItems().filter(function(r){return r.date.slice(0,7)===dateToStr(monthStart).slice(0,7);}).sort(function(a,b){return a.date.localeCompare(b.date);});
+      if(financial.length){var section=document.createElement("div");section.className="month-events";financial.forEach(function(r){section.appendChild(renewalButton(r));});card.appendChild(section);}
       el.monthGrid.appendChild(card);
     }
   }
@@ -2965,7 +3003,8 @@
     var dayEvents = filteredEvents(Store.events).filter(function(ev){ return occursOn(ev, d); });
 
     el.dayEventsList.innerHTML = "";
-    if(dayEvents.length === 0){
+    var financial=renewalItems().filter(function(r){return r.date===dateStr;});
+    if(dayEvents.length === 0 && !financial.length){
       var note = document.createElement("div");
       note.className = "day-empty-note";
       note.textContent = "No events on this day yet.";
@@ -2984,6 +3023,7 @@
         el.dayEventsList.appendChild(item);
       });
     }
+    financial.forEach(function(r){var b=renewalButton(r);b.addEventListener("click",closeDayModal);el.dayEventsList.appendChild(b);});
     el.dayOverlay.hidden = false;
   }
   function closeDayModal(){ el.dayOverlay.hidden = true; currentDayStr = null; }
@@ -3938,5 +3978,6 @@
 })();
 </script>
 <script src="./vault.js?v=word-stockholm-20261211"></script>
+<script src="/renewals.js"></script>
 </body>
 </html>

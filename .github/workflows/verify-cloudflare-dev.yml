@@ -1,0 +1,29 @@
+name: Verify Cloudflare development credentials
+on:
+  push:
+    branches: [feature/financial-renewals]
+    paths: ['.github/workflows/verify-cloudflare-dev.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/feature/financial-renewals'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify access to existing development resources
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID"
+          check() {
+            curl --silent --show-error --fail-with-body -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/$1" | jq -e '.success == true' >/dev/null
+            echo "$2: access verified"
+          }
+          check "workers/scripts/almanac-dev/settings" "Development Worker"
+          check "d1/database/f50b5543-5c47-4956-930c-ba9473650b6f" "Preview database"
