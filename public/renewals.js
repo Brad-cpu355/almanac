@@ -1,20 +1,18 @@
 import {taxNotes} from "./vehicle-tax.js";
+import {active,due,daysUntilDue,needsAttention} from "./renewal-window.js";
 (()=>{
 const root=document.getElementById("view-renewals"), form=document.getElementById("renewEditor"), list=document.getElementById("renewList"), status=document.getElementById("renewStatus"), badge=document.getElementById("renewBadge");
 let rows=[],editing=null,busy=false,sourceDoc=null;
 const node=(tag,text,cls)=>{const n=document.createElement(tag);n.textContent=text;if(cls)n.className=cls;return n;};
 const today=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
-const days=d=>Math.round((Date.parse(d)-Date.parse(today()))/86400000);
-const active=r=>["active","review"].includes(r.status);
 const vehicleKinds=["inspection","tax","register_fee"];
 const kindLabel=kind=>kind==="register_fee"?"road traffic register fee":kind;
-const due=r=>r.cancellation_deadline||r.renewal_date;
-const attention=r=>active(r)&&(r.status==="review"||days(due(r))<=r.reminder_days);
 const displayDate=d=>new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(d+"T00:00:00Z"));
 const money=n=>new Intl.NumberFormat("sv-SE",{style:"currency",currency:"SEK"}).format(n/100);
 async function api(path="",method="GET",body){const res=await fetch("/api/renewals"+path,{method,cache:"no-store",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});const data=await res.json();if(!res.ok)throw Error(data.error||"Request failed");return data;}
 function button(label,fn){const b=node("button",label,"btn btn-ghost");b.type="button";b.onclick=fn;return b;}
 function render(){
+ const date=today(),attention=r=>needsAttention(r,date);
  const count=rows.filter(attention).length;badge.hidden=!count;badge.textContent=count;
  list.replaceChildren();const filter=document.getElementById("renewFilter").value;
  const visible=rows.filter(r=>filter==="all"||(filter==="attention"?attention(r):active(r))).sort((a,b)=>Number(attention(b))-Number(attention(a))||due(a).localeCompare(due(b)));
@@ -23,7 +21,7 @@ function render(){
  const card=node("article","","renew-card"+(attention(r)?" attention":""));card.append(node("h3",r.name),node("p",[r.provider,r.category,r.vehicle_registration&&[r.vehicle_registration,kindLabel(r.vehicle_kind)].join(' '),r.visibility,r.status].filter(Boolean).join(" · "),"renew-meta"));
  card.append(node("p","Renewal: "+displayDate(r.renewal_date)+(r.cost_ore==null?"":" · "+money(r.cost_ore))));
  if(r.cancellation_deadline)card.append(node("p","Cancel by: "+displayDate(r.cancellation_deadline),attention(r)?"renew-warning":""));
- if(attention(r)){const d=days(due(r));card.append(node("p",d<0?"Deadline passed "+(-d)+" days ago":d===0?"Decision due today":"Decision due in "+d+" days","renew-warning"));}
+ if(attention(r)){const d=daysUntilDue(r,date);card.append(node("p",d<0?"Deadline passed "+(-d)+" days ago":d===0?"Decision due today":"Decision due in "+d+" days","renew-warning"));}
  if(r.notes)card.append(node("p",r.notes,"renew-meta"));
  const actions=node("div","","renew-actions");
  if(r.is_owner){actions.append(button("Edit",()=>edit(r)));if(active(r))actions.append(button("Renew",()=>decision(r,"renewed")),button("Cancel agreement",()=>decision(r,"cancelled")),button("Complete",()=>decision(r,"completed")));}
