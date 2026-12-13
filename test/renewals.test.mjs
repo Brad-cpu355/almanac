@@ -104,9 +104,34 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
    assert.deepEqual((await events(a)).map(h=>h.action),["completed","document_update"]);
    const legacy=await create(a,{...record,category:"Vehicle",name:"Vehicle inspection \u2014 Old title"});
    await call(a,"/"+legacy+"/documents/"+other,"PUT");
-   const [match]=await find("inspection",other);
+   const revised=document("XYZ123");
+   const [match]=await find("inspection",revised);
    assert.equal(match.id,legacy);
-   assert.equal((await call(a,"/"+legacy,"PUT",{...update,document_id:other,expected_updated_at:match.updated_at})).status,200);
+   assert.equal((await call(a,"/"+legacy,"PUT",{...update,document_id:revised,expected_updated_at:match.updated_at})).status,200);
    assert.equal((await find("inspection",other))[0].vehicle_registration,"XYZ123");
+   const legacyLinks=await (await call(a,"/"+legacy+"/documents")).json();
+   assert.deepEqual(legacyLinks.documents.map(d=>d.id).sort(),[other,revised].sort());
+ });
+ await t.test("legacy tax title matching and updates agree on case and retain prior history",async()=>{
+   const id=await create(a,{...record,category:"Vehicle",name:"Vehicle Tax — qzx82k"});
+   const get=async()=> (await list(a)).find(r=>r.id===id);
+   assert.equal((await get()).vehicle_registration,null);
+   assert.equal((await call(a,"/"+id+"/decision","POST",{action:"renewed",expected_updated_at:(await get()).updated_at})).status,200);
+   const document_id=crypto.randomUUID();
+   sql.prepare("INSERT INTO vault_documents VALUES (?,?,?)").run(document_id,"New notice","ready");
+   sql.prepare("INSERT INTO vault_chunks VALUES (?,?)").run(document_id,"Registreringsnummer: QZX82K");
+   const matches=async kind=>(await (await call(a,"/vehicle-match","POST",{document_id,kind})).json()).matches;
+   assert.deepEqual(await matches("inspection"),[]);
+   const [old]=await matches("tax");
+   assert.equal(old.id,id);
+   const body={...old,name:"Family car",category:"Other",document_id,vehicle_kind:"tax",expected_updated_at:old.updated_at,renewal_date:"2027-07-01",cost_ore:217400};
+   assert.equal((await call(a,"","POST",body)).status,409);
+   assert.equal((await call(a,"/"+id,"PUT",body)).status,200);
+   assert.equal((await call(a,"","POST",body)).status,409);
+   assert.deepEqual((await matches("tax")).map(r=>[r.id,r.vehicle_registration,r.vehicle_kind]),[[id,"QZX82K","tax"]]);
+   const {history}=await (await call(a,"/"+id+"/history")).json();
+   assert.deepEqual(history.map(h=>[h.action,h.previous_renewal_date,h.previous_cost_ore]),[
+     ["document_update","2027-02-28",10000],["renewed","2027-01-31",10000]
+   ]);
  });
 });

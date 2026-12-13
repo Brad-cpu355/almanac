@@ -18,7 +18,8 @@ function vehiclePrefix(kind){
  return kind==="inspection"?"Vehicle inspection — ":kind==="tax"?"Vehicle tax — ":null;
 }
 function legacyKind(row){
- return row.category==="Vehicle" ? ["inspection","tax"].find(k=>row.name.startsWith(vehiclePrefix(k))) : null;
+ // Match the case-insensitive prefix comparison used by SQLite LIKE in vehicleMatches.
+ return row.category==="Vehicle" ? ["inspection","tax"].find(k=>row.name.toLowerCase().startsWith(vehiclePrefix(k).toLowerCase())) : null;
 }
 async function documentRegistration(db,id){
  const chunks=await db.prepare("SELECT chunk_text FROM vault_chunks WHERE document_id=?").bind(id).all();
