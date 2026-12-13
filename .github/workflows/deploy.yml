@@ -57,7 +57,7 @@ jobs:
         run: npx wrangler d1 time-travel info almanac-db --config wrangler.toml
       - run: npx wrangler d1 migrations apply almanac-db --remote --config wrangler.toml
       - name: Verify production renewal schema
-        run: npx wrangler d1 execute almanac-db --remote --config wrangler.toml --command 'SELECT count(*) FROM renewals; SELECT count(*) FROM renewal_history;'
+        run: npx wrangler d1 execute almanac-db --remote --config wrangler.toml --command 'SELECT count(*) FROM renewals; SELECT count(*) FROM renewal_history; SELECT count(*) FROM renewal_documents;'
       - run: npx wrangler deploy --config wrangler.toml
       - name: Verify Vault ledger continuity
         run: |
