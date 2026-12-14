@@ -2,6 +2,7 @@ import { handleRenewals } from "./renewals.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 import { allowancePath, handlePersonalAllowance } from "./personal-allowance.js";
 import { handleVault, vaultAccess } from "./vault.js";
+import { vaultCategories } from "./vault-categories.js";
 import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueueVault } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
@@ -890,7 +891,7 @@ async function checkVaultGmail(request, env, url) {
     const {messageId,partId,category,processAI=true} = await request.json();
     if(typeof processAI !== 'boolean') return reply({error:'Invalid processing preference'},400);
     const importing = url.pathname.endsWith('/import');
-    if (importing && category != null && category !== '' && !new Set(['Renovation & House','Kids & School','Car','Dog','Insurance & Finance','Books','Health & Medical','Other']).has(category)) return reply({error:'Invalid category'},400);
+    if (importing && category != null && category !== '' && !vaultCategories.includes(category)) return reply({error:'Invalid category'},400);
     if (typeof messageId !== "string" || !/^[a-f0-9]{1,64}$/i.test(messageId) || typeof partId !== "string" || !/^[0-9.]{0,80}$/.test(partId)) return reply({error:"Invalid attachment reference"},400);
     const token = await gmailAccessToken(env);
     const message = await gmailRequest(token,"messages/"+encodeURIComponent(messageId)+"?format=full");

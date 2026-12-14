@@ -1,9 +1,9 @@
 import { extractWebText } from "./vault-web.js";
 import { extractText, getDocumentProxy, getResolvedPDFJS } from "unpdf";
 import { advancedAnswer, vaultBudgetStatus } from "./vault-ai-budget.js";
+import { vaultCategories as categories } from "./vault-categories.js";
 export { advancedAnswer, vaultBudgetStatus } from "./vault-ai-budget.js";
 const embeddingModel = "@cf/baai/bge-m3";
-const categories = ["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Books","Health & Medical","Other"];
 const answerModel = env => env.VAULT_TEXT_MODEL || "@cf/meta/llama-3.1-8b-instruct-fast";
 async function embed(env,text) {
   const { data } = await env.AI.run(embeddingModel,{text});

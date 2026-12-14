@@ -5,8 +5,9 @@ import { extractRenewal } from "./renewal-extraction.js";
 import { askVault, vaultBudgetStatus } from "./vault-ai.js";
 import { enqueueVault, vaultId, vaultJobsAvailable } from "./vault-jobs.js";
 import { verifiedAccessEmail } from "./budget-access.js";
+import { vaultCategories } from "./vault-categories.js";
 
-const categories = new Set(["Renovation & House","Kids & School","Car","Dog","Insurance & Finance","Books","Health & Medical","Other"]);
+const categories = new Set(vaultCategories);
 const types = new Set(["application/pdf","image/jpeg","image/png","image/webp","text/plain","application/vnd.openxmlformats-officedocument.wordprocessingml.document"]);
 const limit = 10 * 1024 * 1024;
 const pagePayloadLimit=768*1024;
