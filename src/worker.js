@@ -1749,17 +1749,20 @@ async function washOptions(request,env,url){
   const kwh=Number(input?.kwh??0.7);
   const extra=Number(input?.extra??0);
   const hours=Number(input?.hours??48);
-  if(!Number.isInteger(minutes)||minutes<15||minutes>720||!Number.isFinite(kwh)||kwh<=0||kwh>20)
-    return json({error:"Enter a cycle from 15 to 720 minutes and an estimate above 0 and up to 20 kWh."},400);
+  if(!Number.isInteger(minutes)||minutes<1||minutes>1440||!Number.isFinite(kwh)||kwh<0.01||kwh>100)
+    return json({error:"Enter a cycle from 1 to 1440 minutes and an estimate from 0.01 to 100 kWh."},400);
   if(!Number.isFinite(extra)||extra<0||extra>100||!Number.isFinite(hours)||hours<1||hours>48)
     return json({error:"Enter 0–100 SEK/kWh in charges and a deadline 1–48 hours away."},400);
   const now=Date.now();
+  const earliest=Number(input?.earliest??now);
+  if(!Number.isSafeInteger(earliest)||earliest<0||earliest>8640000000000000)
+    return json({error:"The earliest start from Home Energy was invalid."},400);
   const day=washDay.format(now);
   const tomorrow=inviteDatePlus(day,1);
   const prices=await Promise.allSettled([washPrices(day),washPrices(tomorrow)]);
   const slots=prices.flatMap(item=>item.status==="fulfilled"?item.value:[]);
   if(!slots.length)return json({error:"SE4 prices are currently unavailable."},503);
-  const {best,fallback}=rankWashOptions(slots,{now,minutes,kwh,extra,deadline:now+hours*3600000});
+  const {best,fallback}=rankWashOptions(slots,{now:Math.max(now,earliest),minutes,kwh,extra,deadline:now+hours*3600000});
   const describe=option=>option && {...option,date:washDay.format(option.start),time:washClock.format(option.start),
     endDate:washDay.format(option.end),endTime:washClock.format(option.end)};
   if(request.method==="GET")return Response.json({

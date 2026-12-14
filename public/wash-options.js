@@ -2,7 +2,7 @@ export function homeEnergyProfile(hash){
   const params=new URLSearchParams(hash.replace(/^#/,""));
   if(params.get("wash")!=="home-energy-v1")return null;
   const profile={};
-  for(const [name,min,max] of [["minutes",15,720],["kwh",0.01,20],["extra",0,100],["hours",1,48]]){
+  for(const [name,min,max] of [["minutes",1,1440],["kwh",0.01,100],["extra",0,100],["hours",1,48],["earliest",0,8640000000000000]]){
     const raw=params.get(name);
     if(raw===null || !raw.trim())continue;
     const value=Number(raw);
@@ -30,8 +30,8 @@ export function createWashOptions(){
     form.append(label,document.createElement("br"));
     return field;
   };
-  const minutes=input("Cycle minutes","number",profile?.minutes??"120","15","720","1");
-  const kwh=input("Estimated kWh","number",profile?.kwh??"0.7","0.01","20","any");
+  const minutes=input("Cycle minutes","number",profile?.minutes??"120","1","1440","1");
+  const kwh=input("Estimated kWh","number",profile?.kwh??"0.7","0.01","100","any");
   const extra=input("Extra charges incl. VAT (SEK/kWh)","number",profile?.extra??"0","0","100","any");
   const hours=input("Finish within (hours)","number",profile?.hours??"48","1","48","any");
   const find=document.createElement("button");
@@ -43,6 +43,12 @@ export function createWashOptions(){
   status.className="hint";
   status.setAttribute("role","status");
   if(profile)status.textContent="Home Energy settings loaded. Check them before finding wash times.";
+  if(profile?.earliest){
+    const earliest=document.createElement("p");
+    earliest.textContent="Earliest start from Home Energy: "+new Date(Number(profile.earliest))
+      .toLocaleString("sv-SE",{timeZone:"Europe/Stockholm"});
+    form.append(earliest);
+  }
   const connect=document.createElement("a");
   connect.href="/api/auth/google/calendar-start";
   connect.textContent="Connect Google Calendar for invites";
@@ -53,6 +59,7 @@ export function createWashOptions(){
     find.disabled=true;
     status.textContent="Checking SE4 prices…";
     const inputs={minutes:Number(minutes.value),kwh:Number(kwh.value),extra:Number(extra.value),hours:Number(hours.value)};
+    if(profile?.earliest)inputs.earliest=Number(profile.earliest);
     try{
       const response=await fetch("/api/wash-options?"+new URLSearchParams(inputs),{cache:"no-store"});
       const data=await response.json();

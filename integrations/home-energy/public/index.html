@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Home Energy · Malmö</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#18372e;background:#f2f5ec;--green:#22604b;--muted:#52685e}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;padding:32px 18px 48px}h1,h2,p{margin:0}h1{font-size:clamp(2rem,6vw,3.6rem);letter-spacing:-.06em}h2{font-size:1.2rem}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:24px}header p,.muted,small{color:var(--muted)}section,article,details{background:#fff;border:1px solid #dce6db;border-radius:18px;padding:20px;margin-bottom:14px}section{background:#143c30;color:#f3fff6}section a{color:#ddf6e3}section p{margin-top:12px}button,input,select{font:inherit;border:1px solid #afc4b7;border-radius:8px;padding:8px 10px;background:white;color:#18372e}button,summary,select{cursor:pointer}button[aria-pressed=true]{background:#d1f4a9;border-color:#d1f4a9}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #86aa42;outline-offset:3px}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:14px}.bars{display:flex;align-items:stretch;height:130px;gap:1px;margin-top:14px}.slot{position:relative;flex:1;min-width:0}.bar{position:absolute;width:100%;border-radius:2px;background:#a4df8a}.bar.high{background:#ffc084}.axis{display:flex;justify-content:space-between;font-size:.8rem}.answer{margin:16px 0;color:var(--green);font-size:1.6rem;font-weight:750}.inputs{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}label{display:grid;gap:4px;font-size:.86rem}input[type=number]{width:8rem}summary{font-weight:650}article p+ p{margin-top:6px}small{display:block;margin-top:12px}footer{font-size:.88rem;color:var(--muted)}
+.bar{background:#b7ccc3}.bar.low{background:#8ce58a}.bar.peak{background:#ff8585}.bar.flat{background:linear-gradient(90deg,#8ce58a 50%,#ff8585 50%)}.low-label{color:#a4efa2}.high-label{color:#ffadad}.rate{font-size:.9rem}
+</style></head>
+<body><main><header><div><h1>Home Energy</h1><p>Malmö · SE4 · E.ON Dynamiskt elpris</p></div><button id="refresh">Refresh prices</button></header>
+<article aria-labelledby="recommendation"><h2 id="recommendation">Recommended start</h2><p class="answer" id="commonStart" role="status">Loading prices…</p><p class="muted" id="commonBasis">Cycles must stay outside 01:00–06:00 Stockholm time.</p></article>
+<section aria-labelledby="prices"><div class="row"><h2 id="prices">Electricity prices</h2><div><button id="today" aria-pressed="true">Today</button> <button id="tomorrow" aria-pressed="false">Tomorrow</button></div></div>
+<p id="status" role="status">Loading SE4 prices…</p><div id="chart"></div><p><a href="https://elmarknad.se" target="_blank" rel="noopener">Elmarknad.se</a> / <a href="https://www.elprisetjustnu.se/" target="_blank" rel="noopener">Elpriset just nu</a> · Stockholm time</p><p>Day 3 and day 4 prices are published when each becomes tomorrow, normally around 13:00 Stockholm time.</p></section>
+<div class="grid" id="appliances"></div>
+<details><summary>Electricity charges</summary><div class="inputs"><label>Additional charges incl. VAT (kr/kWh)<input id="charges" type="number" min="0" max="100" step="any" placeholder="From your bill"></label></div><small>Add your per-kWh supplier charges, energy tax and flat grid transfer charge, including VAT. The app adds 25% VAT to the spot price. Cycle estimates exclude fixed fees and any time-based or peak-demand network charges.</small></details>
+<footer>Cycle estimates spread the programme’s electricity use evenly over its duration. Settings are saved in this browser when browser storage is available.</footer></main>
+<script>
+const $ = id => document.getElementById(id);
+const zone = 'Europe/Stockholm';
+const dateFormat = new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'});
+const timeFormat = new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit'});
+const zoneFormat = new Intl.DateTimeFormat('sv-SE',{timeZone:zone,timeZoneName:'short'});
+const clock = time => timeFormat.format(time)+' '+zoneFormat.formatToParts(time).find(part=>part.type==='timeZoneName').value;
+const money = new Intl.NumberFormat('sv-SE',{style:'currency',currency:'SEK'});
+const day = time => {
+  const parts = Object.fromEntries(dateFormat.formatToParts(time).map(part => [part.type,part.value]));
+  return parts.year+'-'+parts.month+'-'+parts.day;
+};
+const dayAfter = key => new Date(Date.parse(key+'T00:00:00Z')+86400000).toISOString().slice(0,10);
+const when = time => {
+  const key = day(time);
+  const label = key===day(Date.now()) ? 'Today' : key===dayAfter(day(Date.now())) ? 'Tomorrow' : key;
+  return label+' '+clock(time);
+};
+function read(key,fallback){
+  try{return JSON.parse(localStorage.getItem(key)) ?? fallback;}catch{return fallback;}
+}
+function save(key,value){
+  try{localStorage.setItem(key,JSON.stringify(value));}catch{}
+}
+const quarter=900000;
+const days = new Map();
+let selected=0;
+let loading=false;
+const devices = [
+  {name:'Washing machine',minutes:120,kwh:0.7},
+  {name:'Dishwasher',minutes:195,kwh:0.85},
+  {name:'Tumble dryer',minutes:150,kwh:1.5}
+];
+$('charges').value=read('energy-charges','');
+function inputValue(input){
+  return input.value!=='' && input.validity.valid ? Number(input.value) : null;
+}
+function stockholmStart(value){
+  const wallTime=Date.parse(value+'Z');
+  // Try both Stockholm offsets. Use the first occurrence on the autumn clock change.
+  for(const offset of [2,1]){
+    const time=wallTime-offset*3600000;
+    if(Number.isFinite(time) && day(time)+'T'+timeFormat.format(time).slice(0,5)===value) return time;
+  }
+  return null;
+}
+function cost(slots,start,duration,kwh,extra){
+  const end=start+duration;
+  let cursor=start;
+  let result=0;
+  for(const slot of slots){
+    if(slot.end<=cursor) continue;
+    if(slot.start>cursor) break;
+    const next=Math.min(slot.end,end);
+    result+=(next-cursor)/duration*kwh*(1.25*slot.price+extra);
+    cursor=next;
+    if(cursor===end) return result;
+  }
+  return null;
+}
+function cheapest(slots,programmes,extra){
+  let best=null;
+  const earliest=Math.max(...programmes.map(programme=>programme.earliest));
+  const latest=Math.min(...programmes.map(programme=>programme.deadline-programme.duration));
+  const candidates=new Set([earliest,latest,...slots.map(slot=>slot.start)]);
+  // With a uniform load, the cost slope changes when either end crosses a price boundary.
+  for(const {duration} of programmes){
+    for(const slot of slots) candidates.add(slot.end-duration);
+  }
+  for(const boundary of candidates){
+    const start=boundary===earliest ? earliest : Math.floor(boundary/60000)*60000;
+    if(start<earliest || start>latest) continue;
+    const amounts=programmes.map(({duration,kwh})=>cost(slots,start,duration,kwh,extra));
+    if(amounts.includes(null)) continue;
+    const amount=amounts.reduce((sum,value)=>sum+value,0);
+    if(!best || amount<best.amount-1e-9 || (Math.abs(amount-best.amount)<1e-9 && start<best.start)){
+      best={start,amount};
+    }
+  }
+  return best;
+}
+devices.forEach((device,index)=>{
+  const defaults=read('energy-program-'+index,device);
+  const card=document.createElement('article');
+  card.innerHTML='<h2>'+device.name+'</h2><p class="answer" aria-live="polite"></p><p class="comparison"></p><p class="finish muted"></p><div class="inputs"><label>Cycle (min)<input class="minutes" type="number" min="1" max="1440" required></label><label>Energy (kWh)<input class="kwh" type="number" min="0.01" max="100" step="any" required></label><label>Finish within<select><option value="4">4 hours</option><option value="8" selected>8 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></label></div><small class="basis"></small>';
+  $('appliances').append(card);
+  const earliestLabel=document.createElement('label');
+  earliestLabel.textContent='Earliest start (optional, Stockholm time)';
+  device.earliest=document.createElement('input');
+  device.earliest.type='datetime-local';
+  earliestLabel.append(device.earliest);
+  card.querySelector('.inputs').append(earliestLabel);
+  const rate=document.createElement('p');
+  rate.className='rate muted';
+  card.querySelector('.comparison').after(rate);
+  device.card=card;
+  device.minutesInput=card.querySelector('.minutes');
+  device.kwhInput=card.querySelector('.kwh');
+  device.deadline=card.querySelector('select');
+  device.minutesInput.value=defaults.minutes;
+  device.kwhInput.value=defaults.kwh;
+  device.deadline.value=defaults.hours || 8;
+  if(index===0){
+    device.almanacLink=document.createElement('a');
+    device.almanacLink.textContent='Plan this wash in Almanac Dev';
+    const handoff=document.createElement('p');
+    handoff.append(device.almanacLink);
+    card.append(handoff);
+  }
+  card.addEventListener('input',()=>{
+    const minutes=inputValue(device.minutesInput);
+    const kwh=inputValue(device.kwhInput);
+    if(minutes!==null && kwh!==null) save('energy-program-'+index,{minutes,kwh,hours:device.deadline.value});
+    renderPlans();
+  });
+});
+function renderPlans(){
+  const now=Date.now();
+  const today=day(now);
+  const slots=[...(days.get(today)?.slots || []),...(days.get(dayAfter(today))?.slots || [])];
+  const allowed=slots.filter(slot=>{
+    const hour=Number(timeFormat.format(slot.start).slice(0,2));
+    return hour<1 || hour>=6;
+  });
+  const charge=inputValue($('charges'));
+  const extra=charge ?? 0;
+  const programmes=[];
+  for(const device of devices){
+    const put=(label,value)=>device.card.querySelector('.'+label).textContent=value;
+    const minutes=inputValue(device.minutesInput);
+    const kwh=inputValue(device.kwhInput);
+    const duration=minutes*60000;
+    const deadline=now+Number(device.deadline.value)*3600000;
+    const requested=device.earliest.value ? stockholmStart(device.earliest.value) : now;
+    const earliest=Math.max(now,requested ?? now);
+    if(device.almanacLink){
+      const valid=Number.isInteger(minutes) && minutes>=1 && minutes<=1440 &&
+        kwh!==null && kwh>=0.01 && kwh<=100 && extra>=0 && extra<=100 && requested!==null;
+      device.almanacLink.hidden=!valid;
+      if(valid){
+        const settings=new URLSearchParams({wash:'home-energy-v1',minutes,kwh,hours:device.deadline.value,extra});
+        if(device.earliest.value)settings.set('earliest',String(requested));
+        device.almanacLink.href='https://almanac-dev.brad11man.workers.dev/#'+settings;
+      }
+    }
+    const programme={earliest,deadline,duration,kwh};
+    const best=minutes!==null && kwh!==null && requested!==null ? cheapest(allowed,[programme],extra) : null;
+    if(best) programmes.push(programme);
+    const baseline=best ? cost(allowed,earliest,duration,kwh,extra) : null;
+    const baselineLabel=earliest===now ? 'Start now' : 'At earliest start';
+    const savings=baseline===null ? '' : ' · Save '+money.format(Math.max(0,baseline-best.amount));
+    const coverageEnd=slots.at(-1)?.end;
+    const limited=coverageEnd!==undefined && coverageEnd<deadline;
+    put('answer',best ? (best.start===now ? 'Start now' : 'Start '+when(best.start)) :
+      requested===null ? 'Choose a valid Stockholm start time' :
+      minutes===null || kwh===null ? 'Check your programme settings' :
+      earliest+duration>deadline ? 'Cycle cannot finish within the selected window' : 'No priced cycle fits outside quiet hours');
+    put('comparison',best ? 'Estimated cycle cost '+money.format(best.amount)+' · '+baselineLabel+
+      (baseline===null ? ' cost unavailable' : ' '+money.format(baseline)+savings) : '');
+    const startSlot=best && slots.find(slot=>slot.start<=best.start && best.start<slot.end);
+    put('rate',startSlot ? 'Spot at start '+money.format(startSlot.price*1.25)+'/kWh · Cycle average '+money.format(best.amount/kwh)+'/kWh'+(charge===null ? '' : ' incl. your charges') : '');
+    put('finish',best ? 'Finishes '+when(best.start+duration) : '');
+    put('basis',(charge===null ? 'Spot price including VAT only.' : 'Spot price including VAT plus your per-kWh charges.')+
+      (limited ? ' Prices available through '+when(coverageEnd)+'. Starts that finish later cannot yet be compared.' : ''));
+  }
+  const common=programmes.length ? cheapest(allowed,programmes,extra) : null;
+  $('commonStart').textContent=common ? (common.start===now ? 'Start now' : 'Start '+when(common.start)) :
+    loading ? 'Loading prices…' : programmes.length ? 'No common start fits' : 'No eligible start yet';
+  const names=programmes.length===1 ? 'one eligible appliance' : programmes.length+' eligible appliances';
+  $('commonBasis').textContent=(common ? 'Lowest combined estimated cost for '+names+'. ' : '')+
+    'Cycles must stay outside 01:00–06:00 Stockholm time.';
+}
+function render(){
+  const today=day(Date.now());
+  const key=selected ? dayAfter(today) : today;
+  const data=days.get(key);
+  const slots=data?.slots || [];
+  $('today').setAttribute('aria-pressed',String(!selected));
+  $('tomorrow').setAttribute('aria-pressed',String(!!selected));
+  $('status').textContent=slots.length ? key+' · Spot price including VAT (kr/kWh)'+(data.cached ? ' · Cached' : '') :
+    loading ? 'Loading SE4 prices…' : selected && data?.pending ? 'Tomorrow’s prices are not yet available.' : 'Prices unavailable. Try refreshing.';
+  $('chart').replaceChildren();
+  if(slots.length){
+    const bars=document.createElement('div');
+    bars.className='bars';
+    const prices=slots.map(slot=>slot.price*1.25);
+    const low=Math.min(...prices);
+    const high=Math.max(...prices);
+    const min=Math.min(0,low);
+    const max=Math.max(0,high);
+    const span=max-min || 1;
+    for(const [index,slot] of slots.entries()){
+      const item=document.createElement('span');
+      item.className='slot';
+      item.title=clock(slot.start)+' · '+money.format(prices[index])+'/kWh';
+      const bar=document.createElement('span');
+      bar.className='bar'+(low===high ? ' flat' : prices[index]===low ? ' low' : prices[index]===high ? ' peak' : '');
+      bar.style.bottom=100*(Math.min(0,prices[index])-min)/span+'%';
+      bar.style.height=Math.max(1,100*Math.abs(prices[index])/span)+'%';
+      item.append(bar);
+      bars.append(item);
+    }
+    const scale=document.createElement('div');
+    scale.className='axis';
+    for(const index of [0,Math.floor(slots.length/4),Math.floor(slots.length/2),Math.floor(3*slots.length/4),slots.length-1]){
+      const label=document.createElement('span');
+      label.textContent=timeFormat.format(slots[index].start).split(' ')[0];
+      scale.append(label);
+    }
+    const range=document.createElement('p');
+    const lowLabel=document.createElement('strong');
+    lowLabel.className='low-label';
+    lowLabel.textContent='Low '+money.format(low)+'/kWh';
+    const highLabel=document.createElement('strong');
+    highLabel.className='high-label';
+    highLabel.textContent='High '+money.format(high)+'/kWh';
+    range.append(lowLabel,' · ',highLabel);
+    $('chart').append(bars,scale,range);
+  }
+  renderPlans();
+}
+function parsePrices(rows,key){
+  if(!Array.isArray(rows) || !rows.length) throw Error('Missing prices');
+  const slots=rows.map(row=>({start:Date.parse(row.time_start),end:Date.parse(row.time_end),price:row.SEK_per_kWh}))
+    .sort((a,b)=>a.start-b.start);
+  if(slots.some((slot,index)=>!Number.isFinite(slot.start) || !Number.isFinite(slot.end) ||
+    !Number.isFinite(slot.price) || slot.end-slot.start!==quarter || day(slot.start)!==key ||
+    (index>0 && slots[index-1].end!==slot.start))) throw Error('Invalid intervals');
+  if(timeFormat.format(slots[0].start).slice(0,5)!=='00:00' || day(slots.at(-1).end)!==dayAfter(key)){
+    throw Error('Incomplete day');
+  }
+  return slots;
+}
+async function loadDay(key){
+  const cacheKey='energy-SE4-'+key;
+  const path=key.slice(0,4)+'/'+key.slice(5)+'_SE4.json';
+  const feeds=[
+    'https://zstmbmllvvrgwngsjnrr.supabase.co/functions/v1/elpris-api/v1/prices/',
+    'https://www.elprisetjustnu.se/api/v1/prices/'
+  ];
+  let pending=false;
+  for(const feed of feeds){
+    try{
+      const response=await fetch(feed+path,{signal:AbortSignal.timeout(8000)});
+      if(response.status===404) pending=true;
+      if(!response.ok) continue;
+      const data=await response.json();
+      const prices=Array.isArray(data) ? data : data.prices;
+      const slots=parsePrices(prices,key);
+      days.set(key,{slots});
+      save(cacheKey,prices);
+      return;
+    }catch{}
+  }
+  if(days.get(key)?.slots) return;
+  try{days.set(key,{slots:parsePrices(read(cacheKey,null),key),cached:true});}
+  catch{days.set(key,{pending});}
+}
+async function refresh(){
+  if(loading) return;
+  loading=true;
+  $('refresh').disabled=true;
+  render();
+  const today=day(Date.now());
+  for(const key of days.keys()) if(key<today) days.delete(key);
+  await Promise.all([loadDay(today),loadDay(dayAfter(today))]);
+  loading=false;
+  $('refresh').disabled=false;
+  render();
+}
+$('refresh').onclick=refresh;
+$('today').onclick=()=>{selected=0;render();};
+$('tomorrow').onclick=()=>{selected=1;render();};
+$('charges').oninput=()=>{save('energy-charges',$('charges').value);renderPlans();};
+refresh();
+setInterval(renderPlans,60000);
+setInterval(refresh,900000);
+</script></body></html>
