@@ -29,12 +29,15 @@ export default {
     await consumeVaultJobs(batch, env);
   },
   async scheduled(event, env) {
-    if (event.cron === "* * * * *" && env.VAULT_QUEUE) return recoverVaultJobs(env);
+    if (event.cron === "* * * * *") {
+      if (env.VAULT_QUEUE) await recoverVaultJobs(env);
+      return;
+    }
     const hour = stockholmHour.format(event.scheduledTime);
     if (hour === "14") {
       await runWashSchedule(env, event.scheduledTime);
     }
-    if (hour !== "18") return;
+    if (hour !== "08" && hour !== "12" && hour !== "18") return;
     const scans = await Promise.allSettled([scanSchoolGmail(env, 20), scanPersonalGmail(env, 20)]);
     if (scans.some(scan => scan.status === "rejected")) throw new Error("A scheduled Gmail scan failed");
   },
