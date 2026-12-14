@@ -11,8 +11,8 @@ const displayDate=d=>new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"long"
 const money=n=>new Intl.NumberFormat("sv-SE",{style:"currency",currency:"SEK"}).format(n/100);
 async function api(path="",method="GET",body){const res=await fetch("/api/renewals"+path,{method,cache:"no-store",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});const data=await res.json();if(!res.ok)throw Error(data.error||"Request failed");return data;}
 function button(label,fn){const b=node("button",label,"btn btn-ghost");b.type="button";b.onclick=fn;return b;}
-let focusId=null;
-window.focusRenewal=id=>{focusId=id;};
+let focusId=null,focusHistory=false;
+window.focusRenewal=(id,history=false)=>{focusId=id;focusHistory=history;};
 window.homeRenewals=()=>status.dataset.loaded==="yes"?rows.filter(active).map(({id,name,renewal_date,cancellation_deadline,reminder_days,status,cost_ore,category,vehicle_registration})=>({id,name,renewal_date,cancellation_deadline,reminder_days,status,cost_ore,category,vehicle_registration})):null;
 function render(){
  const date=today(),attention=r=>needsAttention(r,date);
@@ -28,13 +28,34 @@ function render(){
  if(r.notes)card.append(node("p",r.notes,"renew-meta"));
  if(focusId===r.id){
    card.tabIndex=-1;
-   requestAnimationFrame(()=>{if(card.isConnected){card.focus();card.scrollIntoView({block:"center"});}});
+   const expand=focusHistory;
+   requestAnimationFrame(()=>{if(card.isConnected){card.focus();card.scrollIntoView({block:"center"});if(expand)actions.lastElementChild.click();}});
  }
  const actions=node("div","","renew-actions");
  if(r.is_owner){actions.append(button("Edit",()=>edit(r)));if(active(r))actions.append(button("Renew",()=>decision(r,"renewed")),button("Cancel agreement",()=>decision(r,"cancelled")),button("Complete",()=>decision(r,"completed")));}
  actions.append(button("Documents",()=>documents(r)));
  const panel=node("div","","renew-meta");panel.hidden=true;
- actions.append(button("History",async()=>{if(!panel.hidden){panel.hidden=true;return;}try{const data=await api("/"+r.id+"/history");panel.replaceChildren();panel.hidden=false;for(const h of data.history)panel.append(node("p",(h.action==="document_update"?"Updated from document":h.action)+" · "+new Date(h.recorded_at).toLocaleString()+" · Previous date: "+displayDate(h.previous_renewal_date)+(h.previous_cost_ore==null?"":" · "+money(h.previous_cost_ore))));if(!data.history.length)panel.textContent="No history yet.";}catch(e){status.textContent=e.message;}}));card.append(actions,panel);list.append(card);
+ const selectedChange=focusId===r.id&&focusHistory;
+ actions.append(button("History",async()=>{
+   if(!panel.hidden){panel.hidden=true;return;}
+   try{
+     const data=await api("/"+r.id+"/history");
+     panel.replaceChildren();panel.hidden=false;
+     for(const h of data.history){
+       const entry=node("p",[
+         h.action==="document_update"?"Updated from document":h.action,
+         new Date(h.recorded_at).toLocaleString(),"Previous date: "+displayDate(h.previous_renewal_date),
+         h.previous_cost_ore==null?"":money(h.previous_cost_ore),h.notes
+       ].filter(Boolean).join(" · "));
+       panel.append(entry);
+       if(h.id===selectedChange&&root.classList.contains("active")){
+         entry.className="search-target";entry.tabIndex=-1;entry.focus();entry.scrollIntoView({block:"center"});
+       }
+     }
+     if(!data.history.length)panel.textContent="No history yet.";
+   }catch(e){status.textContent=e.message;}
+ }));
+ card.append(actions,panel);list.append(card);
  }
 }
 let generation=0;

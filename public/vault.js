@@ -362,13 +362,17 @@ function storageText(storage){
  });
  return "Storage used · "+count+(storage.files===1?" file":" files")+" · "+formatted+" "+units[index]+" of 10 GB ("+percentage+")";
 }
-async function load(){
+async function load(focusId){
  await refreshAiBudget();
  const result=await api("/documents").catch(error=>{
   $("vaultStorage").textContent=storageText();
   throw error;
  });
  docs=result.documents;
+ if(typeof focusId==="string"&&!docs.some(d=>d.id===focusId)){
+   const detail=await api("/documents/"+encodeURIComponent(focusId));
+   docs.unshift(detail.document);
+ }
  vaultLinks=await renewalRequest("/vault-links").catch(()=>null);
  if(recentUpload?.review&&docs.find(d=>d.id===recentUpload.id)?.status!=="ready")delete recentUpload.review;
  $("vaultStorage").textContent=storageText(result.storage);
@@ -379,6 +383,10 @@ async function load(){
  render();
  showRecent();
  schedulePoll();
+ if(typeof focusId==="string"&&root.classList.contains("active")){
+   const card=$("vault-card-"+focusId);
+   card?.focus();card?.scrollIntoView({block:"center"});
+ }
 }
 document.addEventListener("visibilitychange",schedulePoll);
 for(const control of root.querySelectorAll("[data-vault-view]"))control.onclick=()=>showView(control.dataset.vaultView);
@@ -751,9 +759,13 @@ gmailButton.onclick=()=>{
  dialog.append(css,controls,scroll,footer);document.body.append(dialog);dialog.showModal();query.focus();
 };
 
-window.refreshVault=()=>{
+window.refreshVault=(focusId)=>{
+ if(focusId){
+   showView("documents");
+   $("vaultFilter").value="";$("vaultCategory").value="";
+ }
  if(recentUpload)delete recentUpload.review;
  if(location.protocol==="file:"){render();return;}
- run(load);
+ run(()=>load(focusId));
 };
 })();

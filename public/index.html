@@ -651,6 +651,7 @@
 <link rel="stylesheet" href="./vault.css?v=simple-vault-1">
 <link rel="stylesheet" href="./home.css?v=1">
 <link rel="stylesheet" href="./household.css?v=1">
+<link rel="stylesheet" href="./global-search.css?v=1">
 <script type="module" src="/budget-bills.js"></script>
 <script type="module" src="/personal-allowance.js"></script>
 <style>
@@ -724,10 +725,11 @@
   </div>
 
   <main>
-    <section class="school-card" aria-label="Search Almanac">
+    <section class="school-card" id="globalSearch" aria-label="Search Almanac">
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-        <input id="almanacSearch" type="search" aria-label="Search events, school notices and tasks"
-          placeholder="Search events, notices and tasks" style="flex:1;min-width:0;padding:9px;border:1px solid var(--line);border-radius:8px">
+        <input id="almanacSearch" type="search" aria-label="Search all of Almanac" autocomplete="off" maxlength="160" aria-keyshortcuts="/"
+          placeholder="Search all of Almanac" style="flex:1;min-width:0;padding:9px;border:1px solid var(--line);border-radius:8px">
+        <kbd aria-hidden="true">/</kbd>
         <button id="clearAlmanacSearch" type="button" class="btn btn-ghost" hidden>Clear</button>
       </div>
       <div id="almanacSearchResults" hidden>
@@ -1510,7 +1512,8 @@
   import("./home.js?v=2").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
     document.getElementById("view-home").textContent="Home could not load. Refresh or open Agenda.";
   });
-  function setView(v){
+  function setView(v,target){
+    if(searchInput?.value)resetSearch();
     if(v !== "lists" && UI.view === "lists") forgetListUnlock();
     UI.view = v; saveUI();
     el.addBtn.parentElement.hidden = v==="home";
@@ -1519,12 +1522,12 @@
     household.classList.toggle("active",v==="household");
     if(v==="household"){
       household.textContent="Loading household…";
-      import("./household.js?v=1").then(m=>{
+      import("./household.js?v=search1").then(m=>{
         if(UI.view==="household")m.showHousehold(household,(id,closed)=>{
           document.getElementById("renewFilter").value=closed?"all":"active";
           window.focusRenewal?.(id);
           setView("renewals");
-        },()=>{setView("vault");document.querySelector('[data-vault-view="add"]').click();document.getElementById("vaultChooseFile").scrollIntoView({block:"center"});});
+        },()=>{setView("vault");document.querySelector('[data-vault-view="add"]').click();document.getElementById("vaultChooseFile").scrollIntoView({block:"center"});},target?.id,target?.expenseId);
       }).catch(()=>{household.textContent="Could not load Household. Please refresh.";});
     }else household.replaceChildren();
     home.classList.toggle("active",v==="home");
@@ -1542,13 +1545,11 @@
     el.viewPersonal.classList.toggle("active", v==="personal");
     document.getElementById("view-lists").classList.toggle("active", v==="lists");
     document.getElementById("view-vault").classList.toggle("active", v==="vault");
-    if(v==="vault") window.refreshVault?.();
+    if(v==="vault") window.refreshVault?.(target?.id);
     document.getElementById("view-renewals").classList.toggle("active",v==="renewals");
     if(v==="renewals") window.refreshRenewals?.();
-    document.getElementById("almanacSearch").closest("section").hidden = v==="home" || v==="lists" || v==="vault" || v==="renewals";
     el.mainFilters.hidden = v==="home" || v==="school" || v==="personal" || v==="lists" || v==="vault" || v==="renewals";
     if(v==="household"){
-      document.getElementById("almanacSearch").closest("section").hidden=true;
       el.mainFilters.hidden=true;
     }
     document.getElementById("categoryFilters").hidden = el.mainFilters.hidden;
@@ -1625,6 +1626,7 @@
       checklists = result;
       listStatus.textContent = "";
       renderLists();
+      if(pendingListReveal){pendingListReveal();pendingListReveal=null;}
     }catch(error){
       if(request === listRequest) listStatus.textContent = "Could not load lists. Try opening Lists again.";
       throw error;
@@ -1658,6 +1660,7 @@
     "List copied", "List text selected. Copy it to share.");
 
   function renderLists(){
+    renderSearch();
     renderHome();
     var shopping = checklists.find(function(list){ return list.id === "shopping"; });
     var jump = document.getElementById("shoppingJump");
@@ -1718,6 +1721,7 @@
     completed.replaceChildren();
     selected.items.forEach(function(item){
       var row = document.createElement("li");
+      row.dataset.itemId=item.id;
       var label = document.createElement("label");
       var checkbox = document.createElement("input");
       checkbox.type = "checkbox";
@@ -1910,6 +1914,7 @@
   }
   var reviewCounts={school:null,personal:null};
   function updateReviewCounts(){
+    renderSearch();
     renderHome();
     var school=reviewCounts.school,personal=reviewCounts.personal;
     var total=school===null||personal===null?null:school+personal;
@@ -1953,6 +1958,7 @@
     pending.forEach(function(item){
       var box=document.createElement("div");
       box.className="school-email-suggestion";
+      box.dataset.searchEmail=item.id;
       var heading=document.createElement("strong");heading.textContent=item.subject||"(No subject)";box.appendChild(heading);
       var sender=document.createElement("small");sender.textContent=item.sender+" · "+new Date(item.receivedAt).toLocaleDateString();box.appendChild(sender);
       appendGmailLink(box,item.id);
@@ -2079,7 +2085,7 @@
   /* ---------------- Personal email inbox ---------------- */
   var personalScan=document.getElementById("personalScan");
   var personalStatus=document.getElementById("personalScanStatus");
-  var personalList=document.getElementById("personalSuggestions");
+  var personalList=document.getElementById("personalSuggestions"),searchPersonal=[];
   function addEmailTaskControls(box, title, review){
     var controls = document.createElement("details");
     var toggle = document.createElement("summary");
@@ -2112,9 +2118,11 @@
       updateReviewCounts();
       personalList.innerHTML="";
       var pending=items.filter(function(item){return item.status==="pending";});
+      searchPersonal=pending;renderSearch();
       if(!pending.length){personalList.textContent="No personal emails awaiting review.";return;}
       pending.forEach(function(item){
         var box=document.createElement("div");box.style.cssText="border-top:1px solid var(--line);padding:14px 0;display:grid;gap:8px";
+        box.dataset.searchEmail=item.id;
         var heading=document.createElement("strong");heading.textContent=item.subject;box.appendChild(heading);
         var received=document.createElement("small");received.textContent="Received "+new Date(item.receivedAt).toLocaleDateString();box.appendChild(received);
         appendGmailLink(box,item.id);
@@ -3825,10 +3833,7 @@
     catch(err){showToast(err.message,true);}finally{button.disabled=false;}
   });
   var searchInput = document.getElementById("almanacSearch");
-  var searchResults = document.getElementById("almanacSearchResults");
-  var searchList = document.getElementById("almanacSearchList");
-  var searchStatus = document.getElementById("almanacSearchStatus");
-  var clearSearch = document.getElementById("clearAlmanacSearch");
+  var pendingListReveal=null;
 
   function focusGeneralTask(task){
     setView("agenda");
@@ -3842,72 +3847,61 @@
     }
   }
 
-  function searchWords(value){
-    return value.toLowerCase().normalize("NFC").trim().split(/\s+/).filter(Boolean);
+  let globalSearch;
+  function resetSearch(){globalSearch?.reset();}
+  function renderSearch(){if(searchInput?.value)globalSearch?.refresh();}
+  function revealSearchResult(element){
+    if(!element)return;
+    const details=element.closest("details");
+    if(details)details.open=true;
+    element.tabIndex=-1;
+    element.classList.add("search-target");
+    element.focus({preventScroll:true});
+    element.scrollIntoView({block:"center"});
   }
-
-  function renderSearch(){
-    var terms = searchWords(searchInput.value);
-    searchResults.hidden = terms.length === 0;
-    clearSearch.hidden = !searchInput.value;
-    searchList.replaceChildren();
-    if(!terms.length){
-      searchStatus.textContent = "";
-      return;
-    }
-
-    var results = [];
-    function add(title, context, keywords, open){
-      var haystack = [title, context, keywords].join(" ").toLowerCase().normalize("NFC");
-      if(terms.every(function(term){ return haystack.includes(term); })){
-        results.push({title:title, context:context, open:open});
+  function searchSources(){
+    const bills=document.getElementById("budgetBills");
+    return {
+      events:Store.events,title:displayTitle,eventLabel:event=>(eventRangeLabel(event)||event.date)+" · "+catLabel(eventCategory(event)),
+      notices:schoolNotices,tasks:generalTasks,lists:checklists,school:gmailSuggestions,personal:searchPersonal,
+      bills:bills.hidden?[]:Array.from(bills.querySelectorAll(".budget-bill"),row=>({
+        title:row.firstElementChild.textContent,context:Array.from(row.children).slice(1).map(c=>c.textContent).join(" · "),
+        open:()=>{setView("agenda");revealSearchResult(row);}
+      })),
+      openEvent:event=>openEventModal({mode:"edit",event}),openNotice,openTask:focusGeneralTask,
+      openEmail:(type,item)=>{
+        setView(type.toLowerCase());
+        const panel=type==="School"?gmailSuggestionsList:personalList;
+        revealSearchResult(Array.from(panel.children).find(row=>row.dataset.searchEmail===String(item.id))||panel);
+      },
+      openList:(list,item)=>{
+        if(listSaving){showToast("Please wait for Lists to finish saving.",true);return;}
+        forgetListUnlock();activeListId=list.id;listItemInput.value="";
+        setView("lists");
+        const reveal=()=>{
+          if(UI.view!=="lists"||activeListId!==list.id)return;
+          const row=item&&Array.from(document.querySelectorAll("#listContents li")).find(n=>n.dataset.itemId===String(item.id));
+          revealSearchResult(row||document.getElementById("listName"));
+        };
+        reveal();
+        if(item)pendingListReveal=reveal;
       }
-    }
-
-    Store.events.slice().sort(function(a,b){ return b.date.localeCompare(a.date); }).forEach(function(event){
-      var dates = eventRangeLabel(event) || event.date;
-      add(displayTitle(event), "Event · " + dates + " · " + catLabel(eventCategory(event)),
-        [event.title, event.notes, event.date, event.endDate].join(" "), function(){
-          openEventModal({mode:"edit", event:event});
-        });
-    });
-    schoolNotices.forEach(function(notice){
-      var child = notice.child === "walter" ? "Walter" : "Ingalill";
-      add(notice.title, "School notice · " + child + (notice.dueDate ? " · " + notice.dueDate : ""),
-        notice.details, function(){ openNotice(notice); });
-    });
-    generalTasks.forEach(function(task){
-      var context = task.done ? "Task · Completed" : "Task · Open";
-      add(task.text, context + (task.dueDate ? " · Due " + task.dueDate : ""), "", function(){
-        clearSearch.click();
-        focusGeneralTask(task);
-      });
-    });
-
-    searchStatus.textContent = results.length === 0 ? "No matches." :
-      results.length + (results.length === 1 ? " match" : " matches");
-    results.forEach(function(result){
-      var row = document.createElement("button");
-      row.type = "button";
-      row.className = "month-event";
-      row.style.gridTemplateColumns = "minmax(0, 1fr)";
-      var title = document.createElement("span");
-      title.className = "name";
-      title.textContent = result.title;
-      var context = document.createElement("small");
-      context.style.gridColumn = "1";
-      context.textContent = result.context;
-      row.append(title, context);
-      row.addEventListener("click", result.open);
-      searchList.appendChild(row);
-    });
+    };
   }
-
-  searchInput.addEventListener("input", renderSearch);
-  clearSearch.addEventListener("click", function(){
-    searchInput.value = "";
-    renderSearch();
-    searchInput.focus();
+  function openSearchRecord(result){
+    if(result.kind==="Vault")setView("vault",result);
+    else if(result.kind==="Renewals"){
+      document.getElementById("renewFilter").value="all";
+      window.focusRenewal?.(result.id,result.history);
+      setView("renewals");
+    }else setView("household",result);
+  }
+  import("./global-search.js?v=1").then(module=>{
+    globalSearch=module.startSearch(searchSources,openSearchRecord);
+    if(searchInput.value)searchInput.dispatchEvent(new Event("input"));
+  }).catch(()=>{
+    searchInput.placeholder="Search unavailable. Refresh to retry.";
+    searchInput.disabled=true;
   });
   loadGeneralTasks();
 
@@ -4041,7 +4035,7 @@
   });
 })();
 </script>
-<script src="./vault.js?v=simple-vault-1"></script>
-<script type="module" src="/renewals.js?v=simple-vault-1"></script>
+<script src="./vault.js?v=search1"></script>
+<script type="module" src="/renewals.js?v=search1"></script>
 </body>
 </html>
