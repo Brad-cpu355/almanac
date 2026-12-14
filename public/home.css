@@ -24,7 +24,6 @@
 .home-stat:hover,.home-row:hover{background:var(--accent-soft)}
 .home-panel:focus,.renew-card[tabindex="-1"]:focus{outline:2px solid var(--accent);outline-offset:2px}
 .home-panel .hint{margin:10px 0}
-.topbar-actions .segmented{max-width:100%;flex-wrap:wrap}
 @media(max-width:850px){
  .home-grid{grid-template-columns:minmax(0,1fr)}
  .home-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -33,8 +32,6 @@
  .home-actions .btn{min-height:44px}
 }
 @media(max-width:600px){
- .topbar-actions .segmented{grid-template-columns:repeat(4,minmax(0,1fr))}
- .topbar-actions .segmented button{font-size:.8rem}
  .home-actions{display:grid;grid-template-columns:1fr 1fr;width:100%}
  .home-actions .btn{padding:6px}
 }
