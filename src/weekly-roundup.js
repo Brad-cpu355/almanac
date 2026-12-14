@@ -67,12 +67,17 @@ export async function runWeeklyRoundup(env,time,mapEvent){
   const to=recipient(env);
   if(!to || !env.ROUNDUP_FROM_EMAIL || !env.RESEND_API_KEY)return;
   if(stockholmTime.format(time)!=="18:00" || new Date(stockholm.format(time)).getUTCDay()!==0)return;
+  await sendRoundup(env,time,mapEvent,to);
+}
+
+async function sendRoundup(env,time,mapEvent,to,test=false){
   const {subject,text,today}=await buildRoundup(env.DB,to,time,mapEvent);
   const base=env.VAULT_DEVELOPMENT==="true"?"https://almanac-dev.brad11man.workers.dev/":"https://almanac.brad11man.workers.dev/";
+  const key=test?"test-"+Math.floor(time/3600000):today;
   const response=await fetch("https://api.resend.com/emails",{
     method:"POST",redirect:"manual",signal:AbortSignal.timeout(10000),
-    headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":"almanac-weekly-"+new URL(base).hostname+"-"+today},
-    body:JSON.stringify({from:env.ROUNDUP_FROM_EMAIL,to:[to],subject,text:text+"\n\nOpen Almanac\n"+base})
+    headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":"almanac-weekly-"+new URL(base).hostname+"-"+key},
+    body:JSON.stringify({from:env.ROUNDUP_FROM_EMAIL,to:[to],subject:test?"Test · "+subject:subject,text:text+"\n\nOpen Almanac\n"+base})
   });
   if(!response.ok)throw new Error("Weekly roundup email failed (HTTP "+response.status+")");
 }
@@ -81,8 +86,21 @@ export async function previewWeeklyRoundup(request,env,mapEvent){
   const email=await verifiedAccessEmail(request,env.VAULT_ACCESS_ISSUER,env.VAULT_ACCESS_AUDIENCE);
   const owners=(env.VAULT_ALLOWED_EMAILS||"").toLowerCase().split(",").map(value=>value.trim());
   if(!email || !owners.includes(email.toLowerCase()))return new Response("Forbidden",{status:403});
+  const sending=recipient(env)===email.toLowerCase() && !!env.ROUNDUP_FROM_EMAIL && !!env.RESEND_API_KEY;
+  if(request.method==="POST"){
+    const headers={"Cache-Control":"no-store"};
+    if(request.headers.get("Origin")!==new URL(request.url).origin)return Response.json({error:"Forbidden"},{status:403,headers});
+    if(!sending)return Response.json({error:"The email sender or recipient is not configured for this account."},{status:409,headers});
+    try{
+      await sendRoundup(env,Date.now(),mapEvent,email.toLowerCase(),true);
+      return Response.json({accepted:true},{headers});
+    }catch(error){
+      const status=error.message.match(/\(HTTP (\d{3})\)$/)?.[1];
+      return Response.json({error:status?"Email provider rejected the test (HTTP "+status+").":"Could not send the test roundup."},{status:502,headers});
+    }
+  }
   if(request.method!=="GET")return new Response("Method not allowed",{status:405});
   const roundup=await buildRoundup(env.DB,email.toLowerCase(),Date.now(),mapEvent);
-  return Response.json({...roundup,sending:recipient(env)===email.toLowerCase() && !!env.ROUNDUP_FROM_EMAIL && !!env.RESEND_API_KEY},
+  return Response.json({...roundup,sending},
     {headers:{"Cache-Control":"no-store"}});
 }

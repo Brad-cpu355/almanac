@@ -151,6 +151,20 @@ export function renderHome(root,data){
     const content=node("pre");
     content.style.whiteSpace="pre-wrap";
     content.hidden=true;
+    const send=button("Send test roundup",async()=>{
+      send.disabled=true;
+      try{
+        const response=await fetch("/api/weekly-roundup",{method:"POST"});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||"Could not send the test roundup.");
+        message.textContent="The email provider accepted the test. Check your inbox.";
+      }catch(error){
+        message.textContent=error.message;
+      }finally{
+        send.disabled=false;
+      }
+    },"btn btn-ghost");
+    send.hidden=true;
     const preview=button("Preview weekly email",async()=>{
       preview.disabled=true;
       message.textContent="Loading email preview…";
@@ -160,6 +174,7 @@ export function renderHome(root,data){
         const data=await response.json();
         content.textContent=data.text;
         content.hidden=false;
+        send.hidden=!data.sending;
         message.textContent=data.sending?"Scheduled for Sundays at 18:00 Stockholm time.":"Delivery is awaiting email sender setup.";
       }catch(error){
         message.textContent=error.message;
@@ -167,7 +182,7 @@ export function renderHome(root,data){
         preview.disabled=false;
       }
     },"btn btn-ghost");
-    emailPreview.append(preview,message,content);
+    emailPreview.append(preview,send,message,content);
     weekly.append(emailPreview);
   }
 
