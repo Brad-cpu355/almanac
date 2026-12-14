@@ -7,6 +7,7 @@ import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
 import { handlePhonePush } from "./phone-push.js";
 import { previewWeeklyRoundup, runWeeklyRoundup } from "./weekly-roundup.js";
+import { rankWashOptions } from "./wash-options.js";
 
 /**
  * Almanac worker.
@@ -327,6 +328,7 @@ function googleImport(request, env, url, action, type) {
 }
 
 async function handleApi(request, env, url) {
+  if (url.pathname === "/api/wash-options") return washOptions(request,env,url);
   if (url.pathname === "/api/wash-schedule") return washScheduleSettings(request, env, url);
   if(request.method === "GET" && url.pathname === "/api/photonlog-forecast")
     return readPhotonLogForecast(env);
@@ -1735,6 +1737,41 @@ async function washPrices(day) {
   if (!valid || washClock.format(slots[0].start)!=="00:00" || washDay.format(slots.at(-1).end)!==inviteDatePlus(day,1) ||
       washClock.format(slots.at(-1).end)!=="00:00") throw new Error("Incomplete SE4 prices for "+day);
   return slots;
+}
+
+async function washOptions(request,env,url){
+  if(env.VAULT_DEVELOPMENT!=="true")return json({error:"Not found"},404);
+  if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
+  if(request.method==="POST" && request.headers.get("origin")!==url.origin)
+    return json({error:"Invitations must be sent from Almanac"},403);
+  const input=request.method==="POST"?await request.json().catch(()=>null):Object.fromEntries(url.searchParams);
+  const minutes=Number(input?.minutes??120);
+  const kwh=Number(input?.kwh??1);
+  if(!Number.isInteger(minutes)||minutes<15||minutes>720||!Number.isFinite(kwh)||kwh<=0||kwh>20)
+    return json({error:"Enter a cycle from 15 to 720 minutes and an estimate above 0 and up to 20 kWh."},400);
+  const now=Date.now();
+  const day=washDay.format(now);
+  const tomorrow=inviteDatePlus(day,1);
+  const prices=await Promise.allSettled([washPrices(day),washPrices(tomorrow)]);
+  const slots=prices.flatMap(item=>item.status==="fulfilled"?item.value:[]);
+  if(!slots.length)return json({error:"SE4 prices are currently unavailable."},503);
+  const {best,fallback}=rankWashOptions(slots,{now,minutes,kwh});
+  const describe=option=>option && {...option,date:washDay.format(option.start),time:washClock.format(option.start),
+    endDate:washDay.format(option.end),endTime:washClock.format(option.end)};
+  if(request.method==="GET")return Response.json({
+    best:describe(best),fallback:describe(fallback),todayAvailable:prices[0].status==="fulfilled",
+    tomorrowAvailable:prices[1].status==="fulfilled"
+  },{headers:{"Cache-Control":"no-store"}});
+  const option=[best,fallback].find(choice=>choice && choice.start===input?.start);
+  if(!option)return json({error:"That option has changed. Find wash times again before inviting."},409);
+  const grant=await calendarGrant(request,env);
+  if(!grant)return json({error:"Connect Google Calendar before sending an invite."},403);
+  const {date,time,endDate,endTime,spotCost}=describe(option);
+  const details=calendarInviteDetails({title:"[Dev test] Put the washing on",date,time},
+    {email:input.email,endDate,endTime});
+  details.event.description="Estimated spot cost: "+spotCost.toFixed(2)+" SEK for "+kwh+" kWh. Grid charges, taxes and supplier fees are excluded.";
+  const result=await deliverCalendarInvite(env,grant,"dev-wash-option-"+date,details,true);
+  return result.ok?json({sent:true}):result;
 }
 
 function cheapestWash(slots, now, minutes, reserved = null) {
