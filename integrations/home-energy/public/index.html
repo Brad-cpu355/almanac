@@ -115,7 +115,7 @@ devices.forEach((device,index)=>{
   device.deadline.value=defaults.hours || 8;
   if(index===0){
     device.almanacLink=document.createElement('a');
-    device.almanacLink.textContent='Plan this wash in Almanac Dev';
+    device.almanacLink.textContent='Plan this wash in Almanac';
     const handoff=document.createElement('p');
     handoff.append(device.almanacLink);
     card.append(handoff);
@@ -153,7 +153,9 @@ function renderPlans(){
       if(valid){
         const settings=new URLSearchParams({wash:'home-energy-v1',minutes,kwh,hours:device.deadline.value,extra});
         if(device.earliest.value)settings.set('earliest',String(requested));
-        device.almanacLink.href='https://almanac-dev.brad11man.workers.dev/#'+settings;
+        const almanacHost=location.hostname==='shrill-firefly-420e.brad11man.workers.dev'
+          ? 'almanac.brad11man.workers.dev' : 'almanac-dev.brad11man.workers.dev';
+        device.almanacLink.href='https://'+almanacHost+'/#'+settings;
       }
     }
     const programme={earliest,deadline,duration,kwh};

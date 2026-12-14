@@ -12,7 +12,7 @@ export function homeEnergyProfile(hash){
   return profile;
 }
 
-export function createWashOptions(){
+export function createWashOptions(isDev){
   const panel=document.createElement("details");
   panel.id="home-wash-options";
   panel.className="home-panel";
@@ -87,7 +87,7 @@ export function createWashOptions(){
         send.type="submit";
         send.className="btn btn-ghost";
         send.value=String(option.start);
-        send.textContent="Send test invite";
+        send.textContent=isDev?"Send test invite":"Send calendar invite";
         row.append(document.createElement("br"),send);
         invite.append(row);
       }
@@ -103,7 +103,7 @@ export function createWashOptions(){
           });
           const outcome=await response.json();
           if(!response.ok)throw new Error(outcome.error||"Could not send the calendar invite.");
-          status.textContent="Google Calendar accepted the Dev test invite. Check both calendars.";
+          status.textContent="Google Calendar accepted the invite. Check both calendars.";
         }catch(error){status.textContent=error.message;}
         finally{buttons.forEach(button=>button.disabled=false);}
       };

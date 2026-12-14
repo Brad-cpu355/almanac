@@ -1740,7 +1740,8 @@ async function washPrices(day) {
 }
 
 async function washOptions(request,env,url){
-  if(env.VAULT_DEVELOPMENT!=="true")return json({error:"Not found"},404);
+  if(!gmailAllowedOrigin(url))return json({error:"Not found"},404);
+  if(typeof await vaultAccess(request,env)!=="string")return json({error:"Forbidden"},403);
   if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
   if(request.method==="POST" && request.headers.get("origin")!==url.origin)
     return json({error:"Invitations must be sent from Almanac"},403);
@@ -1774,11 +1775,12 @@ async function washOptions(request,env,url){
   const grant=await calendarGrant(request,env);
   if(!grant)return json({error:"Connect Google Calendar before sending an invite."},403);
   const {date,time,endDate,endTime,estimatedCost}=describe(option);
-  const details=calendarInviteDetails({title:"[Dev test] Put the washing on",date,time},
+  const isDev=env.VAULT_DEVELOPMENT==="true";
+  const details=calendarInviteDetails({title:isDev?"[Dev test] Put the washing on":"Put the washing on",date,time},
     {email:input.email,endDate,endTime});
   details.event.description="Estimated electricity cost: "+estimatedCost.toFixed(2)+" SEK for "+kwh+
     " kWh, including VAT on spot and "+extra+" SEK/kWh in entered charges.";
-  const result=await deliverCalendarInvite(env,grant,"dev-wash-option-"+date,details,true);
+  const result=await deliverCalendarInvite(env,grant,(isDev?"dev-":"")+"wash-option-"+date,details,true);
   return result.ok?json({sent:true}):result;
 }
 

@@ -1,6 +1,6 @@
 import {active,due,needsAttention} from "./renewal-window.js";
 import {addPhonePushControls} from "./phone-push.js?v=3";
-import {createWashOptions} from "./wash-options.js?v=3";
+import {createWashOptions} from "./wash-options.js?v=4";
 
 const byDate=(a,b)=>a.date.localeCompare(b.date)||(a.time||"").localeCompare(b.time||"");
 export function summary(data,today){
@@ -228,7 +228,7 @@ export function renderHome(root,data){
   line(household,"Vault","Browse documents",()=>data.openView("vault"));
   const focused=Array.from(root.querySelectorAll("button")).indexOf(document.activeElement);
   const previous=document.activeElement?.textContent;
-  if(isDev)briefing.append(root.querySelector("#home-wash-options")||createWashOptions());
+  briefing.append(root.querySelector("#home-wash-options")||createWashOptions(isDev));
   root.replaceChildren(header,stats,briefing,grid,household);
   const next=root.querySelectorAll("button")[focused];
   if(next&&next.textContent===previous)next.focus({preventScroll:true});
