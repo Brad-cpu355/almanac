@@ -627,6 +627,7 @@
 <link rel="stylesheet" href="./household.css?v=1">
 <link rel="stylesheet" href="./global-search.css?v=1">
 <link rel="stylesheet" href="./navigation.css?v=1">
+<link rel="stylesheet" href="./inbox.css?v=1">
 <script type="module" src="/budget-bills.js"></script>
 <script type="module" src="/personal-allowance.js"></script>
 <style>
@@ -1211,6 +1212,7 @@
 
 <form id="calendarInviteInputs" hidden></form>
 <div class="toast" id="toast"></div>
+<script src="./inbox.js?v=1"></script>
 
 <script>
   {
@@ -2029,14 +2031,11 @@
     gmailSuggestionsList.innerHTML="";
     var pending=gmailSuggestions.filter(function(item){return item.status==="pending";});
     if(!pending.length){gmailSuggestionsList.textContent="No emails awaiting review.";return;}
+    var addCard=AlmanacInbox.start(gmailSuggestionsList,"school",reloadEmailSuggestions,showToast);
     pending.forEach(function(item){
       var box=document.createElement("div");
       box.className="school-email-suggestion";
-      box.dataset.searchEmail=item.id;
-      var heading=document.createElement("strong");heading.textContent=item.subject||"(No subject)";box.appendChild(heading);
-      var sender=document.createElement("small");sender.textContent=item.sender+" · "+new Date(item.receivedAt).toLocaleDateString();box.appendChild(sender);
       appendGmailLink(box,item.id);
-      var snippet=document.createElement("p");snippet.textContent=item.snippet;box.appendChild(snippet);
       var fields=document.createElement("div");fields.className="school-email-fields";box.appendChild(fields);
       var child=document.createElement("select");
       [["","Choose child"],["walter","Walter"],["ingalill","Ingalill"]].forEach(function(pair){var option=document.createElement("option");option.value=pair[0];option.textContent=pair[1];child.appendChild(option);});
@@ -2044,7 +2043,7 @@
       var title=document.createElement("input");title.type="text";title.value=item.subject;title.maxLength=160;title.setAttribute("aria-label","Calendar title");fields.appendChild(title);
       var kind=document.createElement("select");["exam","homework","activity","parent","other"].forEach(function(value){var option=document.createElement("option");option.value=value;option.textContent=value;kind.appendChild(option);});kind.value=item.kind;kind.setAttribute("aria-label","Type");fields.appendChild(kind);
       var date=document.createElement("input");date.type="date";date.value=(item.proposed&&item.proposed.date)||"";date.setAttribute("aria-label","Event date (optional)");fields.appendChild(date);
-      var hint=document.createElement("small");hint.textContent=item.proposed&&item.proposed.date?"Suggested date ("+(item.proposed.confidence||"high")+" confidence) from "+item.proposed.basis+": "+item.proposed.evidence+". "+(item.proposed.allDay?"All-day event detected (00:00–23:59). ":"")+"Confirm against the email before approving.":item.proposed&&item.proposed.ambiguous?"Ambiguous date expression or multiple possible dates. Enter the correct date manually.":"No unambiguous date detected. Confirm the date in the email; leaving it blank creates a notice only.";box.appendChild(hint);
+      var hint=document.createElement("small");hint.textContent=item.proposed&&item.proposed.date?"Suggested date ("+(item.proposed.confidence||"high")+" confidence) from "+item.proposed.basis+": "+item.proposed.evidence+". "+(item.proposed.allDay?"All-day event detected (00:00–23:59). ":"")+"Confirm against the email before approving.":item.proposed&&item.proposed.ambiguous?"Ambiguous date expression or multiple possible dates. Enter the correct date manually.":"Leave the date blank for a notice only. Add a verified date to include a calendar event.";box.appendChild(hint);
       var findActions=document.createElement("button");findActions.type="button";findActions.className="btn btn-ghost";findActions.textContent="Find actions & links";
       var actionPanel=document.createElement("div");actionPanel.className="school-card";actionPanel.hidden=true;
       findActions.addEventListener("click",async function(){
@@ -2070,12 +2069,12 @@
           info("Note",result.note);
           if(result.suggestedTitle){
             var use=document.createElement("button");use.type="button";use.className="btn btn-ghost";use.textContent="Use suggested task title";
-            use.addEventListener("click",function(){title.value=result.suggestedTitle;kind.value="other";date.value="";});
+            use.addEventListener("click",function(){title.value=result.suggestedTitle;kind.value="other";date.value="";updateApproval();});
             actionPanel.appendChild(use);
           }
           if(result.proposed.date){
             var apply=document.createElement("button");apply.type="button";apply.className="btn btn-ghost";apply.textContent="Use suggested date";
-            apply.addEventListener("click",function(){date.value=result.proposed.date;});actionPanel.appendChild(apply);
+            apply.addEventListener("click",function(){date.value=result.proposed.date;updateApproval();});actionPanel.appendChild(apply);
           }
         }catch(err){info("Error",err.message);}
         finally{findActions.disabled=false;findActions.textContent="Find actions & links";}
@@ -2104,7 +2103,7 @@
       var analysisNote=document.createElement("small");analysisNote.textContent="Optional: reads this school email's text once to suggest a date. Its body is not saved.";
       var toolsRow=document.createElement("div");toolsRow.className="school-email-actions";
       toolsRow.append(findActions,translate,analyze);
-      box.append(toolsRow,actionPanel,translation,analysisNote);
+      fields.before(toolsRow,actionPanel,translation,analysisNote);
       analyze.addEventListener("click",async function(){
         analyze.disabled=true;analysisNote.textContent="Checking selected email…";
         try{
@@ -2113,13 +2112,15 @@
           if(!response.ok)throw new Error(result.error||"Analysis unavailable");
           if(!result.found){analysisNote.textContent=result.message||"No date or time found in this email.";return;}
           var p=result.proposed;
-          if(p.date)date.value=p.date;
+          if(p.date){date.value=p.date;updateApproval();}
           analysisNote.textContent=(p.ambiguous?"Ambiguous — verify manually. ":"")+(p.date?"Suggested date: "+p.date+". ":"")+(p.time?"Time: "+p.time+". ":"")+(p.allDay?"All-day event. ":"")+"From selected email body; confirm against the original before approval.";
         }catch(err){analysisNote.textContent=err.message;}
         finally{analyze.disabled=false;}
       });
       var actions=document.createElement("div");actions.className="school-email-actions";
-      var approve=document.createElement("button");approve.type="button";approve.className="btn btn-primary";approve.textContent="Add task / event";
+      var approve=document.createElement("button");approve.type="button";approve.className="btn btn-primary";
+      function updateApproval(){approve.textContent=date.value?"Add notice & calendar event":"Add school notice";}
+      date.addEventListener("input",updateApproval);updateApproval();
       var dismiss=document.createElement("button");dismiss.type="button";dismiss.className="btn btn-ghost";dismiss.textContent="Dismiss";
       actions.appendChild(approve);actions.appendChild(dismiss);box.appendChild(actions);
       async function review(decision,dueDate){
@@ -2136,10 +2137,10 @@
           showToast(decision==="task"?"Task created":decision==="approve"?"School entry approved":"Email dismissed");
         }catch(err){showToast(err.message,true);approve.disabled=false;dismiss.disabled=false;}
       }
-      addEmailTaskControls(box,title,review);
+      addCard(item,box,title,dismiss,review);
       approve.addEventListener("click",function(){review("approve");});
       dismiss.addEventListener("click",function(){review("dismiss");});
-      gmailSuggestionsList.appendChild(box);
+
     });
   }
   gmailScan.addEventListener("click",async function(){
@@ -2160,29 +2161,6 @@
   var personalScan=document.getElementById("personalScan");
   var personalStatus=document.getElementById("personalScanStatus");
   var personalList=document.getElementById("personalSuggestions"),searchPersonal=[];
-  function addEmailTaskControls(box, title, review){
-    var controls = document.createElement("details");
-    var toggle = document.createElement("summary");
-    toggle.textContent = "Create task from email";
-    var label = document.createElement("label");
-    label.textContent = "Task due date (optional) ";
-    var date = document.createElement("input");
-    date.type = "date";
-    label.appendChild(date);
-    var button = document.createElement("button");
-    button.type = "button";
-    button.className = "btn btn-ghost";
-    button.textContent = "Create task";
-    button.addEventListener("click", async function(){
-      if(!title.value.trim()){showToast("Enter a title for the task",true);return;}
-      button.disabled = true;
-      try{await review("task",date.value || null);}
-      finally{button.disabled = false;}
-    });
-    controls.append(toggle,label,button);
-    box.appendChild(controls);
-  }
-
   async function reloadPersonalEmails(){
     try{
       var response=await fetch("/api/personal-email/suggestions",{cache:"no-store"});
@@ -2194,18 +2172,16 @@
       var pending=items.filter(function(item){return item.status==="pending";});
       searchPersonal=pending;renderSearch();
       if(!pending.length){personalList.textContent="No personal emails awaiting review.";return;}
+      var addCard=AlmanacInbox.start(personalList,"personal",reloadPersonalEmails,showToast);
       pending.forEach(function(item){
-        var box=document.createElement("div");box.style.cssText="border-top:1px solid var(--line);padding:14px 0;display:grid;gap:8px";
-        box.dataset.searchEmail=item.id;
-        var heading=document.createElement("strong");heading.textContent=item.subject;box.appendChild(heading);
-        var received=document.createElement("small");received.textContent="Received "+new Date(item.receivedAt).toLocaleDateString();box.appendChild(received);
+        var box=document.createElement("div");box.className="school-email-suggestion";
         appendGmailLink(box,item.id);
         var title=document.createElement("input");title.value=item.subject;title.maxLength=160;title.setAttribute("aria-label","Personal event title");box.appendChild(title);
         var date=document.createElement("input");date.type="date";date.value=(item.proposed&&item.proposed.date)||"";date.setAttribute("aria-label","Confirmed appointment date");box.appendChild(date);
         var time=document.createElement("input");time.type="time";time.value=(item.proposed&&item.proposed.time)||"";time.setAttribute("aria-label","Appointment time (optional)");box.appendChild(time);
         var note=document.createElement("small");note.textContent=item.proposed&&(item.proposed.date||item.proposed.time)?"Proposed from the email subject only. Verify both date and time against the original email before approving.":"No unambiguous appointment date/time in the subject. Check the original email and enter the date and time.";box.appendChild(note);
         var actions=document.createElement("div");actions.style.cssText="display:flex;gap:8px";
-        var approve=document.createElement("button");approve.type="button";approve.className="btn btn-primary";approve.textContent="Approve personal event";
+        var approve=document.createElement("button");approve.type="button";approve.className="btn btn-primary";approve.textContent="Add personal event";
         var dismiss=document.createElement("button");dismiss.type="button";dismiss.className="btn btn-ghost";dismiss.textContent="Dismiss";
         actions.appendChild(approve);actions.appendChild(dismiss);box.appendChild(actions);
         async function review(decision,dueDate){
@@ -2223,10 +2199,10 @@
             showToast(decision==="task"?"Task created":decision==="approve"?"Personal event added":"Email dismissed");
           }catch(err){showToast(err.message,true);approve.disabled=false;dismiss.disabled=false;}
         }
-        addEmailTaskControls(box,title,review);
+        addCard(item,box,title,dismiss,review);
         approve.addEventListener("click",function(){review("approve");});
         dismiss.addEventListener("click",function(){review("dismiss");});
-        personalList.appendChild(box);
+
       });
     }catch(err){personalStatus.textContent=err.message;}
   }
