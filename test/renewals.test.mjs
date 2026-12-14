@@ -4,6 +4,7 @@ import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {test} from "node:test";
 import worker from "../src/worker.js";
+import {compare,reviewSummary} from "../public/vault-review.js";
 test("renewals enforce two-account privacy and owner-only mutations",async t=>{
  const sql=new DatabaseSync(":memory:");t.after(()=>sql.close());
  sql.exec(readFileSync(new URL("../migrations/vault/0011_financial_renewals.sql",import.meta.url),"utf8"));
@@ -247,5 +248,47 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
    assert.equal(profiles.find(x=>x.registration==="QZF73X").active_count,2);
    assert.equal(profiles.find(x=>x.registration==="ABC12X").active_count,2);
    assert.deepEqual(sql.prepare("PRAGMA foreign_key_check").all(),[]);
+ });
+ sql.exec("ALTER TABLE vault_chunks ADD COLUMN chunk_index INTEGER DEFAULT 0; ALTER TABLE vault_chunks ADD COLUMN page_number INTEGER");
+ function upload(text,status="ready"){
+   const id=crypto.randomUUID();
+   sql.prepare("INSERT INTO vault_documents VALUES (?,?,?)").run(id,"Test",status);
+   sql.prepare("INSERT INTO vault_chunks(document_id,chunk_text) VALUES (?,?)").run(id,text);
+   return id;
+ }
+ const review=(email,documentId)=>call(email,"/vault-review","POST",{documentId});
+ await t.test("Vault review compares inspection and standalone fee without changing existing records",async()=>{
+   const id=upload("Registreringsnummer ABC12X\nBesiktigas senast 2028-07-31\nFordonskattepliktigt Nej\nVägtrafikregisteravgift 80 kr");
+   const before=sql.prepare("SELECT total_changes() AS n").get();
+   const data=await (await review(a,id)).json();
+   assert.deepEqual(data.proposals.map(p=>p.kind),["inspection","register_fee"]);
+   assert.deepEqual(data.proposals.map(compare),["Different date","Amount matches"]);
+   assert.match(reviewSummary(data),/ABC12X.*Different date.*Amount matches/);
+   assert.ok(data.assets.some(x=>x.registration==="ABC12X"));
+   assert.equal(data.links.length,0);
+   assert.equal(data.proposals[1].matches[0].cost_ore,8000);
+   assert.deepEqual(sql.prepare("SELECT total_changes() AS n").get(),before);
+ });
+ await t.test("Vault handles tax-only vehicle notices, missing terms, and unavailable files",async()=>{
+   const id=upload("Registreringsnummer NNN123\nÅrsskatt 2 186 kr\nVägtrafikregisteravgift 74 kr\nBetalningsmånad/er juni");
+   const data=await (await review(a,id)).json();
+   assert.deepEqual(data.proposals,[{kind:"tax",cost:2260,matches:[]}]);
+   assert.equal(data.result.vehicle.month,"JUNI");
+   const policy=await (await review(a,upload("Hemförsäkring"))).json();
+   assert.deepEqual(policy.proposals,[]);
+   assert.match(reviewSummary(policy),/manually/);
+   assert.equal((await review(a,upload("Not processed","failed"))).status,409);
+   assert.equal((await review(b,id)).status,403);
+   assert.equal((await call(b,"/vault-links")).status,403);
+ });
+ await t.test("Vault card links include household profiles and omit another account's private reminders",async()=>{
+   const data=await (await call(a,"/vault-links")).json();
+   const fee=data.links.find(l=>l.vehicle_registration==="QZF73X"&&l.vehicle_kind==="register_fee");
+   assert.ok(fee);
+   assert.ok(data.profiles.some(p=>p.document_id===fee.document_id&&p.registration==="QZF73X"));
+   assert.ok(!data.links.some(l=>l.id===bid));
+   const detail=await (await review(a,fee.document_id)).json();
+   assert.deepEqual(detail.links,[fee]);
+   assert.equal(detail.profiles[0].registration,"QZF73X");
  });
 });

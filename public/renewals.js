@@ -79,7 +79,7 @@ async function documents(r){
 window.createRenewalFromVault=(d,extraction=null)=>{
  document.querySelector('[data-view="renewals"]').click();edit(null);sourceDoc={id:d.id,title:d.title,kind:extraction?.kind};form.elements.name.value=d.title.slice(0,160);form.elements.visibility.value="private";
  const hint=node("p","Supporting document: "+d.title,"hint");hint.dataset.renewSource="true";form.prepend(hint);
- if(!extraction?.registerFee&&extraction?.vehicle?.registration && extraction.vehicle.month && extraction.vehicle.tax!==null && extraction.vehicle.fee!==null && extraction.kind!=="tax"){
+ if(!extraction?.registerFee&&extraction?.vehicle?.registration && extraction.vehicle.month && extraction.vehicle.tax>0 && extraction.vehicle.fee!==null && extraction.kind!=="tax"){
  const v=extraction.vehicle;
  const choice=node("div","","renew-actions");choice.dataset.renewSource="true";
  choice.append(button("Review vehicle tax",()=>window.createRenewalFromVault(d,{...extraction,kind:"tax",suggestions:{}})));form.prepend(choice);
@@ -90,7 +90,7 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  if(extraction.kind==="tax"){
  const v=extraction.vehicle;
  const months=["JANUARI","FEBRUARI","MARS","APRIL","MAJ","JUNI","JULI","AUGUSTI","SEPTEMBER","OKTOBER","NOVEMBER","DECEMBER"];
- const m=months.indexOf(v.month),now=today(),y=Number(now.slice(0,4));
+ const m=months.indexOf(v.month.toUpperCase()),now=today(),y=Number(now.slice(0,4));
  let date=new Date(Date.UTC(y,m-1,1)).toISOString().slice(0,10);
  if(date<now)date=new Date(Date.UTC(y+1,m-1,1)).toISOString().slice(0,10);
  panel.replaceChildren(node("h3","Review vehicle tax"),node("p","Registration: "+v.registration+" · Annual tax: "+v.tax+" SEK · Register fee: "+v.fee+" SEK · Payment month: "+v.month),node("p","Planning reminder only; official payment deadline unknown.","hint"));
@@ -120,6 +120,7 @@ window.createRenewalFromVault=(d,extraction=null)=>{
   button("Review annual register fee · "+money(extraction.registerFee.value*100),()=>window.createRenewalFromVault(d,{...extraction,kind:"register_fee"}))
  );
  form.elements.name.value="Vehicle inspection — "+(extraction.vehicle?.registration||d.title.slice(0,130));
+ form.elements.renewal_date.value=extraction.suggestions.renewal_date.value;
  form.elements.category.value="Vehicle";
  form.elements.recurrence_months.value="";
  form.elements.auto_renew.value="0";
@@ -141,7 +142,7 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  api("/vehicle-match","POST",{document_id:d.id,kind:extraction.kind}).then(({matches})=>{
  if(!panel.isConnected||sourceDoc?.id!==d.id)return;
  for(const r of matches){
- const nextDate=extraction.kind==="inspection"?extraction.suggestions.renewal_date?.value:form.elements.renewal_date.value;
+ const nextDate=extraction.kind==="inspection"?extraction.suggestions.renewal_date?.value:null;
  const nextCost=extraction.kind==="register_fee"?extraction.registerFee.value:extraction.kind==="tax"?extraction.vehicle.tax+extraction.vehicle.fee:null;
  const comparison=node("section","","renew-card");
  const vehicle=(r.vehicle_registration||extraction.vehicle.registration)+" · "+kindLabel(extraction.kind);
@@ -164,9 +165,8 @@ window.createRenewalFromVault=(d,extraction=null)=>{
  if(extraction.vehicle?.registration)return;
  }
  }
- api().then(async data=>{
- const matches=[];
- for(const r of data.renewals){try{const links=await api("/"+r.id+"/documents");if(links.documents.some(x=>x.id===d.id))matches.push(r.name);}catch{}}
+ api("/vault-links").then(data=>{
+ const matches=data.links.filter(l=>l.document_id===d.id).map(l=>l.name);
  if(sourceDoc?.id===d.id&&hint.isConnected&&matches.length)hint.append(node("p","Possible duplicate — document already linked to: "+matches.join(", "),"renew-warning"));
  }).catch(()=>{});
 };

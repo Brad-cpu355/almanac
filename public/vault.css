@@ -157,3 +157,28 @@
  display:block; padding:9cqw; font:6cqw/1.35 Arial,sans-serif;
  white-space:pre-line; overflow-wrap:anywhere; text-transform:none;
 }
+#vaultDocs .vault-card{background:var(--surface);min-width:0}
+#vaultDocs .vault-card h3{margin:0 0 5px}
+#vaultDocs .vault-meta{font-size:.87rem;margin:4px 0}
+#vaultDocs .vault-primary{gap:7px;margin-top:10px}
+.vault-more>summary{cursor:pointer;list-style:none;padding:7px 12px;border:1px solid var(--line);border-radius:24px;font-weight:600;font-size:.86rem;width:fit-content}
+.vault-more>summary::after{content:" ▾"}
+.vault-more[open]{flex:1 0 100%;border-top:1px solid var(--line);padding-top:10px;min-width:0}
+.vault-more[open]>summary::after{content:" ▴"}
+.vault-more button:last-child{color:var(--danger)}
+.vault-review{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-sizing:border-box;width:min(560px,94vw);max-height:88dvh;padding:18px;overflow:auto;overflow-wrap:anywhere}
+.vault-review::backdrop{background:#0b152688}
+.vault-review header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.vault-review h3,.vault-review h4{margin:0}
+.vault-review section{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--line);padding:14px 0}
+.vault-review section :is(h4,p,strong){flex-basis:100%;margin:0}
+.vault-review section strong{color:var(--accent-strong)}
+.vault-review select{background:var(--surface-2);color:var(--ink);padding:10px;border:1px solid var(--line);border-radius:8px;flex:1 1 200px;min-width:0}
+.vault-review .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#vaultRecent{background:var(--surface-2);border:1px solid var(--line);padding:14px;border-radius:12px;margin-top:10px}
+#vaultRecent strong{display:block}
+#vaultRecent button{margin:6px 6px 0 0}
+@media(max-width:600px){
+ #vaultDocs .vault-primary>.btn,.vault-more summary,.vault-review .btn{min-height:44px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}
+ #vaultDocs .vault-primary>.btn{flex:1 1 auto;padding:6px 10px}
+}

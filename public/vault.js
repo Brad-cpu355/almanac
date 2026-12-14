@@ -63,12 +63,49 @@ function showView(view){
  }
  $("vaultAddPanel").hidden=view==="documents";
 }
+let vaultLinks=null;
+async function renewalRequest(path,method="GET",body){
+ const res=await fetch("/api/renewals"+path,{method,cache:"no-store",headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});
+ const data=await res.json();
+ if(!res.ok)throw Error(data.error||"Reminders unavailable");
+ return data;
+}
+const reviewData=d=>renewalRequest("/vault-review","POST",{documentId:d.id});
+async function manage(d){
+ const {showReview}=await import("./vault-review.js");
+ await showReview(d,{reviewData,renewalRequest,load,extract:async()=>{
+   const result=await api("/renewal-extraction","POST",{documentId:d.id});
+   await refreshAiBudget();
+   return result;
+ }});
+}
 function showRecent(){
  const recent=$("vaultRecent");
  if(!recentUpload)return;
  const doc=docs.find(d=>d.id===recentUpload.id)||recentUpload;
  recent.hidden=false;
- recent.textContent=doc.title+" · "+displayStatus(doc)+(doc.processing_error?" — "+doc.processing_error:"");
+ recent.replaceChildren(node("strong",doc.title+" · "+displayStatus(doc)));
+ if(doc.processing_error)recent.append(node("p",doc.processing_error));
+ if(doc.status==="ready"){
+   const hint=node("p","Checking for reminders…");
+   recent.append(hint,button("Manage reminders",()=>manage(doc)));
+   if(!recentUpload.review)recentUpload.review=Promise.all([reviewData(doc),import("./vault-review.js")]);
+   recentUpload.review.then(([data,ui])=>{
+     if(hint.isConnected)hint.textContent=ui.reviewSummary(data);
+   }).catch(()=>{
+     if(hint.isConnected)hint.textContent="Automatic check unavailable. Try Manage reminders.";
+     if(recentUpload?.id===doc.id)delete recentUpload.review;
+   });
+ }
+ recent.append(button("View document",async()=>{
+   $("vaultCategory").value="";$("vaultFilter").value="";
+   showView("documents");render();
+   const card=document.getElementById("vault-card-"+doc.id);
+   card?.focus();card?.scrollIntoView({block:"center"});
+ }));
+ const dismiss=node("button","Dismiss");dismiss.type="button";dismiss.className="btn btn-ghost";
+ dismiss.onclick=()=>{recentUpload=null;recent.hidden=true;recent.replaceChildren();};
+ recent.append(dismiss);
 }
 const vaultTimestampFormatter = new Intl.DateTimeFormat("en-GB", {
  timeZone:"Europe/Stockholm", day:"numeric", month:"short", year:"numeric",
@@ -168,19 +205,31 @@ async function showExtractedText(d){
  document.body.append(dialog);dialog.showModal();
 }
 function render(){
+ const expanded=new Set(Array.from($("vaultDocs").querySelectorAll("details[open]"),n=>n.closest("article").id));
  const list=$("vaultDocs");thumbObserver.disconnect();list.replaceChildren();
  if(!$("vaultThumbMode")){const label=node("label","Thumbnails ");const select=node("select");select.id="vaultThumbMode";select.append(new Option("Adaptive","adaptive"),new Option("Desktop only","desktop"),new Option("Off","off"));select.value=thumbMode;select.onchange=()=>{thumbMode=select.value;try{localStorage.setItem("vaultThumbMode",thumbMode);}catch{}render();};label.append(select);label.style.cssText="display:flex;align-items:center;gap:8px;margin:8px 0";list.before(label);}
  const q=$("vaultFilter").value.toLowerCase(),cat=$("vaultCategory").value;
- for(const d of docs.filter(d=>(!cat||d.category===cat)&&[d.title,d.summary,d.tags,d.original_filename].join(" ").toLowerCase().includes(q))){
+ for(const d of docs){
+ if(cat&&d.category!==cat)continue;
+ const linked=vaultLinks?.links.filter(l=>l.document_id===d.id)||[];
+ const profiles=vaultLinks?.profiles.filter(l=>l.document_id===d.id)||[];
+ if(q&&![d.title,d.summary,d.tags,d.original_filename,...linked.map(l=>l.name),...profiles.flatMap(p=>[p.name,p.registration])].join(" ").toLowerCase().includes(q))continue;
  const card=node("article");card.className="vault-card";
- const meta=node("p",displayStatus(d));meta.className="vault-meta";
+ card.id="vault-card-"+d.id;card.tabIndex=-1;
+ const meta=node("p",[d.category,displayStatus(d),formatVaultTimestamp(d.created_at)].filter(Boolean).join(" · "));meta.className="vault-meta";
  card.append(node("h3",d.title),meta);
- if(d.summary)card.append(node("p",d.summary));
- const attribution=node("p",[d.uploaded_by,formatVaultTimestamp(d.created_at)].filter(Boolean).join(" · "));attribution.className="vault-meta";
- card.append(attribution);
+ const context=[...profiles.map(p=>[p.name,p.registration!==p.name?p.registration:""].filter(Boolean).join(" · "))];
+ if(linked.length)context.push(linked.length+" linked reminder"+(linked.length===1?"":"s"));
+ if(context.length)card.append(node("p",context.join(" · ")));
+ const more=node("details"),toggle=node("summary","More");
+ more.className="vault-more";more.open=expanded.has(card.id);
+ toggle.setAttribute("aria-label","More options for "+d.title);
+ more.append(toggle);
+ if(d.summary)more.append(node("p",d.summary));
+ if(d.uploaded_by)more.append(node("p","Uploaded by "+d.uploaded_by));
  if(d.processing_error)card.append(node("p",d.status==="pending"?d.processing_error+" Automatic retry is scheduled.":d.processing_error));
  let tags=[];try{tags=JSON.parse(d.tags);}catch{}
- if(tags.length)card.append(node("p",tags.join(", ")));
+ if(tags.length)more.append(node("p",tags.join(", ")));
  const categoryLabel=node("label","Category");categoryLabel.className="vault-document-category";
  const categorySelect=node("select");
  categorySelect.setAttribute("aria-label","Category for "+d.title);
@@ -192,7 +241,7 @@ function render(){
   await run(async()=>{await api("/documents/"+d.id,"PATCH",{category});await load();});
  };
  categoryLabel.append(categorySelect);
- card.append(categoryLabel);
+ more.append(categoryLabel);
  const format=d.status==="ready"&&textFormats.get(d.file_type);
  if(thumbMode!=="off" && (thumbMode!=="desktop"||matchMedia("(min-width: 700px)").matches) && (format||["image/jpeg","image/png","image/webp","application/pdf"].includes(d.file_type))){
   const content=node("div");content.style.cssText="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:start";
@@ -205,8 +254,11 @@ function render(){
   content.append(details,thumb);card.append(content);thumbObserver.observe(thumb);
  }
  const actions=node("div");actions.className="vault-actions";
- actions.append(link(d.id,"Download original"));
- actions.append(button("Create renewal",async()=>{if(!window.createRenewalFromVault)throw Error("Renewals unavailable");window.createRenewalFromVault(d);}));
+ const primary=node("div");primary.className="vault-actions vault-primary";
+ if(format||["image/jpeg","image/png","image/webp","application/pdf"].includes(d.file_type))
+  primary.append(button("Preview",()=>format?showExtractedText(d):previewVaultImage(d)));
+ (primary.children.length?actions:primary).append(link(d.id,"Download original"));
+ if(d.status!=="ready")actions.append(button("Create reminder manually",async()=>{if(!window.createRenewalFromVault)throw Error("Renewals unavailable");window.createRenewalFromVault(d);}));
  actions.append(button("Source",async()=>{
   const data=await api("/documents/"+d.id);
   const dialog=node("dialog");dialog.style.width="min(560px,90vw)";dialog.style.maxHeight="85vh";dialog.style.overflowWrap="anywhere";dialog.style.cssText+=";box-sizing:border-box;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:20px;font-family:inherit;font-size:inherit;line-height:1.5;overflow:auto;";
@@ -220,29 +272,18 @@ function render(){
   const footer=node("div");footer.style.cssText="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;border-top:1px solid var(--line);padding-top:12px;margin-top:16px";const emailAction=dialog.querySelector("a");if(emailAction){emailAction.style.cssText="display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:40px";footer.append(emailAction);}close.style.cssText="display:inline-flex;align-items:center;justify-content:center;min-height:40px";footer.append(close);dialog.append(footer);document.body.append(dialog);dialog.showModal();
  }));
  if(d.status==="ready"){
-  actions.append(button("Extract reminders",async()=>{
-   const result=await api("/reminder-extraction","POST",{documentId:d.id});
-   if(!result.kind){alert("No explicit inspection deadline or separate annual register fee found. Use Create renewal to enter details manually.");return;}
-   window.createRenewalFromVault(d,result);
-  }));
-  actions.append(button("Extract renewal with AI",async()=>{
-   if(!confirm("Extract agreement terms using your Vault AI budget? Nothing will be saved until you review and save the agreement."))return;
-   const result=await api("/renewal-extraction","POST",{documentId:d.id});
-   await refreshAiBudget();
-   if(!window.createRenewalFromVault)throw Error("Renewals unavailable");
-   window.createRenewalFromVault(d,result);
-  }));
-  const ask=node("button","Ask about this document");
+  primary.append(button("Manage reminders",()=>manage(d)));
+  const ask=node("button","Ask AI");
   ask.type="button";ask.className="btn btn-ghost";
   ask.onclick=()=>{showView("ask");$("vaultAskDocument").value=d.id;$("vaultQuestion").focus();};
-  actions.append(ask);
+  primary.append(ask);
   actions.append(button("Reprocess document",async()=>{if(confirm("Rebuild extracted text from the original file?")){await api("/retry/"+d.id,"POST");await load();}}));
   actions.append(button("View extracted text",()=>showExtractedText(d)));
  }
  actions.append(button("Edit",async()=>{const title=prompt("Title",d.title);if(title===null)return;const value=prompt("Tags (comma separated)",tags.join(", "));if(value===null)return;await api("/documents/"+d.id,"PATCH",{title,tags:value.split(",").map(x=>x.trim()).filter(Boolean)});await load();}));
  const pdf=d.file_type==="application/pdf";
  if(pdf&&["failed","ready"].includes(d.status)){
-  actions.append(button("Run OCR",async()=>{
+  (d.status==="failed"&&d.ai_processing_enabled!==0?primary:actions).append(button("Run OCR",async()=>{
    if(!confirm("Read this PDF on your device and rebuild its searchable text with AI? The original file and links will be kept."))return;
    const progress=node("p");progress.setAttribute("role","status");card.append(progress);
    try{
@@ -255,7 +296,7 @@ function render(){
    }catch(error){progress.textContent=error.message||"OCR failed. Please retry.";throw error;}
   }));
  }
- if(d.ai_processing_enabled===0)actions.append(button("Process with AI",async()=>{
+ if(d.ai_processing_enabled===0)primary.append(button("Process with AI",async()=>{
   if(!confirm("Process this document with AI? This uses your Vault AI budget."))return;
   let body;
   if(pdf){
@@ -267,9 +308,9 @@ function render(){
   }
   await api("/retry/"+d.id,"POST",body);await load();
  }));
- if(d.status==="failed"&&d.ai_processing_enabled!==0&&!(pdf&&/embedded text|OCR/i.test(d.processing_error)))actions.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
- actions.append(button("Delete",async()=>{if(confirm("Delete this document permanently?")){await api("/documents/"+d.id,"DELETE");await load();}}));
- card.append(actions);list.append(card);
+ if(d.status==="failed"&&d.ai_processing_enabled!==0&&!(pdf&&/embedded text|OCR/i.test(d.processing_error)))primary.append(button("Retry",async()=>{await api("/retry/"+d.id,"POST");await load();}));
+ actions.append(button("Delete",async()=>{if(confirm("Delete this document permanently?")){await api("/documents/"+d.id,"DELETE");if(recentUpload?.id===d.id){recentUpload=null;$("vaultRecent").hidden=true;$("vaultRecent").replaceChildren();}await load();}}));
+ more.append(actions);primary.append(more);card.append(primary);list.append(card);
  }
  if(!list.children.length)list.append(node("p","No matching documents."));
 }
@@ -328,6 +369,8 @@ async function load(){
   throw error;
  });
  docs=result.documents;
+ vaultLinks=await renewalRequest("/vault-links").catch(()=>null);
+ if(recentUpload?.review&&docs.find(d=>d.id===recentUpload.id)?.status!=="ready")delete recentUpload.review;
  $("vaultStorage").textContent=storageText(result.storage);
  const scope=$("vaultAskDocument");
  const selected=scope.value;
@@ -709,6 +752,7 @@ gmailButton.onclick=()=>{
 };
 
 window.refreshVault=()=>{
+ if(recentUpload)delete recentUpload.review;
  if(location.protocol==="file:"){render();return;}
  run(load);
 };

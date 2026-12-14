@@ -1,5 +1,5 @@
 import {household} from "./household.js";
-import { standaloneFee,vehicleDetails } from "./vault-reminders.js";
+import { standaloneFee,vehicleDetails,extractReminders } from "./vault-reminders.js";
 import { vaultAccess } from "./vault.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
@@ -57,6 +57,38 @@ export async function handleRenewals(request,env){
  const path=url.pathname.slice("/api/renewals".length);
  try{
  if(path.startsWith("/assets"))return await household(request,env,email,path,{json,validate,fields,date});
+ if((path==="/vault-links"&&method==="GET")||(path==="/vault-review"&&method==="POST")){
+   const access=await vaultAccess(request,env);
+   if(access instanceof Response)return access;
+   if(access!==email)return json({error:"Forbidden"},403);
+   const links=await env.DB.prepare(`SELECT l.document_id,r.id,r.name,r.status,r.renewal_date,r.vehicle_registration,r.vehicle_kind
+     FROM renewal_documents l JOIN renewals r ON r.id=l.renewal_id
+     WHERE r.owner_email=? OR r.visibility='shared' ORDER BY r.renewal_date`).bind(email).all();
+   const profiles=await env.DB.prepare(`SELECT DISTINCT a.id,a.name,a.registration,l.document_id
+     FROM household_assets a JOIN (
+       SELECT asset_id,document_id FROM asset_documents
+       UNION SELECT o.asset_id,d.document_id FROM household_obligations o JOIN renewal_documents d ON o.renewal_id=d.renewal_id
+     ) l ON l.asset_id=a.id WHERE a.owner_email=?`).bind(email).all();
+   if(method==="GET")return json({links:links.results,profiles:profiles.results});
+   const body=await request.json().catch(()=>null);
+   if(typeof body?.documentId!=="string"||! /^[a-f0-9-]{36}$/i.test(body.documentId))return json({error:"Invalid document"},400);
+   const id=body.documentId;
+   const result=await extractReminders(env,id);
+   if(result.error)return json(result,result.status);
+   const {vehicle,suggestions,registerFee}=result;
+   const proposals=[];
+   if(suggestions.renewal_date)proposals.push({kind:"inspection",date:suggestions.renewal_date.value});
+   if(registerFee)proposals.push({kind:"register_fee",cost:registerFee.value});
+   if(vehicle.registration&&vehicle.month&&vehicle.tax>0&&vehicle.fee!==null)
+     proposals.push({kind:"tax",cost:vehicle.tax+vehicle.fee});
+   for(const p of proposals){
+     const matches=vehicle.registration?await vehicleMatches(env.DB,email,p.kind,vehicle.registration):[];
+     p.matches=matches.map(({id,name,renewal_date,cost_ore,status})=>({id,name,renewal_date,cost_ore,status}));
+   }
+   const assets=await env.DB.prepare("SELECT id,name,registration FROM household_assets WHERE owner_email=? ORDER BY name").bind(email).all();
+   return json({result,proposals,assets:assets.results,links:links.results.filter(l=>l.document_id===id),
+     profiles:profiles.results.filter(l=>l.document_id===id)});
+ }
  if(path===""&&method==="GET"){
  const {results}=await env.DB.prepare("SELECT * FROM renewals WHERE "+scope+" ORDER BY renewal_date,id").bind(email).all();
  return json({renewals:results.map(({owner_email,...r})=>({...r,is_owner:owner_email===email}))});
