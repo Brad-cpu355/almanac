@@ -45,16 +45,25 @@ async function keys(db) {
   return select.first();
 }
 
-export function pushEndpoint(value) {
-  if(typeof value !== "string" || value.length > 2048) return null;
+export function inspectPushEndpoint(value) {
+  if(typeof value !== "string" || !value.trim()) return {error:"The phone did not provide a push address."};
+  if(value.length>8192) return {error:"The phone’s push address is too long."};
   try {
     const url = new URL(value);
     const allowed = ["fcm.googleapis.com","updates.push.services.mozilla.com"];
-    if(url.protocol !== "https:" || url.port || url.username || url.password || url.hash) return null;
-    if(!allowed.includes(url.hostname) && !url.hostname.endsWith(".push.apple.com")) return null;
-    return url;
+    const host=url.hostname.replace(/\.$/,"");
+    const provider=allowed.includes(host) || host==="push.apple.com" || host.endsWith(".push.apple.com");
+    if(!provider){
+      const label=/^[a-z0-9.-]{1,253}$/i.test(host)?host:"unrecognised hostname";
+      return {error:"Unsupported push provider ("+label+")."};
+    }
+    if(url.protocol!=="https:" || url.port || url.username || url.password)
+      return {error:"Invalid connection details for push provider ("+host+")."};
+    url.hostname=host;
+    url.hash="";
+    return {endpoint:url};
   } catch {
-    return null;
+    return {error:"The phone’s push address is invalid."};
   }
 }
 
@@ -68,8 +77,8 @@ export async function handlePhonePush(request,env,url) {
   if(request.headers.get("Origin") !== url.origin) return reply({error:"Forbidden"},403);
   let body;
   try { body = await request.json(); } catch { return reply({error:"Invalid request"},400); }
-  const endpoint = pushEndpoint(body?.endpoint);
-  if(!endpoint) return reply({error:body?.endpoint?"This phone’s push provider is unsupported.":"The phone did not provide a push address. Try sending again."},400);
+  const {endpoint,error}=inspectPushEndpoint(body?.endpoint);
+  if(!endpoint) return reply({error},400);
   const {public_key,private_jwk} = await keys(env.DB);
   const key = await crypto.subtle.importKey("jwk",JSON.parse(private_jwk),{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
   const claims = {aud:endpoint.origin,exp:Math.floor(Date.now()/1000)+3600,sub:url.origin};
