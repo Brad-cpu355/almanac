@@ -1,4 +1,4 @@
-import {phonePushRequest} from "./phone-push.js?v=4";
+import {phonePushRequest} from "./phone-push.js?v=5";
 
 export function homeEnergyProfile(hash){
   const params=new URLSearchParams(hash.replace(/^#/,""));
@@ -128,24 +128,26 @@ export function createWashOptions(isDev){
     help.className="hint";
     help.textContent="Get one daily push on this device when tomorrow’s prices are complete. Uses the cycle length, kWh and charges above across all of tomorrow.";
     alertControls.append(alertHeading,help);
-    for(const [label,action] of [["Enable or update wash alerts","enable-wash"],["Turn off wash alerts","disable-wash"]]){
+    for(const [label,action] of [["Enable or update wash alerts","enable-wash"],["Send test wash alert","test-wash"],["Turn off wash alerts","disable-wash"]]){
       const control=document.createElement("button");
       control.type="button";
       control.className="btn btn-ghost";
       control.textContent=label;
       control.onclick=async()=>{
-        if(action==="enable-wash"&&!form.reportValidity())return;
+        if(action!=="disable-wash"&&!form.reportValidity())return;
         const settings={minutes:Number(minutes.value),kwh:Number(kwh.value),extra:Number(extra.value)};
         const buttons=alertControls.querySelectorAll("button");
         buttons.forEach(button=>button.disabled=true);
         try{
-          await phonePushRequest(action,settings);
+          const outcome=await phonePushRequest(action,settings);
           if(action==="enable-wash"){
             try { localStorage.setItem("almanac-wash-push",JSON.stringify(settings)); } catch {}
             status.textContent="Wash alerts enabled on this device.";
-          }else{
+          }else if(action==="disable-wash"){
             try { localStorage.removeItem("almanac-wash-push"); } catch {}
             status.textContent="Wash alerts turned off on this device.";
+          }else{
+            status.textContent="Test sent. "+outcome.body.replace(/\n/g," · ");
           }
         }catch(error){status.textContent=error.message;}
         finally{buttons.forEach(button=>button.disabled=false);}

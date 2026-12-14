@@ -68,7 +68,7 @@ export function inspectPushEndpoint(value) {
   }
 }
 
-export async function handlePhonePush(request,env,url) {
+export async function handlePhonePush(request,env,url,buildWashTest) {
   if(env.VAULT_DEVELOPMENT!=="true") return reply({error:"Not found"},404);
   const email = await verifiedAccessEmail(request,env.VAULT_ACCESS_ISSUER,env.VAULT_ACCESS_AUDIENCE);
   const allow = (env.VAULT_ALLOWED_EMAILS||"").toLowerCase().split(",").map(value=>value.trim());
@@ -81,6 +81,13 @@ export async function handlePhonePush(request,env,url) {
   try { body = await request.json(); } catch { return reply({error:"Invalid request"},400); }
   const {endpoint,error}=inspectPushEndpoint(body?.endpoint);
   if(!endpoint) return reply({error},400);
+  if(body.action==="test-wash"){
+    if(!validWashPushProfile(body.profile))return reply({error:"Enter valid wash settings first."},400);
+    const message=await buildWashTest(body.profile);
+    if(!message)return reply({error:"No full wash fits the available complete SE4 price day."},409);
+    const response=await sendPhonePush(env,url.origin,endpoint,body.keys,message,120);
+    return response.ok?reply({accepted:true,day:message.day,body:message.body}):response;
+  }
   if(body.action==="disable-wash"){
     await ensureWashPush(env.DB);
     await env.DB.prepare("DELETE FROM wash_push_devices WHERE endpoint=? AND owner=?").bind(endpoint.href,email).run();

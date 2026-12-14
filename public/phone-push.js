@@ -37,6 +37,7 @@ export async function phonePushRequest(action,profile){
     throw new Error("Your previous subscription expired. Try again to enable a new subscription.");
   }
   if(!result.ok)throw new Error(outcome.error);
+  return outcome;
 }
 
 export function addPhonePushControls(panel){

@@ -72,7 +72,7 @@ export default {
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
       try {
-        if (url.pathname === "/api/phone-push") return await handlePhonePush(request,env,url);
+        if (url.pathname === "/api/phone-push") return await handlePhonePush(request,env,url,buildWashPushTest);
         if (url.pathname === "/api/weekly-roundup") return await previewWeeklyRoundup(request,env,rowToEvent);
         return await handleApi(request, env, url);
       } catch (err) {
@@ -1740,6 +1740,26 @@ async function washPrices(day) {
   return slots;
 }
 
+function washPushMessage(day,slots,profile){
+  const {best,fallback}=rankWashOptions(slots,{...profile,now:slots[0].start});
+  if(!best)return null;
+  const money=new Intl.NumberFormat("sv-SE",{style:"currency",currency:"SEK"});
+  const short=option=>washClock.format(option.start)+"–"+washClock.format(option.end)+
+    (washDay.format(option.end)!==day?" (+1 day)":"")+" · "+money.format(option.estimatedCost);
+  return {kind:"wash",day,body:"Cheapest "+short(best)+
+    (fallback?"\nDaytime fallback "+short(fallback):"\nNo separate daytime fallback fits.")};
+}
+
+async function buildWashPushTest(profile){
+  const today=washDay.format(Date.now());
+  const tomorrow=inviteDatePlus(today,1);
+  const [next,current]=await Promise.allSettled([washPrices(tomorrow),washPrices(today)]);
+  const data=next.status==="fulfilled"?[tomorrow,next.value]:current.status==="fulfilled"?[today,current.value]:null;
+  if(!data)return null;
+  const message=washPushMessage(...data,profile);
+  return message && {...message,test:true,body:data[0]+"\n"+message.body};
+}
+
 async function runWashPush(env,time){
   if(env.VAULT_DEVELOPMENT!=="true" || !washPushDue(time))return;
   const day=inviteDatePlus(washDay.format(time),1);
@@ -1754,22 +1774,17 @@ async function runWashPush(env,time){
   try { slots=await washPrices(day); }
   catch { return; } // Try again on the next quarter-hour if the feed is late.
   const origin="https://almanac-dev.brad11man.workers.dev";
-  const money=new Intl.NumberFormat("sv-SE",{style:"currency",currency:"SEK"});
-  const short=option=>washClock.format(option.start)+"–"+washClock.format(option.end)+
-    (washDay.format(option.end)!==day?" (+1 day)":"")+" · "+money.format(option.estimatedCost);
   const claimUntil=time+14*60000;
   for(const device of results){
     const profile=JSON.parse(device.profile_json);
-    const {best,fallback}=rankWashOptions(slots,{...profile,now:slots[0].start});
-    if(!best)continue;
+    const message=washPushMessage(day,slots,profile);
+    if(!message)continue;
     const claimed=await env.DB.prepare(`UPDATE wash_push_devices SET claim_until=? WHERE endpoint=?
       AND owner=? AND delivery_day IS NOT ? AND claim_until<=?`)
       .bind(claimUntil,device.endpoint,owner,day,time).run();
     if(!claimed.meta.changes)continue;
     const {endpoint}=inspectPushEndpoint(device.endpoint);
     if(!endpoint)continue;
-    const message={kind:"wash",day,body:"Cheapest "+short(best)+
-      (fallback?"\nDaytime fallback "+short(fallback):"\nNo separate daytime fallback fits.")};
     const response=await sendPhonePush(env,origin,endpoint,JSON.parse(device.keys_json),message,3600);
     if(response.ok){
       await env.DB.prepare("UPDATE wash_push_devices SET delivery_day=?,claim_until=0 WHERE endpoint=? AND claim_until=?")

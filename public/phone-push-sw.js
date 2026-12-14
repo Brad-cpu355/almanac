@@ -4,9 +4,9 @@ self.addEventListener("push",event=>{
   let payload;
   try { payload=event.data?.json(); } catch {}
   const wash=payload?.kind==="wash";
-  event.waitUntil(Promise.all([self.registration.showNotification(wash?"Tomorrow’s wash times":"Almanac",{
+  event.waitUntil(Promise.all([self.registration.showNotification(wash?(payload.test?"Test · Wash times":"Tomorrow’s wash times"):"Almanac",{
     body:wash?payload.body:"Test notification from Almanac.",
-    tag:wash?"almanac-wash-"+payload.day:"almanac-test",
+    tag:wash?(payload.test?"almanac-wash-test":"almanac-wash-"+payload.day):"almanac-test",
     data:{path:wash?"/?wash="+payload.day:"/"}
   }), self.navigator.setAppBadge?.(1)?.catch(()=>{})]));
 });
