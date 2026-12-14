@@ -1,3 +1,4 @@
+import {household} from "./household.js";
 import { standaloneFee,vehicleDetails } from "./vault-reminders.js";
 import { vaultAccess } from "./vault.js";
 import { verifiedAccessEmail } from "./budget-access.js";
@@ -55,6 +56,7 @@ export async function handleRenewals(request,env){
  if(method!=="GET"&&request.headers.get("Origin")!==url.origin)return json({error:"Invalid origin"},403);
  const path=url.pathname.slice("/api/renewals".length);
  try{
+ if(path.startsWith("/assets"))return await household(request,env,email,path,{json,validate,fields,date});
  if(path===""&&method==="GET"){
  const {results}=await env.DB.prepare("SELECT * FROM renewals WHERE "+scope+" ORDER BY renewal_date,id").bind(email).all();
  return json({renewals:results.map(({owner_email,...r})=>({...r,is_owner:owner_email===email}))});
