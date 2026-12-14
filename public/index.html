@@ -649,6 +649,7 @@
 <link rel="stylesheet" href="/renewals.css">
 <link rel="stylesheet" href="/personal-allowance.css">
 <link rel="stylesheet" href="./vault.css?v=text-previews-20261213">
+<link rel="stylesheet" href="./home.css?v=1">
 <script type="module" src="/budget-bills.js"></script>
 <script type="module" src="/personal-allowance.js"></script>
 <style>
@@ -688,7 +689,8 @@
     </div>
     <div class="topbar-actions">
       <div class="segmented" role="tablist" aria-label="View">
-        <button type="button" data-view="agenda" class="active review-tab"><span>Agenda</span><span id="agendaOverdueBadge" class="review-badge" aria-hidden="true" hidden></span></button>
+        <button type="button" data-view="home" class="active">Home</button>
+        <button type="button" data-view="agenda" class="review-tab"><span>Agenda</span><span id="agendaOverdueBadge" class="review-badge" aria-hidden="true" hidden></span></button>
         <button type="button" data-view="year">Year</button>
         <button type="button" data-view="school" class="review-tab"><span>School</span><span id="schoolTabBadge" class="review-badge" hidden></span></button>
         <button type="button" data-view="personal" class="review-tab"><span>Personal</span><span id="personalTabBadge" class="review-badge" hidden></span></button>
@@ -696,7 +698,7 @@
         <button type="button" data-view="vault">Vault</button>
 <button type="button" data-view="renewals" class="review-tab"><span>Renewals</span><span id="renewBadge" class="review-badge" hidden></span></button>
       </div>
-      <div class="quick-add">
+      <div class="quick-add" hidden>
         <button type="button" class="btn btn-primary" id="addBtn" aria-expanded="false" aria-controls="quickAddOptions">+ Add event/Task</button>
         <div class="quick-add-options" id="quickAddOptions" hidden>
           <button type="button" class="btn btn-ghost" id="quickAddEvent">Add event</button>
@@ -731,7 +733,8 @@
         <div id="almanacSearchList"></div>
       </div>
     </section>
-    <section class="view active" id="view-agenda">
+    <section class="view active" id="view-home" aria-label="Home dashboard"></section>
+    <section class="view" id="view-agenda">
       <button type="button" class="btn btn-ghost" id="shoppingJump" hidden></button>
       <section class="school-card" id="agendaWeek" aria-labelledby="weekHeading">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h2 id="weekHeading">This week</h2><button type="button" class="btn btn-ghost" id="openWeekPlanner">Week view →</button></div>
@@ -1385,7 +1388,7 @@
   async function safeJson(res){ try{ return await res.json(); }catch(e){ return {}; } }
 
   /* ---------------- UI prefs (per-device only) ---------------- */
-  var UI = { view:"agenda", filter:"all", categories:[], year: new Date().getFullYear() };
+  var UI = { view:"home", filter:"all", categories:[], year: new Date().getFullYear() };
   (function loadUI(){
     try{
       var raw = localStorage.getItem("almanac-ui");
@@ -1478,9 +1481,39 @@
   }
 
   /* ---------------- View switching ---------------- */
+  var homeRenderer, tasksReady=false;
+  function renderHome(){
+    if(UI.view!=="home"||!homeRenderer)return;
+    const root=document.getElementById("view-home");
+    const shopping=checklists.find(l=>l.id==="shopping"&&!l.locked);
+    homeRenderer(root,{
+      events:Store.events, calendar:Store.mode, tasks:tasksReady?generalTasks:null,
+      notices:noticeLoadError?null:schoolNotices, reviews:reviewCounts,
+      shopping:shopping?shopping.items.filter(i=>!i.checked).length:null,
+      renewals:window.homeRenewals?.(), occursOn,displayTitle,strToDate,formatTime,
+      openEvent:event=>openEventModal({mode:"edit",event}),openNotice,
+      openTask:focusGeneralTask,
+      openReview:type=>goToReview(type,type+"EmailInbox"),
+      openRenewal:id=>{
+        document.getElementById("renewFilter").value="active";
+        window.focusRenewal?.(id);
+        setView("renewals");
+      },
+      openView:view=>{setView(view);window.scrollTo(0,0);},
+      addDocument:()=>{setView("vault");document.querySelector('[data-vault-view="add"]').click();document.getElementById("vaultChooseFile").scrollIntoView({block:"center"});},
+      openShopping:add=>{document.getElementById("shoppingJump").click();if(add)listItemInput.focus();else document.getElementById("listName").scrollIntoView({block:"center"});}
+    });
+  }
+  import("./home.js?v=1").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
+    document.getElementById("view-home").textContent="Home could not load. Refresh or open Agenda.";
+  });
   function setView(v){
     if(v !== "lists" && UI.view === "lists") forgetListUnlock();
     UI.view = v; saveUI();
+    el.addBtn.parentElement.hidden = v==="home";
+    const home=document.getElementById("view-home");
+    home.classList.toggle("active",v==="home");
+    if(v==="home"){renderHome();window.refreshRenewals?.();}else home.replaceChildren();
     el.segButtons.forEach(function(b){ b.classList.toggle("active", b.dataset.view===v); });
     el.viewAgenda.classList.toggle("active", v==="agenda");
     document.getElementById("view-week").classList.toggle("active", v==="week");
@@ -1497,8 +1530,8 @@
     if(v==="vault") window.refreshVault?.();
     document.getElementById("view-renewals").classList.toggle("active",v==="renewals");
     if(v==="renewals") window.refreshRenewals?.();
-    document.getElementById("almanacSearch").closest("section").hidden = v==="lists" || v==="vault" || v==="renewals";
-    el.mainFilters.hidden = v==="school" || v==="personal" || v==="lists" || v==="vault" || v==="renewals";
+    document.getElementById("almanacSearch").closest("section").hidden = v==="home" || v==="lists" || v==="vault" || v==="renewals";
+    el.mainFilters.hidden = v==="home" || v==="school" || v==="personal" || v==="lists" || v==="vault" || v==="renewals";
     document.getElementById("categoryFilters").hidden = el.mainFilters.hidden;
     if(v==="school") renderSchoolTab();
     if(v==="lists" || v==="agenda") {
@@ -1606,6 +1639,7 @@
     "List copied", "List text selected. Copy it to share.");
 
   function renderLists(){
+    renderHome();
     var shopping = checklists.find(function(list){ return list.id === "shopping"; });
     var jump = document.getElementById("shoppingJump");
     jump.hidden = !shopping || shopping.locked;
@@ -1857,6 +1891,7 @@
   }
   var reviewCounts={school:null,personal:null};
   function updateReviewCounts(){
+    renderHome();
     var school=reviewCounts.school,personal=reviewCounts.personal;
     var total=school===null||personal===null?null:school+personal;
     document.getElementById("reviewSchoolCount").textContent=school===null?"—":school;
@@ -2401,6 +2436,7 @@
   function renewalButton(r){var b=document.createElement("button");b.type="button";b.className="month-event"+(r.kind==="Cancellation deadline"?" week-overdue":"");var marker=document.createElement("span");marker.className="marker";marker.setAttribute("aria-hidden","true");var name=document.createElement("span");name.className="name";name.textContent=r.title;var dates=document.createElement("span");dates.className="dates";dates.textContent=strToDate(r.date).toLocaleDateString("en-GB",{day:"numeric",month:"short"});b.append(marker,name,dates);b.style.setProperty("--event-color",r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)");b.style.color=r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)";b.addEventListener("click",openRenewals);return b;}
   window.refreshRenewalCalendar=function(){refreshCalendar();if(currentDayStr&&!el.dayOverlay.hidden)openDayModal(currentDayStr);};
   function refreshCalendar(){
+    renderHome();
     renderSearch();
     var events = filteredEvents(Store.events);
     renderAgenda(events);
@@ -3620,7 +3656,7 @@
     }
   });
   async function loadGeneralTasks(){
-    try{generalTasks=await generalTaskRequest("");renderGeneralTasks();renderSearch();renderWeek(filteredEvents(Store.events));}
+    try{generalTasks=await generalTaskRequest("");tasksReady=true;renderHome();renderGeneralTasks();renderSearch();renderWeek(filteredEvents(Store.events));}
     catch(err){document.getElementById("generalTaskCount").textContent="—";document.getElementById("generalTaskList").textContent="Unable to load tasks: "+err.message;}
   }
   function isGeneralTaskOverdue(task,today){
@@ -3987,6 +4023,6 @@
 })();
 </script>
 <script src="./vault.js?v=text-previews-20261213"></script>
-<script type="module" src="/renewals.js?v=warning-window-20261213"></script>
+<script type="module" src="/renewals.js?v=home-1"></script>
 </body>
 </html>
