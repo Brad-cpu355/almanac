@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {rankWashOptions} from "../src/wash-options.js";
+import {homeEnergyProfile} from "../public/wash-options.js";
 
 const start=Date.parse("2026-12-14T07:00:00+01:00");
 const quarter=900000;
@@ -22,4 +23,13 @@ test("rejects a cycle spanning a missing price interval",()=>{
   const result=rankWashOptions(prices,{now:start,minutes:30,kwh:1});
   assert.equal(result.best.start,start+2*quarter);
   assert.equal(result.fallback,null);
+});
+
+test("uses Home Energy settings for VAT, variable charges and finish deadline",()=>{
+  assert.deepEqual(homeEnergyProfile("#wash=home-energy-v1&minutes=120&kwh=0.7&extra=0.5&hours=8"),
+    {minutes:"120",kwh:"0.7",extra:"0.5",hours:"8"});
+  assert.deepEqual(homeEnergyProfile("#wash=home-energy-v1&minutes=1.5&extra=-5"),{});
+  const result=rankWashOptions(slots([2,2,0,0]),{now:start,minutes:30,kwh:0.7,extra:0.5,deadline:start+2*quarter});
+  assert.equal(result.best.start,start);
+  assert.equal(result.best.estimatedCost,2.1);
 });

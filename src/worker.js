@@ -1746,16 +1746,20 @@ async function washOptions(request,env,url){
     return json({error:"Invitations must be sent from Almanac"},403);
   const input=request.method==="POST"?await request.json().catch(()=>null):Object.fromEntries(url.searchParams);
   const minutes=Number(input?.minutes??120);
-  const kwh=Number(input?.kwh??1);
+  const kwh=Number(input?.kwh??0.7);
+  const extra=Number(input?.extra??0);
+  const hours=Number(input?.hours??48);
   if(!Number.isInteger(minutes)||minutes<15||minutes>720||!Number.isFinite(kwh)||kwh<=0||kwh>20)
     return json({error:"Enter a cycle from 15 to 720 minutes and an estimate above 0 and up to 20 kWh."},400);
+  if(!Number.isFinite(extra)||extra<0||extra>100||!Number.isFinite(hours)||hours<1||hours>48)
+    return json({error:"Enter 0–100 SEK/kWh in charges and a deadline 1–48 hours away."},400);
   const now=Date.now();
   const day=washDay.format(now);
   const tomorrow=inviteDatePlus(day,1);
   const prices=await Promise.allSettled([washPrices(day),washPrices(tomorrow)]);
   const slots=prices.flatMap(item=>item.status==="fulfilled"?item.value:[]);
   if(!slots.length)return json({error:"SE4 prices are currently unavailable."},503);
-  const {best,fallback}=rankWashOptions(slots,{now,minutes,kwh});
+  const {best,fallback}=rankWashOptions(slots,{now,minutes,kwh,extra,deadline:now+hours*3600000});
   const describe=option=>option && {...option,date:washDay.format(option.start),time:washClock.format(option.start),
     endDate:washDay.format(option.end),endTime:washClock.format(option.end)};
   if(request.method==="GET")return Response.json({
@@ -1766,10 +1770,11 @@ async function washOptions(request,env,url){
   if(!option)return json({error:"That option has changed. Find wash times again before inviting."},409);
   const grant=await calendarGrant(request,env);
   if(!grant)return json({error:"Connect Google Calendar before sending an invite."},403);
-  const {date,time,endDate,endTime,spotCost}=describe(option);
+  const {date,time,endDate,endTime,estimatedCost}=describe(option);
   const details=calendarInviteDetails({title:"[Dev test] Put the washing on",date,time},
     {email:input.email,endDate,endTime});
-  details.event.description="Estimated spot cost: "+spotCost.toFixed(2)+" SEK for "+kwh+" kWh. Grid charges, taxes and supplier fees are excluded.";
+  details.event.description="Estimated electricity cost: "+estimatedCost.toFixed(2)+" SEK for "+kwh+
+    " kWh, including VAT on spot and "+extra+" SEK/kWh in entered charges.";
   const result=await deliverCalendarInvite(env,grant,"dev-wash-option-"+date,details,true);
   return result.ok?json({sent:true}):result;
 }

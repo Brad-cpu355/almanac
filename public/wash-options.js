@@ -1,7 +1,23 @@
+export function homeEnergyProfile(hash){
+  const params=new URLSearchParams(hash.replace(/^#/,""));
+  if(params.get("wash")!=="home-energy-v1")return null;
+  const profile={};
+  for(const [name,min,max] of [["minutes",15,720],["kwh",0.01,20],["extra",0,100],["hours",1,48]]){
+    const raw=params.get(name);
+    if(raw===null || !raw.trim())continue;
+    const value=Number(raw);
+    if(Number.isFinite(value) && value>=min && value<=max && (name!=="minutes" || Number.isInteger(value)))
+      profile[name]=String(value);
+  }
+  return profile;
+}
+
 export function createWashOptions(){
   const panel=document.createElement("details");
   panel.id="home-wash-options";
   panel.className="home-panel";
+  const profile=homeEnergyProfile(location.hash);
+  panel.open=!!profile;
   const heading=document.createElement("summary");
   heading.textContent="Plan a wash";
   const form=document.createElement("form");
@@ -14,8 +30,10 @@ export function createWashOptions(){
     form.append(label,document.createElement("br"));
     return field;
   };
-  const minutes=input("Cycle minutes","number","120","15","720","1");
-  const kwh=input("Estimated kWh","number","1","0.01","20","0.01");
+  const minutes=input("Cycle minutes","number",profile?.minutes??"120","15","720","1");
+  const kwh=input("Estimated kWh","number",profile?.kwh??"0.7","0.01","20","any");
+  const extra=input("Extra charges incl. VAT (SEK/kWh)","number",profile?.extra??"0","0","100","any");
+  const hours=input("Finish within (hours)","number",profile?.hours??"48","1","48","any");
   const find=document.createElement("button");
   find.className="btn btn-ghost";
   find.textContent="Find wash times";
@@ -24,6 +42,7 @@ export function createWashOptions(){
   const status=document.createElement("p");
   status.className="hint";
   status.setAttribute("role","status");
+  if(profile)status.textContent="Home Energy settings loaded. Check them before finding wash times.";
   const connect=document.createElement("a");
   connect.href="/api/auth/google/calendar-start";
   connect.textContent="Connect Google Calendar for invites";
@@ -33,7 +52,7 @@ export function createWashOptions(){
     results.replaceChildren();
     find.disabled=true;
     status.textContent="Checking SE4 prices…";
-    const inputs={minutes:Number(minutes.value),kwh:Number(kwh.value)};
+    const inputs={minutes:Number(minutes.value),kwh:Number(kwh.value),extra:Number(extra.value),hours:Number(hours.value)};
     try{
       const response=await fetch("/api/wash-options?"+new URLSearchParams(inputs),{cache:"no-store"});
       const data=await response.json();
@@ -42,7 +61,7 @@ export function createWashOptions(){
         !data.todayAvailable?"Today’s prices are unavailable.":"",
         !data.tomorrowAvailable?"Tomorrow’s complete prices are unavailable. Try again after your feed updates.":"",
         !data.best?"No full cycle fits in the available prices.":"",
-        data.best?"Estimated spot cost only. Grid charges, taxes and supplier fees are excluded.":""
+        data.best?(inputs.extra?"Estimate includes VAT on spot and your entered per-kWh charges.":"Estimate includes VAT on spot. Add any separate per-kWh charges for a fuller estimate."):""
       ].filter(Boolean).join(" ");
       if(!data.best)return;
       const invite=document.createElement("form");
@@ -56,7 +75,7 @@ export function createWashOptions(){
         if(!option)continue;
         const row=document.createElement("p");
         const end=option.endDate===option.date?option.endTime:option.endDate+" "+option.endTime;
-        row.textContent=name+" · "+option.date+" "+option.time+"–"+end+" · "+currency.format(option.spotCost);
+        row.textContent=name+" · "+option.date+" "+option.time+"–"+end+" · "+currency.format(option.estimatedCost);
         const send=document.createElement("button");
         send.type="submit";
         send.className="btn btn-ghost";
