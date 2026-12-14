@@ -1,4 +1,4 @@
-import {active,due,needsAttention} from "./renewal-window.js";
+import {active,due,needsAttention,reminderDateLabel} from "./renewal-window.js";
 import {addPhonePushControls} from "./phone-push.js?v=5";
 import {createWashOptions} from "./wash-options.js?v=11";
 
@@ -17,7 +17,7 @@ export function summary(data,today){
   for(const r of data.renewals||[]){
     if(!active(r))continue;
     const open=()=>data.openRenewal(r.id);
-    if(needsAttention(r,today)) deadlines.push({date:due(r),title:r.name,type:r.cancellation_deadline?"Cancel by":"Renewal",open});
+    if(needsAttention(r,today)) deadlines.push({date:due(r),title:r.name,type:r.cancellation_deadline?"Cancel by":reminderDateLabel(r),open});
     const days=(Date.parse(r.renewal_date)-Date.parse(today))/86400000;
     if(days>=0 && days<30){
       upcoming.push({date:r.renewal_date,title:r.name,cost:r.cost_ore,open});
@@ -53,7 +53,7 @@ export function weeklyDeadlines(data,today){
   for(const renewal of data.renewals||[]){
     const date=due(renewal);
     if(active(renewal) && inWeek(date))
-      rows.push({date,title:renewal.name,type:renewal.cancellation_deadline?"Cancel by":"Renewal",open:()=>data.openRenewal(renewal.id)});
+      rows.push({date,title:renewal.name,type:renewal.cancellation_deadline?"Cancel by":reminderDateLabel(renewal),open:()=>data.openRenewal(renewal.id)});
   }
   return rows.sort(byDate);
 }

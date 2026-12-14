@@ -18,3 +18,17 @@
 
 #view-renewals .renew-actions .btn{white-space:normal;overflow-wrap:normal;word-break:normal;min-width:0;flex:0 1 auto}
 @media(max-width:600px){#view-renewals .renew-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}#view-renewals .renew-actions .btn{width:100%;min-height:44px;padding:8px 10px}#view-renewals .renew-head{align-items:flex-start}#view-renewals .renew-card{overflow-wrap:break-word}}
+
+.renew-decision{width:min(480px,calc(100% - 24px));max-height:85vh;overflow:auto;box-sizing:border-box;padding:20px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink);overflow-wrap:anywhere}
+.renew-decision::backdrop{background:rgb(0 0 0 / 55%)}
+.renew-decision form{display:grid;gap:8px}
+.renew-decision :is(h3,h4,p,ul){margin:0}
+.renew-decision .renew-decision-name{font-weight:600}
+.renew-decision h4{margin-top:8px}
+.renew-decision :is(p,ul):empty{display:none}
+.renew-decision ul{padding-inline-start:20px}
+.renew-decision a{color:var(--accent)}
+.renew-decision label{display:grid;gap:4px;margin-top:8px;font-size:.88rem}
+.renew-decision input{box-sizing:border-box;width:100%;min-width:0;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink);font:inherit}
+.renew-decision .renew-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.renew-decision .renew-warning{color:var(--danger)}

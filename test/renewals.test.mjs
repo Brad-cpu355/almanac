@@ -72,6 +72,25 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
  assert.equal((await call(a,"/"+aid+"/decision","POST",{action:"cancelled",expected_updated_at:next.updated_at})).status,200);
  assert.equal((await list(a)).find(r=>r.id===aid).status,"cancelled");
 
+ await t.test("inspection decisions require an explicit later deadline even on legacy recurring records",async()=>{
+   const id=await create(a,{...record,category:"Vehicle",name:"Vehicle inspection — QCV63X"});
+   const get=async()=>(await list(a)).find(r=>r.id===id);
+   const old=await get();
+   const advance=body=>call(a,"/"+id+"/decision","POST",{action:"renewed",expected_updated_at:old.updated_at,...body});
+   const missing=await advance({});
+   assert.equal(missing.status,400);
+   assert.match((await missing.json()).error,/official inspection deadline/);
+   assert.equal((await advance({renewal_date:old.renewal_date})).status,400);
+   assert.deepEqual(await get(),old);
+   const history=async()=>(await (await call(a,"/"+id+"/history")).json()).history;
+   assert.deepEqual(await history(),[]);
+   assert.equal((await advance({renewal_date:"2028-07-31",cost_ore:85000})).status,200);
+   assert.equal((await advance({renewal_date:"2029-07-31"})).status,409);
+   assert.equal((await get()).renewal_date,"2028-07-31");
+   assert.equal((await get()).cost_ore,85000);
+   assert.deepEqual((await history()).map(h=>h.previous_renewal_date),[old.renewal_date]);
+ });
+
  await t.test("vehicle identity survives edits and document updates preserve history",async()=>{
    function document(reg){
      const id=crypto.randomUUID();
@@ -85,6 +104,7 @@ test("renewals enforce two-account privacy and owner-only mutations",async t=>{
    const get=async()=> (await list(a)).find(r=>r.id===id);
    assert.equal((await get()).vehicle_registration,"ABC123");
    assert.equal((await call(a,"/"+id,"PUT",{...record,name:"Renamed"})).status,200);
+   assert.equal((await call(a,"/"+id+"/decision","POST",{action:"renewed",expected_updated_at:(await get()).updated_at})).status,400);
    const find=async(kind,document_id=second)=>(await (await call(a,"/vehicle-match","POST",{kind,document_id})).json()).matches;
    assert.deepEqual((await find("inspection")).map(r=>r.id),[id]);
    assert.equal((await call(a,"","POST",{...body,document_id:second,renewal_date:"2028-01-31"})).status,409);
