@@ -141,6 +141,35 @@ export function renderHome(root,data){
   const week=[...events,...weeklyDeadlines(data,today)].sort(byDate);
   for(const item of week)line(weekly,dateLabel(item.date)+" · "+(item.type||data.formatTime(item.time)||"All day"),item.title,item.open);
   if(!week.length)note(weekly,"No upcoming events or deadlines in the data available right now.");
+  const existingEmailPreview=root.querySelector("#weekly-email-preview");
+  if(existingEmailPreview) weekly.append(existingEmailPreview);
+  else {
+    const emailPreview=node("div");
+    emailPreview.id="weekly-email-preview";
+    const message=node("p",null,"hint");
+    message.setAttribute("role","status");
+    const content=node("pre");
+    content.style.whiteSpace="pre-wrap";
+    content.hidden=true;
+    const preview=button("Preview weekly email",async()=>{
+      preview.disabled=true;
+      message.textContent="Loading email preview…";
+      try{
+        const response=await fetch("/api/weekly-roundup",{cache:"no-store"});
+        if(!response.ok)throw new Error("Could not load the weekly email preview.");
+        const data=await response.json();
+        content.textContent=data.text;
+        content.hidden=false;
+        message.textContent=data.sending?"Scheduled for Sundays at 18:00 Stockholm time.":"Delivery is awaiting email sender setup.";
+      }catch(error){
+        message.textContent=error.message;
+      }finally{
+        preview.disabled=false;
+      }
+    },"btn btn-ghost");
+    emailPreview.append(preview,message,content);
+    weekly.append(emailPreview);
+  }
 
   const attention=panel("Needs attention",incomplete.length?"—":deadlines.length,"Tasks, school & renewals","Agenda","agenda");
   if(incomplete.length)note(attention,"Waiting for "+incomplete.join(", ")+".");

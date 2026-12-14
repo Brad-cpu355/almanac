@@ -42,7 +42,7 @@ max_batch_timeout = 1
 max_retries = 3
 
 [triggers]
-crons = ["* * * * *"]
+crons = ["* * * * *", "0 16,17 * * SUN"]
 
 # No production cron triggers or service bindings.
 # Configure a dedicated Access-protected hostname before deployment.

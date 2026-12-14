@@ -6,6 +6,7 @@ import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueu
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
 import { handlePhonePush } from "./phone-push.js";
+import { previewWeeklyRoundup, roundupCron, runWeeklyRoundup } from "./weekly-roundup.js";
 
 /**
  * Almanac worker.
@@ -30,6 +31,7 @@ export default {
     await consumeVaultJobs(batch, env);
   },
   async scheduled(event, env) {
+    if (event.cron === roundupCron) return runWeeklyRoundup(env,event.scheduledTime,rowToEvent);
     if (event.cron === "* * * * *") {
       if (env.VAULT_QUEUE) await recoverVaultJobs(env);
       return;
@@ -67,6 +69,7 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       try {
         if (url.pathname === "/api/phone-push") return await handlePhonePush(request,env,url);
+        if (url.pathname === "/api/weekly-roundup") return await previewWeeklyRoundup(request,env,rowToEvent);
         return await handleApi(request, env, url);
       } catch (err) {
         if (err instanceof ValidationError) {
