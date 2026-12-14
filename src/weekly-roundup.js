@@ -1,8 +1,7 @@
 import { verifiedAccessEmail } from "./budget-access.js";
 
-export const roundupCron="0 16,17 * * SUN";
 const stockholm=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"});
-const stockholmHour=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",hour:"2-digit",hourCycle:"h23"});
+const stockholmTime=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const dayMs=86400000;
 const offset=(date,days)=>new Date(Date.parse(date)+days*dayMs).toISOString().slice(0,10);
 
@@ -66,7 +65,8 @@ function recipient(env){
 
 export async function runWeeklyRoundup(env,time,mapEvent){
   const to=recipient(env);
-  if(stockholmHour.format(time)!=="18" || !to || !env.ROUNDUP_FROM_EMAIL || !env.RESEND_API_KEY)return;
+  if(!to || !env.ROUNDUP_FROM_EMAIL || !env.RESEND_API_KEY)return;
+  if(stockholmTime.format(time)!=="18:00" || new Date(stockholm.format(time)).getUTCDay()!==0)return;
   const {subject,text,today}=await buildRoundup(env.DB,to,time,mapEvent);
   const base=env.VAULT_DEVELOPMENT==="true"?"https://almanac-dev.brad11man.workers.dev/":"https://almanac.brad11man.workers.dev/";
   const response=await fetch("https://api.resend.com/emails",{

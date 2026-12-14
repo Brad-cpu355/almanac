@@ -6,7 +6,7 @@ import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueu
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
 import { handlePhonePush } from "./phone-push.js";
-import { previewWeeklyRoundup, roundupCron, runWeeklyRoundup } from "./weekly-roundup.js";
+import { previewWeeklyRoundup, runWeeklyRoundup } from "./weekly-roundup.js";
 
 /**
  * Almanac worker.
@@ -31,9 +31,11 @@ export default {
     await consumeVaultJobs(batch, env);
   },
   async scheduled(event, env) {
-    if (event.cron === roundupCron) return runWeeklyRoundup(env,event.scheduledTime,rowToEvent);
     if (event.cron === "* * * * *") {
-      if (env.VAULT_QUEUE) await recoverVaultJobs(env);
+      await Promise.all([
+        env.VAULT_QUEUE && recoverVaultJobs(env),
+        runWeeklyRoundup(env,event.scheduledTime,rowToEvent)
+      ]);
       return;
     }
     const hour = stockholmHour.format(event.scheduledTime);
