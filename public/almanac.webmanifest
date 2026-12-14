@@ -1,0 +1,10 @@
+{
+  "id": "/",
+  "name": "Almanac",
+  "short_name": "Almanac",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111925",
+  "theme_color": "#111925"
+}

@@ -5,6 +5,8 @@ import { handleVault, vaultAccess } from "./vault.js";
 import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueueVault } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
+import { handlePhonePush } from "./phone-push.js";
+import { previewWeeklyRoundup, runWeeklyRoundup } from "./weekly-roundup.js";
 
 /**
  * Almanac worker.
@@ -30,7 +32,10 @@ export default {
   },
   async scheduled(event, env) {
     if (event.cron === "* * * * *") {
-      if (env.VAULT_QUEUE) await recoverVaultJobs(env);
+      await Promise.all([
+        env.VAULT_QUEUE && recoverVaultJobs(env),
+        runWeeklyRoundup(env,event.scheduledTime,rowToEvent)
+      ]);
       return;
     }
     const hour = stockholmHour.format(event.scheduledTime);
@@ -65,6 +70,8 @@ export default {
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
       try {
+        if (url.pathname === "/api/phone-push") return await handlePhonePush(request,env,url);
+        if (url.pathname === "/api/weekly-roundup") return await previewWeeklyRoundup(request,env,rowToEvent);
         return await handleApi(request, env, url);
       } catch (err) {
         if (err instanceof ValidationError) {

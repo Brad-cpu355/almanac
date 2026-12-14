@@ -623,7 +623,8 @@
 <link rel="stylesheet" href="/renewals.css">
 <link rel="stylesheet" href="/personal-allowance.css">
 <link rel="stylesheet" href="./vault.css?v=simple-vault-1">
-<link rel="stylesheet" href="./home.css?v=1">
+<link rel="stylesheet" href="./home.css?v=2">
+<link rel="manifest" href="./almanac.webmanifest">
 <link rel="stylesheet" href="./household.css?v=1">
 <link rel="stylesheet" href="./global-search.css?v=1">
 <link rel="stylesheet" href="./navigation.css?v=1">
@@ -1522,7 +1523,7 @@
       openShopping:add=>{document.getElementById("shoppingJump").click();if(add)listItemInput.focus();else document.getElementById("listName").scrollIntoView({block:"center"});}
     });
   }
-  import("./home.js?v=2").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
+  import("./home.js?v=10").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
     document.getElementById("view-home").textContent="Home could not load. Refresh or open Agenda.";
   });
   const navGroups={calendar:["agenda","week","month","year"],family:["school","personal"],finances:["renewals","bills","allowance"]};
