@@ -7,6 +7,12 @@ export function washPushDue(timestamp){
   return clock>="13:30" && clock<="22:00" && Number(clock.slice(-2))%15===0;
 }
 
+export function washSpotRange(slots){
+  if(!slots?.length)return null;
+  const rates=slots.map(({rate})=>rate);
+  return {low:Math.min(...rates)*1.25,high:Math.max(...rates)*1.25};
+}
+
 export function rankWashOptions(slots,{now,minutes,kwh,deadline=Infinity,extra=0}){
   const duration=minutes*60000;
   const candidates=[];

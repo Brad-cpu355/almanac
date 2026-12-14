@@ -1,6 +1,6 @@
 import {active,due,needsAttention,reminderDateLabel} from "./renewal-window.js";
 import {addPhonePushControls} from "./phone-push.js?v=5";
-import {createWashOptions} from "./wash-options.js?v=7";
+import {createWashOptions} from "./wash-options.js?v=11";
 
 const byDate=(a,b)=>a.date.localeCompare(b.date)||(a.time||"").localeCompare(b.time||"");
 export function summary(data,today){

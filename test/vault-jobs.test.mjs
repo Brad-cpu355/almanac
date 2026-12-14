@@ -401,6 +401,50 @@ test("category migration preserves document records, search chunks, and cascadin
   assert.equal(sql.prepare("SELECT COUNT(*) AS count FROM vault_chunks").get().count,0);
 });
 
+test("Computers & Tech migration retains document data and links and supports AI categorization", async t => {
+  const {sql,env,doc,consume}=setup(t);
+  const migrate=name=>sql.exec(readFileSync(new URL("../migrations/vault/"+name+".sql",import.meta.url),"utf8"));
+  sql.exec("PRAGMA foreign_keys=ON");
+  migrate("0011_financial_renewals");
+  migrate("0012_renewal_documents");
+  migrate("0014_vehicle_identity");
+  migrate("0017_household_assets");
+  sql.exec(`
+    INSERT INTO renewals(id,owner_email,name,renewal_date,created_at,updated_at)
+    VALUES('renewal','test@example.com','Warranty','2027-01-01',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP);
+    INSERT INTO household_assets(id,owner_email,kind,name)
+    VALUES('computer','test@example.com','Appliance','Desktop PC');
+    UPDATE vault_documents SET category='Health & Medical', processing_attempts=1,
+      ai_processing_enabled=0, pdf_ocr_pages='["Page text"]';
+  `);
+  sql.prepare("INSERT INTO vault_chunks VALUES (?,?,?,?,?)").run(id+":0",id,"Saved page text",0,3);
+  sql.prepare("INSERT INTO renewal_documents VALUES (?,?,?)").run("renewal",id,"2026-01-01");
+  sql.prepare("INSERT INTO asset_documents VALUES (?,?)").run("computer",id);
+
+  const linkedTables=["vault_chunks","renewal_documents","asset_documents"];
+  const readRows=table=>sql.prepare("SELECT * FROM "+table).all();
+  const original=doc();
+  const originalLinks=linkedTables.map(readRows);
+  migrate("0018_computers_and_tech_category");
+  assert.deepEqual(doc(),original);
+  assert.deepEqual(linkedTables.map(readRows),originalLinks);
+  assert.deepEqual(sql.prepare("PRAGMA foreign_key_check").all(),[]);
+  assert.throws(()=>sql.exec("UPDATE vault_documents SET category='Invalid'"),/CHECK constraint failed/);
+
+  sql.exec("UPDATE vault_documents SET ai_processing_enabled=1");
+  const run=env.AI.run;
+  env.AI.run=(model,input)=>{
+    if(input.text)return run(model,input);
+    assert.match(input.messages[0].content,/Computers & Tech/);
+    return {response:'{"title":"PC specifications","category":"Computers & Tech"}'};
+  };
+  await consume();
+  assert.equal(doc().status,"ready");
+  assert.equal(doc().category,"Computers & Tech");
+  sql.prepare("DELETE FROM vault_documents WHERE id=?").run(id);
+  assert.deepEqual(linkedTables.map(readRows),[[],[],[]]);
+});
+
 test("Vault indexes a book screenshot and assigns the Books category", async t => {
   const {env,sql,vectors,consume,doc} = setup(t);
   sql.exec("UPDATE vault_documents SET file_type='image/png', original_filename='screenshot.png'");

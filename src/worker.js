@@ -2,12 +2,14 @@ import { handleRenewals } from "./renewals.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 import { allowancePath, handlePersonalAllowance } from "./personal-allowance.js";
 import { handleVault, vaultAccess } from "./vault.js";
+import { vaultCategories } from "./vault-categories.js";
 import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueueVault } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
 import { ensureWashPush, handlePhonePush, inspectPushEndpoint, sendPhonePush } from "./phone-push.js";
 import { previewWeeklyRoundup, runWeeklyRoundup } from "./weekly-roundup.js";
-import { rankWashOptions, washPushDue } from "./wash-options.js";
+import { rankWashOptions, washPushDue, washSpotRange } from "./wash-options.js";
+import { energySettings } from "./energy-settings.js";
 
 /**
  * Almanac worker.
@@ -330,6 +332,10 @@ function googleImport(request, env, url, action, type) {
 
 async function handleApi(request, env, url) {
   if (url.pathname === "/api/wash-options") return washOptions(request,env,url);
+  if (url.pathname === "/api/energy-settings") {
+    const owner=await vaultAccess(request,env);
+    return typeof owner==="string" ? energySettings(request,env.DB,owner) : owner;
+  }
   if (url.pathname === "/api/wash-schedule") return washScheduleSettings(request, env, url);
   if(request.method === "GET" && url.pathname === "/api/photonlog-forecast")
     return readPhotonLogForecast(env);
@@ -890,7 +896,7 @@ async function checkVaultGmail(request, env, url) {
     const {messageId,partId,category,processAI=true} = await request.json();
     if(typeof processAI !== 'boolean') return reply({error:'Invalid processing preference'},400);
     const importing = url.pathname.endsWith('/import');
-    if (importing && category != null && category !== '' && !new Set(['Renovation & House','Kids & School','Car','Dog','Insurance & Finance','Books','Health & Medical','Other']).has(category)) return reply({error:'Invalid category'},400);
+    if (importing && category != null && category !== '' && !vaultCategories.includes(category)) return reply({error:'Invalid category'},400);
     if (typeof messageId !== "string" || !/^[a-f0-9]{1,64}$/i.test(messageId) || typeof partId !== "string" || !/^[0-9.]{0,80}$/.test(partId)) return reply({error:"Invalid attachment reference"},400);
     const token = await gmailAccessToken(env);
     const message = await gmailRequest(token,"messages/"+encodeURIComponent(messageId)+"?format=full");
@@ -1819,6 +1825,9 @@ async function washOptions(request,env,url){
   const day=washDay.format(now);
   const tomorrow=inviteDatePlus(day,1);
   const prices=await Promise.allSettled([washPrices(day),washPrices(tomorrow)]);
+  const priceRanges={today:washSpotRange(prices[0].value),tomorrow:washSpotRange(prices[1].value)};
+  if(request.method==="GET" && input.prices==="1")
+    return Response.json({priceRanges},{headers:{"Cache-Control":"no-store"}});
   const target=input?.day;
   if(target && target!==day && target!==tomorrow)return json({error:"This wash alert is for a past or unavailable day. Open Home to find new times."},400);
   const available=target===day?prices.slice(0,1):target===tomorrow?prices.slice(1):prices;
@@ -1830,7 +1839,7 @@ async function washOptions(request,env,url){
     endDate:washDay.format(option.end),endTime:washClock.format(option.end)};
   if(request.method==="GET")return Response.json({
     best:describe(best),fallback:describe(fallback),todayAvailable:prices[0].status==="fulfilled",
-    tomorrowAvailable:prices[1].status==="fulfilled"
+    tomorrowAvailable:prices[1].status==="fulfilled",priceRanges
   },{headers:{"Cache-Control":"no-store"}});
   const option=[best,fallback].find(choice=>choice && choice.start===input?.start);
   if(!option)return json({error:"That option has changed. Find wash times again before inviting."},409);
