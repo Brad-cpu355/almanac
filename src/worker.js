@@ -5,9 +5,9 @@ import { handleVault, vaultAccess } from "./vault.js";
 import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueueVault } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
-import { handlePhonePush } from "./phone-push.js";
+import { ensureWashPush, handlePhonePush, inspectPushEndpoint, sendPhonePush } from "./phone-push.js";
 import { previewWeeklyRoundup, runWeeklyRoundup } from "./weekly-roundup.js";
-import { rankWashOptions } from "./wash-options.js";
+import { rankWashOptions, washPushDue } from "./wash-options.js";
 
 /**
  * Almanac worker.
@@ -35,7 +35,8 @@ export default {
     if (event.cron === "* * * * *") {
       await Promise.all([
         env.VAULT_QUEUE && recoverVaultJobs(env),
-        runWeeklyRoundup(env,event.scheduledTime,rowToEvent)
+        runWeeklyRoundup(env,event.scheduledTime,rowToEvent),
+        runWashPush(env,event.scheduledTime)
       ]);
       return;
     }
@@ -1739,6 +1740,47 @@ async function washPrices(day) {
   return slots;
 }
 
+async function runWashPush(env,time){
+  if(env.VAULT_DEVELOPMENT!=="true" || !washPushDue(time))return;
+  const day=inviteDatePlus(washDay.format(time),1);
+  const owner=env.VAULT_ALLOWED_EMAILS?.trim().toLowerCase();
+  if(!owner)return;
+  await ensureWashPush(env.DB);
+  const pending=env.DB.prepare(`SELECT * FROM wash_push_devices WHERE owner=? AND
+    delivery_day IS NOT ? AND claim_until<=? LIMIT 20`);
+  const {results}=await pending.bind(owner,day,time).all();
+  if(!results.length)return;
+  let slots;
+  try { slots=await washPrices(day); }
+  catch { return; } // Try again on the next quarter-hour if the feed is late.
+  const origin="https://almanac-dev.brad11man.workers.dev";
+  const money=new Intl.NumberFormat("sv-SE",{style:"currency",currency:"SEK"});
+  const short=option=>washClock.format(option.start)+"–"+washClock.format(option.end)+
+    (washDay.format(option.end)!==day?" (+1 day)":"")+" · "+money.format(option.estimatedCost);
+  const claimUntil=time+14*60000;
+  for(const device of results){
+    const profile=JSON.parse(device.profile_json);
+    const {best,fallback}=rankWashOptions(slots,{...profile,now:slots[0].start});
+    if(!best)continue;
+    const claimed=await env.DB.prepare(`UPDATE wash_push_devices SET claim_until=? WHERE endpoint=?
+      AND owner=? AND delivery_day IS NOT ? AND claim_until<=?`)
+      .bind(claimUntil,device.endpoint,owner,day,time).run();
+    if(!claimed.meta.changes)continue;
+    const {endpoint}=inspectPushEndpoint(device.endpoint);
+    if(!endpoint)continue;
+    const message={kind:"wash",day,body:"Cheapest "+short(best)+
+      (fallback?"\nDaytime fallback "+short(fallback):"\nNo separate daytime fallback fits.")};
+    const response=await sendPhonePush(env,origin,endpoint,JSON.parse(device.keys_json),message,3600);
+    if(response.ok){
+      await env.DB.prepare("UPDATE wash_push_devices SET delivery_day=?,claim_until=0 WHERE endpoint=? AND claim_until=?")
+        .bind(day,device.endpoint,claimUntil).run();
+    }else if((await response.json()).expired){
+      await env.DB.prepare("DELETE FROM wash_push_devices WHERE endpoint=? AND claim_until=?")
+        .bind(device.endpoint,claimUntil).run();
+    }
+  }
+}
+
 async function washOptions(request,env,url){
   if(!gmailAllowedOrigin(url))return json({error:"Not found"},404);
   if(typeof await vaultAccess(request,env)!=="string")return json({error:"Forbidden"},403);
@@ -1761,9 +1803,13 @@ async function washOptions(request,env,url){
   const day=washDay.format(now);
   const tomorrow=inviteDatePlus(day,1);
   const prices=await Promise.allSettled([washPrices(day),washPrices(tomorrow)]);
-  const slots=prices.flatMap(item=>item.status==="fulfilled"?item.value:[]);
+  const target=input?.day;
+  if(target && target!==day && target!==tomorrow)return json({error:"This wash alert is for a past or unavailable day. Open Home to find new times."},400);
+  const available=target===day?prices.slice(0,1):target===tomorrow?prices.slice(1):prices;
+  const slots=available.flatMap(item=>item.status==="fulfilled"?item.value:[]);
   if(!slots.length)return json({error:"SE4 prices are currently unavailable."},503);
-  const {best,fallback}=rankWashOptions(slots,{now:Math.max(now,earliest),minutes,kwh,extra,deadline:now+hours*3600000});
+  const {best,fallback}=rankWashOptions(slots,{now:Math.max(now,earliest),minutes,kwh,extra,
+    deadline:target?Infinity:now+hours*3600000});
   const describe=option=>option && {...option,date:washDay.format(option.start),time:washClock.format(option.start),
     endDate:washDay.format(option.end),endTime:washClock.format(option.end)};
   if(request.method==="GET")return Response.json({

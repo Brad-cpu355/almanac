@@ -1,10 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {rankWashOptions} from "../src/wash-options.js";
+import {rankWashOptions,washPushDue} from "../src/wash-options.js";
 import {homeEnergyProfile} from "../public/wash-options.js";
 
 const start=Date.parse("2026-12-14T07:00:00+01:00");
 const quarter=900000;
+
+test("wash price checks run on local quarter hours after 13:30 in both seasons",()=>{
+  assert.equal(washPushDue(Date.parse("2026-12-14T12:29:00Z")),false);
+  assert.equal(washPushDue(Date.parse("2026-12-14T12:30:00Z")),true);
+  assert.equal(washPushDue(Date.parse("2026-07-14T11:30:00Z")),true);
+  assert.equal(washPushDue(Date.parse("2026-07-14T11:31:00Z")),false);
+  assert.equal(washPushDue(Date.parse("2026-07-14T20:15:00Z")),false);
+});
 function slots(rates){
   return rates.map((rate,i)=>({start:start+i*quarter,end:start+(i+1)*quarter,rate}));
 }
