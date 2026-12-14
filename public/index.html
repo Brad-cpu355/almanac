@@ -698,7 +698,7 @@
         <button type="button" data-view="vault">Vault</button>
 <button type="button" data-view="renewals" class="review-tab"><span>Renewals</span><span id="renewBadge" class="review-badge" hidden></span></button>
       </div>
-      <div class="quick-add">
+      <div class="quick-add" hidden>
         <button type="button" class="btn btn-primary" id="addBtn" aria-expanded="false" aria-controls="quickAddOptions">+ Add event/Task</button>
         <div class="quick-add-options" id="quickAddOptions" hidden>
           <button type="button" class="btn btn-ghost" id="quickAddEvent">Add event</button>
@@ -1510,6 +1510,7 @@
   function setView(v){
     if(v !== "lists" && UI.view === "lists") forgetListUnlock();
     UI.view = v; saveUI();
+    el.addBtn.parentElement.hidden = v==="home";
     const home=document.getElementById("view-home");
     home.classList.toggle("active",v==="home");
     if(v==="home"){renderHome();window.refreshRenewals?.();}else home.replaceChildren();
