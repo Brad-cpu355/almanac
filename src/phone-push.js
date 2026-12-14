@@ -52,7 +52,8 @@ export function inspectPushEndpoint(value) {
     const url = new URL(value);
     const allowed = ["fcm.googleapis.com","updates.push.services.mozilla.com"];
     const host=url.hostname.replace(/\.$/,"");
-    const provider=allowed.includes(host) || host==="push.apple.com" || host.endsWith(".push.apple.com");
+    const provider=allowed.includes(host) || host==="push.apple.com" ||
+      host.endsWith(".push.apple.com") || host.endsWith(".notify.windows.com");
     if(!provider){
       const label=/^[a-z0-9.-]{1,253}$/i.test(host)?host:"unrecognised hostname";
       return {error:"Unsupported push provider ("+label+")."};
@@ -88,10 +89,13 @@ export async function handlePhonePush(request,env,url) {
   try { payload=await encryptTest(body.keys); }
   catch { return reply({error:"Invalid phone subscription keys. Reload Almanac and try again."},400); }
   const response = await fetch(endpoint,{
-    method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
+    method:"POST",redirect:"manual",signal:AbortSignal.timeout(10000),
     headers:{TTL:"60","Content-Encoding":"aes128gcm","Content-Type":"application/octet-stream",Authorization:"vapid t="+token+"."+sig+", k="+public_key},
     body:payload
-  }).catch(()=>null);
+  }).catch(error=>{
+    console.warn("Web Push request failed",endpoint.hostname,error.name);
+    return null;
+  });
   if(!response?.ok){
     const detail=await response?.json().catch(()=>null);
     const reason=typeof detail?.reason==="string" && /^[A-Za-z0-9_]{1,60}$/.test(detail.reason) ? " "+detail.reason : "";
