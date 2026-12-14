@@ -28,13 +28,22 @@ export function addPhonePushControls(panel){
         throw new Error("Allow Almanac notifications in your phone or browser settings.");
       }
       const {publicKey}=await pushConfig();
-      const worker=await navigator.serviceWorker.register("/phone-push-sw.js");
-      await navigator.serviceWorker.ready;
+      await navigator.serviceWorker.register("/phone-push-sw.js");
+      const worker=await navigator.serviceWorker.ready;
+      const key=Uint8Array.from(atob(publicKey.replace(/-/g,"+").replace(/_/g,"/")),character=>character.charCodeAt(0));
       const subscription=await worker.pushManager.getSubscription() ||
-        await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKey});
+        await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+      const serializeKey=name=>{
+        const value=subscription.getKey(name);
+        if(!value) throw new Error("The phone did not provide notification encryption keys.");
+        return btoa(String.fromCharCode(...new Uint8Array(value)));
+      };
       const result=await fetch("/api/phone-push",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify(subscription.toJSON())
+        body:JSON.stringify({
+          endpoint:subscription.endpoint,
+          keys:{p256dh:serializeKey("p256dh"),auth:serializeKey("auth")}
+        })
       });
       const outcome=await result.json();
       if(outcome.expired){

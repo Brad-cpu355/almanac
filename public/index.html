@@ -1523,7 +1523,7 @@
       openShopping:add=>{document.getElementById("shoppingJump").click();if(add)listItemInput.focus();else document.getElementById("listName").scrollIntoView({block:"center"});}
     });
   }
-  import("./home.js?v=6").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
+  import("./home.js?v=7").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
     document.getElementById("view-home").textContent="Home could not load. Refresh or open Agenda.";
   });
   const navGroups={calendar:["agenda","week","month","year"],family:["school","personal"],finances:["renewals","bills","allowance"]};

@@ -49,9 +49,9 @@ export function pushEndpoint(value) {
   if(typeof value !== "string" || value.length > 2048) return null;
   try {
     const url = new URL(value);
-    const allowed = ["fcm.googleapis.com","updates.push.services.mozilla.com","web.push.apple.com"];
+    const allowed = ["fcm.googleapis.com","updates.push.services.mozilla.com"];
     if(url.protocol !== "https:" || url.port || url.username || url.password || url.hash) return null;
-    if(!allowed.includes(url.hostname) && !url.hostname.endsWith(".web.push.apple.com")) return null;
+    if(!allowed.includes(url.hostname) && !url.hostname.endsWith(".push.apple.com")) return null;
     return url;
   } catch {
     return null;
@@ -69,7 +69,7 @@ export async function handlePhonePush(request,env,url) {
   let body;
   try { body = await request.json(); } catch { return reply({error:"Invalid request"},400); }
   const endpoint = pushEndpoint(body?.endpoint);
-  if(!endpoint) return reply({error:"Unsupported push subscription"},400);
+  if(!endpoint) return reply({error:body?.endpoint?"This phone’s push provider is unsupported.":"The phone did not provide a push address. Try sending again."},400);
   const {public_key,private_jwk} = await keys(env.DB);
   const key = await crypto.subtle.importKey("jwk",JSON.parse(private_jwk),{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
   const claims = {aud:endpoint.origin,exp:Math.floor(Date.now()/1000)+3600,sub:url.origin};
