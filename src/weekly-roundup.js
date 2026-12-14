@@ -4,6 +4,7 @@ const stockholm=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",yea
 const stockholmTime=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",hour:"2-digit",minute:"2-digit",hourCycle:"h23"});
 const dayMs=86400000;
 const offset=(date,days)=>new Date(Date.parse(date)+days*dayMs).toISOString().slice(0,10);
+const escapeHtml=value=>String(value).replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 
 function occurs(event,date){
   if(date<event.date || event.skippedDates?.includes(date))return false;
@@ -46,17 +47,25 @@ export async function buildRoundup(db,email,timestamp,mapEvent){
   const deadlines=[...tasks.map(task=>({date:task.due_date,label:task.text})),...renewals.map(renewal=>({date:renewal.due_date,label:renewal.name}))]
     .sort((a,b)=>a.date.localeCompare(b.date));
   const line=item=>item.date+" · "+item.label.replace(/[\r\n]+/g," ");
-  const section=(title,rows)=>[title,...(rows.length?rows.slice(0,40).map(line):["None"]),...(rows.length>40?["Open Almanac to see the rest."]:[])];
+  const sections=[
+    ["Due or overdue",deadlines.filter(item=>item.date<=today)],
+    ["Coming up",deadlines.filter(item=>item.date>today)],
+    ["Calendar",calendar],
+  ].map(([title,rows])=>({title,items:rows.slice(0,40).map(line),more:rows.length>40}));
   const subject="Almanac weekly roundup · "+today+" to "+end;
-  const text=[
-    subject,"",
-    ...section("Due or overdue",deadlines.filter(item=>item.date<=today)),"",
-    ...section("Coming up",deadlines.filter(item=>item.date>today)),"",
-    ...section("Calendar",calendar),"",
-    "Gmail suggestions awaiting review",
-    "School: "+school[0].count+" · Personal: "+personal[0].count
-  ].join("\n");
-  return {subject,text,today};
+  const gmailTitle="Gmail suggestions awaiting review";
+  const gmailCount="School: "+school[0].count+" · Personal: "+personal[0].count;
+  const moreText="Open Almanac to see the rest.";
+  const text=[subject,...sections.map(({title,items,more})=>
+    [title,...(items.length?items:["None"]),...(more?[moreText]:[])].join("\n")),
+    gmailTitle+"\n"+gmailCount].join("\n\n");
+  const heading=title=>'<h2 style="margin:22px 0 6px;font-size:19px;line-height:1.35">'+escapeHtml(title)+'</h2>';
+  const html='<h1 style="margin:0 0 16px;font-size:24px;line-height:1.3">'+escapeHtml(subject)+'</h1>'+
+    sections.map(({title,items,more})=>heading(title)+(items.length
+      ? '<ul style="margin:0;padding-left:22px">'+items.map(item=>'<li>'+escapeHtml(item)+'</li>').join("")+'</ul>'
+      : '<p style="margin:0">None</p>')+(more?'<p>'+moreText+'</p>':"")).join("")+
+    heading(gmailTitle)+'<p style="margin:0">'+escapeHtml(gmailCount)+'</p>';
+  return {subject,text,html,today};
 }
 
 function recipient(env){
@@ -71,13 +80,18 @@ export async function runWeeklyRoundup(env,time,mapEvent){
 }
 
 async function sendRoundup(env,time,mapEvent,to,test=false){
-  const {subject,text,today}=await buildRoundup(env.DB,to,time,mapEvent);
+  const {subject,text,html,today}=await buildRoundup(env.DB,to,time,mapEvent);
   const base=env.VAULT_DEVELOPMENT==="true"?"https://almanac-dev.brad11man.workers.dev/":"https://almanac.brad11man.workers.dev/";
-  const key=test?"test-"+Math.floor(time/3600000):today;
+  const key=test?"test-html-"+Math.floor(time/3600000):today;
   const response=await fetch("https://api.resend.com/emails",{
     method:"POST",redirect:"manual",signal:AbortSignal.timeout(10000),
     headers:{Authorization:"Bearer "+env.RESEND_API_KEY,"Content-Type":"application/json","Idempotency-Key":"almanac-weekly-"+new URL(base).hostname+"-"+key},
-    body:JSON.stringify({from:env.ROUNDUP_FROM_EMAIL,to:[to],subject:test?"Test · "+subject:subject,text:text+"\n\nOpen Almanac\n"+base})
+    body:JSON.stringify({
+      from:env.ROUNDUP_FROM_EMAIL,to:[to],subject:test?"Test · "+subject:subject,
+      text:text+"\n\nOpen Almanac\n"+base,
+      html:'<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">'+html+
+        '<p style="margin-top:24px"><a href="'+escapeHtml(base)+'">Open Almanac</a></p></div>'
+    })
   });
   if(!response.ok)throw new Error("Weekly roundup email failed (HTTP "+response.status+")");
 }
@@ -101,6 +115,6 @@ export async function previewWeeklyRoundup(request,env,mapEvent){
   }
   if(request.method!=="GET")return new Response("Method not allowed",{status:405});
   const roundup=await buildRoundup(env.DB,email.toLowerCase(),Date.now(),mapEvent);
-  return Response.json({...roundup,sending},
+  return Response.json({text:roundup.text,sending},
     {headers:{"Cache-Control":"no-store"}});
 }

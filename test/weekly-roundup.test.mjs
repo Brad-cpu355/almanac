@@ -5,7 +5,7 @@ import {buildRoundup,runWeeklyRoundup} from "../src/weekly-roundup.js";
 test("roundup includes recurring events, overdue deadlines and Gmail counts",async()=>{
   const answers=[
     [{title:"Weekly practice",date:"2026-12-06",repeat:"weekly",skippedDates:["2026-12-13"]},
-     {title:"Appointment",date:"2026-12-14",time:"13:00"}],
+     {title:"Appointment <check-in>",date:"2026-12-14",time:"13:00"}],
     [{text:"Return form",due_date:"2026-12-12"}],
     [{name:"Insurance",due_date:"2026-12-19"}],
     [{count:2}],
@@ -25,6 +25,8 @@ test("roundup includes recurring events, overdue deadlines and Gmail counts",asy
   assert.match(result.text,/13:00 · Appointment/);
   assert.doesNotMatch(result.text,/Weekly practice/);
   assert.match(result.text,/School: 2 · Personal: 1/);
+  assert.match(result.html,/<h2[^>]*>Due or overdue<\/h2>/);
+  assert.match(result.html,/Appointment &lt;check-in&gt;/);
 });
 
 test("email stays disabled without sender configuration and ignores the other UTC slot",async()=>{
