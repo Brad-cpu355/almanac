@@ -11,7 +11,7 @@ function join(...parts){
   return result;
 }
 
-async function encryptTest(subscription){
+async function encryptPush(subscription,message){
   const receiver=decode(subscription.p256dh);
   const auth=decode(subscription.auth);
   if(receiver.length!==65 || auth.length!==16) throw new Error("Invalid subscription keys");
@@ -28,7 +28,7 @@ async function encryptTest(subscription){
   const aes=await hkdf(material,salt,utf8("Content-Encoding: aes128gcm\0"),128);
   const iv=await hkdf(material,salt,utf8("Content-Encoding: nonce\0"),96);
   const key=await crypto.subtle.importKey("raw",aes,"AES-GCM",false,["encrypt"]);
-  const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,join(utf8('{"test":true}'),Uint8Array.of(2)));
+  const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,join(utf8(JSON.stringify(message)),Uint8Array.of(2)));
   return join(salt,Uint8Array.of(0,0,16,0,senderKey.length),senderKey,new Uint8Array(encrypted));
 }
 const reply = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
@@ -68,8 +68,10 @@ export function inspectPushEndpoint(value) {
   }
 }
 
-export async function handlePhonePush(request,env,url) {
-  if(env.VAULT_DEVELOPMENT!=="true") return reply({error:"Not found"},404);
+export async function handlePhonePush(request,env,url,buildWashTest) {
+  const isDev=env.VAULT_DEVELOPMENT==="true";
+  const host=isDev?"almanac-dev.brad11man.workers.dev":"almanac.brad11man.workers.dev";
+  if(url.origin!=="https://"+host) return reply({error:"Not found"},404);
   const email = await verifiedAccessEmail(request,env.VAULT_ACCESS_ISSUER,env.VAULT_ACCESS_AUDIENCE);
   const allow = (env.VAULT_ALLOWED_EMAILS||"").toLowerCase().split(",").map(value=>value.trim());
   if(!email || !allow.includes(email.toLowerCase())) return reply({error:"Forbidden"},403);
@@ -79,19 +81,61 @@ export async function handlePhonePush(request,env,url) {
   if(request.headers.get("Origin") !== url.origin) return reply({error:"Forbidden"},403);
   let body;
   try { body = await request.json(); } catch { return reply({error:"Invalid request"},400); }
+  if(!isDev && !["enable-wash","disable-wash"].includes(body?.action)) return reply({error:"Not found"},404);
   const {endpoint,error}=inspectPushEndpoint(body?.endpoint);
   if(!endpoint) return reply({error},400);
+  if(body.action==="test-wash"){
+    if(!validWashPushProfile(body.profile))return reply({error:"Enter valid wash settings first."},400);
+    const message=await buildWashTest(body.profile);
+    if(!message)return reply({error:"No full wash fits the available complete SE4 price day."},409);
+    const response=await sendPhonePush(env,url.origin,endpoint,body.keys,message,120);
+    return response.ok?reply({accepted:true,day:message.day,body:message.body}):response;
+  }
+  if(body.action==="disable-wash"){
+    await ensureWashPush(env.DB);
+    await env.DB.prepare("DELETE FROM wash_push_devices WHERE endpoint=? AND owner=?").bind(endpoint.href,email).run();
+    return reply({enabled:false});
+  }
+  if(body.action==="enable-wash"){
+    const profile=body.profile;
+    if(!validWashPushProfile(profile))return reply({error:"Enter valid wash settings first."},400);
+    try { await encryptPush(body.keys,{test:true}); }
+    catch { return reply({error:"Invalid phone subscription keys."},400); }
+    await ensureWashPush(env.DB);
+    await env.DB.prepare(`INSERT INTO wash_push_devices (endpoint,owner,keys_json,profile_json)
+      VALUES (?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET keys_json=excluded.keys_json,profile_json=excluded.profile_json
+      WHERE owner=excluded.owner`)
+      .bind(endpoint.href,email,JSON.stringify(body.keys),JSON.stringify(profile)).run();
+    return reply({enabled:true});
+  }
+  return sendPhonePush(env,url.origin,endpoint,body.keys,{test:true},60);
+}
+
+export async function ensureWashPush(db){
+  await db.prepare(`CREATE TABLE IF NOT EXISTS wash_push_devices (
+    endpoint TEXT PRIMARY KEY, owner TEXT NOT NULL, keys_json TEXT NOT NULL, profile_json TEXT NOT NULL,
+    delivery_day TEXT, claim_until INTEGER NOT NULL DEFAULT 0
+  )`).run();
+}
+
+function validWashPushProfile(profile){
+  return profile && Number.isInteger(profile.minutes) && profile.minutes>=1 && profile.minutes<=1440 &&
+    Number.isFinite(profile.kwh) && profile.kwh>=0.01 && profile.kwh<=100 &&
+    Number.isFinite(profile.extra) && profile.extra>=0 && profile.extra<=100;
+}
+
+export async function sendPhonePush(env,origin,endpoint,subscription,message,ttl){
+  let payload;
+  try { payload=await encryptPush(subscription,message); }
+  catch { return reply({error:"Invalid phone subscription keys. Reload Almanac and try again."},400); }
   const {public_key,private_jwk} = await keys(env.DB);
   const key = await crypto.subtle.importKey("jwk",JSON.parse(private_jwk),{name:"ECDSA",namedCurve:"P-256"},false,["sign"]);
-  const claims = {aud:endpoint.origin,exp:Math.floor(Date.now()/1000)+3600,sub:url.origin};
+  const claims = {aud:endpoint.origin,exp:Math.floor(Date.now()/1000)+3600,sub:origin};
   const token = encodeJson({typ:"JWT",alg:"ES256"})+"."+encodeJson(claims);
   const sig = encode(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,new TextEncoder().encode(token)));
-  let payload;
-  try { payload=await encryptTest(body.keys); }
-  catch { return reply({error:"Invalid phone subscription keys. Reload Almanac and try again."},400); }
   const response = await fetch(endpoint,{
     method:"POST",redirect:"manual",signal:AbortSignal.timeout(10000),
-    headers:{TTL:"60","Content-Encoding":"aes128gcm","Content-Type":"application/octet-stream",Authorization:"vapid t="+token+"."+sig+", k="+public_key},
+    headers:{TTL:String(ttl),"Content-Encoding":"aes128gcm","Content-Type":"application/octet-stream",Authorization:"vapid t="+token+"."+sig+", k="+public_key},
     body:payload
   }).catch(error=>{
     console.warn("Web Push request failed",endpoint.hostname,error.name);

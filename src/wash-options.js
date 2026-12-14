@@ -2,6 +2,11 @@ const localClock=new Intl.DateTimeFormat("sv-SE",{
   timeZone:"Europe/Stockholm",hour:"2-digit",minute:"2-digit",hourCycle:"h23"
 });
 
+export function washPushDue(timestamp){
+  const clock=localClock.format(timestamp);
+  return clock>="13:30" && clock<="22:00" && Number(clock.slice(-2))%15===0;
+}
+
 export function rankWashOptions(slots,{now,minutes,kwh,deadline=Infinity,extra=0}){
   const duration=minutes*60000;
   const candidates=[];
