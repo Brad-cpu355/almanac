@@ -1,6 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {buildRoundup,runWeeklyRoundup} from "../src/weekly-roundup.js";
+import {buildRoundup,previewWeeklyRoundup,runWeeklyRoundup} from "../src/weekly-roundup.js";
+
+test("production rejects preview and test send requests",async()=>{
+  for(const method of ["GET","POST"]){
+    const request=new Request("https://almanac.example/api/weekly-roundup",{method});
+    assert.equal((await previewWeeklyRoundup(request,{})).status,404);
+  }
+});
 
 test("roundup includes recurring events, overdue deadlines and Gmail counts",async()=>{
   const answers=[

@@ -97,6 +97,7 @@ async function sendRoundup(env,time,mapEvent,to,test=false){
 }
 
 export async function previewWeeklyRoundup(request,env,mapEvent){
+  if(env.VAULT_DEVELOPMENT!=="true")return new Response("Not found",{status:404});
   const email=await verifiedAccessEmail(request,env.VAULT_ACCESS_ISSUER,env.VAULT_ACCESS_AUDIENCE);
   const owners=(env.VAULT_ALLOWED_EMAILS||"").toLowerCase().split(",").map(value=>value.trim());
   if(!email || !owners.includes(email.toLowerCase()))return new Response("Forbidden",{status:403});

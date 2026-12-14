@@ -131,9 +131,12 @@ export function renderHome(root,data){
   if(school>0)line(alerts,"School email",school+" to review",()=>data.openReview("school"));
   if(personal>0)line(alerts,"Personal email",personal+" to review",()=>data.openReview("personal"));
   if(!alertCount)note(alerts,"No alerts in the data available right now.");
-  const phoneControls=root.querySelector("#home-phone-push");
-  if(phoneControls) alerts.append(phoneControls);
-  else addPhonePushControls(alerts);
+  const isDev=location.hostname==="almanac-dev.brad11man.workers.dev";
+  if(isDev){
+    const phoneControls=root.querySelector("#home-phone-push");
+    if(phoneControls) alerts.append(phoneControls);
+    else addPhonePushControls(alerts);
+  }
 
   const weekly=disclosure("weekly","Weekly summary · "+dateLabel(today)+" to "+dateLabel(addDays(today,6)));
   for(const item of deadlines.filter(item=>item.date<=today))
@@ -142,8 +145,8 @@ export function renderHome(root,data){
   for(const item of week)line(weekly,dateLabel(item.date)+" · "+(item.type||data.formatTime(item.time)||"All day"),item.title,item.open);
   if(!week.length)note(weekly,"No upcoming events or deadlines in the data available right now.");
   const existingEmailPreview=root.querySelector("#weekly-email-preview");
-  if(existingEmailPreview) weekly.append(existingEmailPreview);
-  else {
+  if(isDev && existingEmailPreview) weekly.append(existingEmailPreview);
+  else if(isDev){
     const emailPreview=node("div");
     emailPreview.id="weekly-email-preview";
     const message=node("p",null,"hint");

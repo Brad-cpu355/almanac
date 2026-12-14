@@ -69,6 +69,7 @@ export function inspectPushEndpoint(value) {
 }
 
 export async function handlePhonePush(request,env,url) {
+  if(env.VAULT_DEVELOPMENT!=="true") return reply({error:"Not found"},404);
   const email = await verifiedAccessEmail(request,env.VAULT_ACCESS_ISSUER,env.VAULT_ACCESS_AUDIENCE);
   const allow = (env.VAULT_ALLOWED_EMAILS||"").toLowerCase().split(",").map(value=>value.trim());
   if(!email || !allow.includes(email.toLowerCase())) return reply({error:"Forbidden"},403);
