@@ -1,0 +1,26 @@
+.mail-card, .mail-panel, .mail-summary {display:grid; min-width:0; gap:10px; grid-template-columns:minmax(0,1fr)}
+.mail-card {border-top:1px solid var(--line); padding:16px 0; overflow-wrap:anywhere}
+.mail-card [hidden], .mail-bar[hidden], .mail-bar > [hidden] {display:none!important}
+.mail-card.mail-picked {background:var(--accent-soft)}
+.mail-head, .mail-bar {display:flex; align-items:center; gap:8px}
+.mail-head input[type=checkbox] {flex:none; width:21px; height:21px}
+.mail-summary {gap:5px}
+.mail-summary small, .mail-field, .mail-original {color:var(--ink-soft); font-size:.82rem}
+.mail-summary p {display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; font-size:.91rem; line-height:1.45; margin:0}
+.mail-summary strong {font-size:1rem; line-height:1.35}
+.mail-chip {display:inline-block; padding:3px 8px; margin-left:6px; background:var(--accent-soft); color:var(--accent-strong); border-radius:12px}
+.mail-bar {flex-wrap:wrap}
+#gmailSuggestions > .mail-bar, #personalSuggestions > .mail-bar {justify-content:flex-end; padding:6px 0}
+.mail-panel {border-left:3px solid var(--line); padding:4px 0 4px 12px}
+.mail-panel > * {min-width:0}
+.mail-panel .school-email-fields {display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
+.mail-field {display:grid; min-width:0; gap:4px}
+.mail-field:has(input[type=text]) {grid-column:1/-1}
+.mail-field :is(input,select) {box-sizing:border-box; width:100%; min-width:0; padding:8px}
+.mail-panel > button {justify-self:start}
+.mail-original summary {cursor:pointer}
+@media (max-width:600px) {
+  .mail-bar {gap:5px}
+  .mail-bar .btn, .mail-panel .btn {min-height:42px; padding:8px 10px}
+  .mail-panel .school-email-fields {grid-template-columns:minmax(0,1fr)}
+}
