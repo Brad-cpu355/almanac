@@ -620,7 +620,7 @@
 @media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
   </style>
 <link rel="stylesheet" href="/budget-bills.css">
-<link rel="stylesheet" href="/renewals.css">
+<link rel="stylesheet" href="/renewals.css?v=2">
 <link rel="stylesheet" href="/personal-allowance.css">
 <link rel="stylesheet" href="./vault.css?v=simple-vault-1">
 <link rel="stylesheet" href="./home.css?v=2">
@@ -769,7 +769,7 @@
           <div id="budgetBillsList"></div>
           <a class="budget-bills-link" href="https://family-budget-planner.brad11man.workers.dev/">Open financial planner ↗</a>
         </details>
-        <details id="weekRenewals" hidden><summary><strong>Financial renewals</strong> <span id="weekRenewalCount"></span></summary><div id="weekRenewalList"></div></details>
+        <details id="weekRenewals" hidden><summary><strong>Renewals &amp; reminders</strong> <span id="weekRenewalCount"></span></summary><div id="weekRenewalList"></div></details>
         <div id="weekItems"></div>
       </section>
       <section class="school-card" id="emailReviewSummary" aria-label="Emails awaiting review">
@@ -903,13 +903,13 @@
 
     <section class="view" id="view-finance-details" aria-label="Financial overview"></section>
     <section class="view" id="view-renewals">
-<div class="renew-head"><h2>Financial renewals</h2><button class="btn btn-primary" type="button" id="renewAdd">+ Add agreement</button></div>
-<p class="hint">Track agreements and cancellation deadlines. Private agreements are visible only to you.</p>
-<label>Show<select id="renewFilter"><option value="active">Active agreements</option><option value="attention">Needs attention</option><option value="all">All agreements</option></select></label>
+<div class="renew-head"><h2>Renewals &amp; reminders</h2><button class="btn btn-primary" type="button" id="renewAdd">+ Add reminder</button></div>
+<p class="hint">Private reminders are visible only to you.</p>
+<label>Show<select id="renewFilter"><option value="active">Active reminders</option><option value="attention">Needs attention</option><option value="all">All reminders</option></select></label>
 <form id="renewEditor" hidden><div class="renew-form-grid">
-<label>Agreement name<input name="name" required maxlength="160"></label>
+<label>Name<input name="name" required maxlength="160"></label>
 <label>Provider<input name="provider" maxlength="160"></label>
-<label>Category<select name="category"><option>Insurance</option><option>Subscription</option><option>Household services</option><option>Membership</option><option>Financial agreement</option><option>Warranty</option><option>Vehicle</option><option selected>Other</option></select></label>
+<label>Category<select name="category"><option>Insurance</option><option>Subscription</option><option>Household services</option><option>Membership</option><option>Financial agreement</option><option>Warranty</option><option>Passport</option><option>Vehicle</option><option selected>Other</option></select></label>
 <label>Visibility<select name="visibility"><option value="private">Private</option><option value="shared">Shared</option></select></label>
 <label>Renewal or expiry date<input type="date" name="renewal_date" required></label>
 <label>Cancellation deadline<input type="date" name="cancellation_deadline"></label>
@@ -919,7 +919,7 @@
 <label>Automatic renewal<select name="auto_renew"><option value="">Unknown</option><option value="1">Yes</option><option value="0">No</option><option value="2">Conditional</option></select></label>
 <label>Status<select name="status"><option value="active">Active</option><option value="review">Under review</option><option value="cancelled">Cancelled</option><option value="completed">Completed</option></select></label>
 <label class="renew-wide">Notes<textarea name="notes" maxlength="4000" rows="3"></textarea></label>
-</div><div class="renew-actions"><button class="btn btn-primary" type="submit">Save agreement</button><button class="btn btn-ghost" type="button" id="renewClose">Close</button></div></form>
+</div><div class="renew-actions"><button class="btn btn-primary" type="submit">Save reminder</button><button class="btn btn-ghost" type="button" id="renewClose">Close</button></div></form>
 <p id="renewStatus" role="status" class="hint"></p><div id="renewList" class="renew-grid"></div>
 </section>
 <section class="view" id="view-vault">
@@ -1523,7 +1523,7 @@
       openShopping:add=>{document.getElementById("shoppingJump").click();if(add)listItemInput.focus();else document.getElementById("listName").scrollIntoView({block:"center"});}
     });
   }
-  import("./home.js?v=17").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
+  import("./home.js?v=22").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
     document.getElementById("view-home").textContent="Home could not load. Refresh or open Agenda.";
   });
   const navGroups={calendar:["agenda","week","month","year"],family:["school","personal"],finances:["renewals","bills","allowance"]};
@@ -4106,6 +4106,6 @@
 })();
 </script>
 <script src="./vault.js?v=search1"></script>
-<script type="module" src="/renewals.js?v=search1"></script>
+<script type="module" src="/renewals.js?v=decision1"></script>
 </body>
 </html>

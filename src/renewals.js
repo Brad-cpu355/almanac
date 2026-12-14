@@ -3,6 +3,7 @@ import {household} from "./household.js";
 import { standaloneFee,vehicleDetails,extractReminders } from "./vault-reminders.js";
 import { vaultAccess } from "./vault.js";
 import { verifiedAccessEmail } from "./budget-access.js";
+import { legacyVehicleKind, nextRecurringDate, vehiclePrefix, vehicleReminderKind } from "../public/renewal-window.js";
 const json=(data,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}});
 const scope="(owner_email=? OR visibility='shared')";
 const fields="visibility,name,provider,category,renewal_date,recurrence_months,cost_ore,cancellation_deadline,reminder_days,auto_renew,renewal_conditional,status,notes";
@@ -15,14 +16,6 @@ function validate(b){
  if(deadline&&deadline>renewal)throw new Error("Deadline after renewal");
  const status=b.status??"active";if(!["active","review","cancelled","completed"].includes(status))throw new Error("Invalid status");
  return [visibility,str(b.name,160,true),str(b.provider??"",160),str(b.category??"Other",80,true),renewal,b.recurrence_months==null?null:int(b.recurrence_months,1,120),b.cost_ore==null?null:int(b.cost_ore,0,100000000000),deadline,int(b.reminder_days??30,0,365),b.auto_renew==null?null:int(b.auto_renew,0,1),int(b.renewal_conditional??0,0,1),status,str(b.notes??"",4000)];
-}
-function vehiclePrefix(kind){
- if(kind==="register_fee")return "Road traffic register fee — ";
- return kind==="inspection"?"Vehicle inspection — ":kind==="tax"?"Vehicle tax — ":null;
-}
-function legacyKind(row){
- // Match the case-insensitive prefix comparison used by SQLite LIKE in vehicleMatches.
- return row.category==="Vehicle" ? ["inspection","tax"].find(k=>row.name.toLowerCase().startsWith(vehiclePrefix(k).toLowerCase())) : null;
 }
 async function documentRegistration(db,id,kind){
  const chunks=await db.prepare("SELECT chunk_text FROM vault_chunks WHERE document_id=?").bind(id).all();
@@ -121,7 +114,7 @@ export async function handleRenewals(request,env){
  if(vaultEmail!==email)return json({error:"Forbidden"},403);
  const doc=await env.DB.prepare("SELECT id FROM vault_documents WHERE id=? AND status!='deleting'").bind(b.document_id).first();
  if(!doc)return json({error:"Document unavailable"},404);
- const kind=b.vehicle_kind??legacyKind(b);
+ const kind=b.vehicle_kind??legacyVehicleKind(b);
  if(kind!=null&&!vehiclePrefix(kind))return json({error:"Invalid obligation"},400);
  const registration=kind?await documentRegistration(env.DB,doc.id,kind):null;
  if(kind==="register_fee"&&!registration)return json({error:"No separate register fee found for this vehicle"},409);
@@ -177,14 +170,9 @@ export async function handleRenewals(request,env){
  try{
  const next={...old,status:b.action==="renewed"?"active":b.action==="cancelled"?"cancelled":"completed"};
  if(b.action==="renewed"){
+ if(vehicleReminderKind(old)==="inspection"&&!b.renewal_date)throw new Error("Enter the next official inspection deadline");
  if(!old.recurrence_months&&!b.renewal_date)throw new Error("Next renewal date required");
- if(b.renewal_date)next.renewal_date=date(b.renewal_date);
- else {
- const [y,m,d]=old.renewal_date.split("-").map(Number);
- const target=new Date(Date.UTC(y,m-1+old.recurrence_months,1));
- const last=new Date(Date.UTC(target.getUTCFullYear(),target.getUTCMonth()+1,0)).getUTCDate();
- target.setUTCDate(Math.min(d,last));next.renewal_date=date(target.toISOString().slice(0,10));
- }
+ next.renewal_date=date(b.renewal_date||nextRecurringDate(old.renewal_date,old.recurrence_months));
  if(next.renewal_date<=old.renewal_date)throw new Error("Next date must be later");
  next.cancellation_deadline=b.cancellation_deadline??null;
  if(Object.hasOwn(b,"cost_ore"))next.cost_ore=b.cost_ore;
@@ -209,7 +197,7 @@ export async function handleRenewals(request,env){
  const old=await env.DB.prepare("SELECT * FROM renewals WHERE id=? AND owner_email=?").bind(id,email).first();
  if(!old)return json({error:"Not found"},404);
  if(old.updated_at!==b.expected_updated_at)return json({error:"Agreement changed; refresh and retry"},409);
- const kind=old.vehicle_kind??legacyKind(old)??null;
+ const kind=vehicleReminderKind(old);
  if(b.vehicle_kind!=null&&kind!==b.vehicle_kind)return json({error:"Vehicle obligation does not match"},409);
  const registration=kind?await documentRegistration(env.DB,doc.id,kind):null;
  if(kind){
