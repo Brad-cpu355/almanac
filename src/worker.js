@@ -1761,7 +1761,7 @@ async function buildWashPushTest(profile){
 }
 
 async function runWashPush(env,time){
-  if(env.VAULT_DEVELOPMENT!=="true" || !washPushDue(time))return;
+  if(!washPushDue(time))return;
   const day=inviteDatePlus(washDay.format(time),1);
   const owner=env.VAULT_ALLOWED_EMAILS?.trim().toLowerCase();
   if(!owner)return;
@@ -1773,7 +1773,8 @@ async function runWashPush(env,time){
   let slots;
   try { slots=await washPrices(day); }
   catch { return; } // Try again on the next quarter-hour if the feed is late.
-  const origin="https://almanac-dev.brad11man.workers.dev";
+  const origin=env.VAULT_DEVELOPMENT==="true"?
+    "https://almanac-dev.brad11man.workers.dev":"https://almanac.brad11man.workers.dev";
   const claimUntil=time+14*60000;
   for(const device of results){
     const profile=JSON.parse(device.profile_json);

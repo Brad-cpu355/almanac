@@ -69,7 +69,9 @@ export function inspectPushEndpoint(value) {
 }
 
 export async function handlePhonePush(request,env,url,buildWashTest) {
-  if(env.VAULT_DEVELOPMENT!=="true") return reply({error:"Not found"},404);
+  const isDev=env.VAULT_DEVELOPMENT==="true";
+  const host=isDev?"almanac-dev.brad11man.workers.dev":"almanac.brad11man.workers.dev";
+  if(url.origin!=="https://"+host) return reply({error:"Not found"},404);
   const email = await verifiedAccessEmail(request,env.VAULT_ACCESS_ISSUER,env.VAULT_ACCESS_AUDIENCE);
   const allow = (env.VAULT_ALLOWED_EMAILS||"").toLowerCase().split(",").map(value=>value.trim());
   if(!email || !allow.includes(email.toLowerCase())) return reply({error:"Forbidden"},403);
@@ -79,6 +81,7 @@ export async function handlePhonePush(request,env,url,buildWashTest) {
   if(request.headers.get("Origin") !== url.origin) return reply({error:"Forbidden"},403);
   let body;
   try { body = await request.json(); } catch { return reply({error:"Invalid request"},400); }
+  if(!isDev && !["enable-wash","disable-wash"].includes(body?.action)) return reply({error:"Not found"},404);
   const {endpoint,error}=inspectPushEndpoint(body?.endpoint);
   if(!endpoint) return reply({error},400);
   if(body.action==="test-wash"){

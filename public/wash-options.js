@@ -120,7 +120,7 @@ export function createWashOptions(isDev){
     finally{find.disabled=false;}
   };
   panel.append(heading,form,connect,status,results);
-  if(isDev){
+  {
     const alertControls=document.createElement("details");
     const alertHeading=document.createElement("summary");
     alertHeading.textContent="Tomorrow’s wash alert";
@@ -128,7 +128,9 @@ export function createWashOptions(isDev){
     help.className="hint";
     help.textContent="Get one daily push on this device when tomorrow’s prices are complete. Uses the cycle length, kWh and charges above across all of tomorrow.";
     alertControls.append(alertHeading,help);
-    for(const [label,action] of [["Enable or update wash alerts","enable-wash"],["Send test wash alert","test-wash"],["Turn off wash alerts","disable-wash"]]){
+    const actions=[["Enable or update wash alerts","enable-wash"],["Turn off wash alerts","disable-wash"]];
+    if(isDev)actions.splice(1,0,["Send test wash alert","test-wash"]);
+    for(const [label,action] of actions){
       const control=document.createElement("button");
       control.type="button";
       control.className="btn btn-ghost";
