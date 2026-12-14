@@ -81,7 +81,6 @@ export function renderHome(root,data){
     ["Document",data.addDocument],
     ...(data.shopping==null?[]:[["Shopping item",()=>data.openShopping(true)]])
   ])actions.append(button("+ "+title,open,"btn btn-ghost"));
-  header.append(greeting,actions);
   const grid=node("div",null,"home-grid"),stats=node("div",null,"home-stats");
   function panel(title,value,subtitle,link,view){
     const section=node("section",null,"home-panel");
@@ -112,7 +111,20 @@ export function renderHome(root,data){
   }
   const emailCount=(school||0)+(personal||0);
   const alertCount=deadlines.length+emailCount;
-  const alerts=disclosure("alerts","🔔 Notifications"+(alertCount?" ("+alertCount+")":""));
+  const alerts=node("section",null,"home-panel home-notifications");
+  alerts.id="home-notifications";
+  alerts.hidden=root.querySelector("#home-notifications")?.hidden??true;
+  const bell=button(null,()=>{
+    alerts.hidden=!alerts.hidden;
+    bell.setAttribute("aria-expanded",String(!alerts.hidden));
+  },"btn btn-ghost home-bell");
+  bell.setAttribute("aria-label","Notifications ("+alertCount+")");
+  bell.setAttribute("aria-controls",alerts.id);
+  bell.setAttribute("aria-expanded",String(!alerts.hidden));
+  bell.append(node("span","🔔"),node("span",alertCount));
+  const welcome=node("div",null,"home-welcome");
+  welcome.append(greeting,bell);
+  header.append(welcome,alerts,actions);
   for(const item of deadlines)
     line(alerts,item.type,item.title,item.open,item.date<today);
   if(school>0)line(alerts,"School email",school+" to review",()=>data.openReview("school"));
@@ -164,7 +176,7 @@ export function renderHome(root,data){
   line(household,"Vault","Browse documents",()=>data.openView("vault"));
   const focused=Array.from(root.querySelectorAll("button")).indexOf(document.activeElement);
   const previous=document.activeElement?.textContent;
-  root.replaceChildren(header,briefing,stats,grid,household);
+  root.replaceChildren(header,stats,briefing,grid,household);
   const next=root.querySelectorAll("button")[focused];
   if(next&&next.textContent===previous)next.focus({preventScroll:true});
 }

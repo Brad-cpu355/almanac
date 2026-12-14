@@ -1,5 +1,9 @@
 .home-heading,.home-head,.home-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .home-heading{margin:8px 0 20px}
+.home-welcome{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+.home-heading .home-bell{display:inline-flex;align-items:center;gap:5px;flex:none;min-height:44px}
+.home-notifications{width:100%;max-height:min(50vh,420px);overflow:auto}
+.home-notifications[hidden]{display:none}
 .home-heading p{margin:0 0 4px;color:var(--ink-soft);font-weight:600}
 .home-heading h2{font-size:clamp(1.7rem,4vw,2.4rem);margin:0;letter-spacing:-.03em}
 .home-stats,.home-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
