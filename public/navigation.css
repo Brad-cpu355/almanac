@@ -1,0 +1,68 @@
+/* One set of destinations for desktop and the mobile bottom bar. */
+.topbar{display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;padding-bottom:0;border-bottom:0;margin-bottom:12px}
+.topbar-actions{display:contents}
+.topbar .quick-add{grid-row:1;grid-column:2;width:auto}
+.topbar #addBtn{width:auto;padding-inline:16px}
+.topbar .quick-add-options{position:absolute;grid-template-columns:1fr;margin-top:0;min-width:145px;z-index:15}
+#primaryNav,.section-nav{display:flex;gap:3px;align-items:stretch}
+#primaryNav{
+ grid-column:1/-1;grid-row:2;padding:4px;
+ background:var(--surface);border:1px solid var(--line);border-radius:16px;
+}
+#primaryNav button,.section-nav button,#moreNav [data-section]{
+ font:inherit;font-size:.88rem;font-weight:600;cursor:pointer;background:transparent;
+ border:0;border-radius:12px;color:var(--ink-soft);min-height:44px;
+ display:flex;align-items:center;justify-content:center;gap:5px;padding:7px 10px;
+}
+#primaryNav button{flex:1 1 auto}
+#primaryNav button:hover,.section-nav button:hover,#moreNav [data-section]:hover{background:var(--surface-2);color:var(--ink)}
+#primaryNav button.active{background:var(--accent);color:var(--accent-contrast)}
+#primaryNav svg,#primaryNav #openMore{display:none}
+.section-nav{margin-bottom:12px;flex-wrap:wrap}
+.section-nav button{min-width:72px}
+.section-nav button.active,#moreNav [data-section].active{background:var(--accent-soft);color:var(--accent-strong)}
+#moreNav{
+ box-sizing:border-box;width:min(100%,520px);max-width:100%;margin:auto auto 0;
+ padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));
+ background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:22px 22px 0 0;
+ max-height:90dvh;overflow:auto;
+}
+#moreNav::backdrop{background:rgba(8,19,37,.55)}
+#moreNav>div{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#moreNav h2{margin:0;font-size:1.35rem}
+#moreNav [data-section]{width:100%;display:grid;grid-template-columns:1fr auto;justify-items:start;text-align:left;padding:14px;font-size:1rem}
+#moreNav small{font-weight:400;grid-column:1/-1;color:var(--ink-soft)}
+#view-finance-details details{padding:10px;background:var(--surface)}
+#calendarFilters summary{cursor:pointer;color:var(--accent-strong);font-weight:600;padding:10px 4px;min-height:44px}
+#calendarFilterSummary{font-size:.88rem;color:var(--ink-soft);font-weight:400;margin-left:6px}
+#monthGrid.single-month{grid-template-columns:minmax(0,1fr);max-width:720px;margin:auto}
+.single-month .month-card h3{display:none}
+.single-month .weekday-row span{font-size:.84rem;margin:6px 0 12px}
+.single-month .month-week{--day-height:clamp(44px,9vw,66px)}
+.single-month .day-cell{font-size:.92rem}
+.single-month .month-card{padding:clamp(8px,2vw,20px)}
+.single-month .day-dots .dot{width:5px;height:5px}
+@media(max-width:760px){
+ html{scroll-padding-bottom:calc(80px + env(safe-area-inset-bottom,0px))}
+ .app{padding-bottom:calc(100px + env(safe-area-inset-bottom,0px))}
+ .topbar{gap:0 10px;margin-bottom:10px}
+ .brand-controls{width:auto;min-width:0;justify-content:flex-start;flex-wrap:wrap;gap:8px}
+ .brand h1{font-size:1.65rem}
+ .topbar #addBtn{padding-inline:12px}
+ #primaryNav{
+   position:fixed;inset:auto 0 0;z-index:20;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+   border:0;border-top:1px solid var(--line);border-radius:0;box-shadow:0 -4px 16px rgba(0,0,0,.07);
+   padding:5px max(5px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom,0px)) max(5px,env(safe-area-inset-left));
+ }
+ #primaryNav button,#primaryNav #openMore{display:flex;position:relative;flex-direction:column;gap:4px;font-size:clamp(.65rem,2.9vw,.8rem);min-height:54px;padding:4px 0;min-width:0}
+ #primaryNav button.active{background:var(--accent-soft);color:var(--accent-strong)}
+ #primaryNav :is([data-section="finances"],[data-section="family"],[data-view="household"]){display:none}
+ #primaryNav svg{display:block;width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+ #primaryNav .review-badge{position:absolute;top:0;left:calc(50% + 5px);padding:1px 3px;font-size:10px}
+ .section-nav{background:var(--surface-2);border:1px solid var(--line);border-radius:14px;padding:3px;gap:2px}
+ .section-nav button{flex:1;min-width:0;padding:4px 1px;gap:3px;font-size:.82rem}
+ .section-nav button.active{background:var(--surface);box-shadow:var(--shadow)}
+ .section-nav .review-badge{font-size:10px;padding-inline:3px}
+ .year-nav .year-num{font-size:1.1rem}
+ .toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+}

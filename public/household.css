@@ -24,6 +24,5 @@
 .asset-picker select{flex:1 1 180px}
 .asset-picker span:empty{display:none}
 @media(max-width:600px){
- .topbar-actions .segmented{grid-template-columns:repeat(3,minmax(0,1fr))}
  #view-household .btn{min-height:44px}
 }
