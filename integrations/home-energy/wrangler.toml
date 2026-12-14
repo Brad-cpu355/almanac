@@ -1,0 +1,6 @@
+name = "shrill-firefly-420e"
+compatibility_date = "2026-11-29"
+workers_dev = true
+
+[assets]
+directory = "./public"

@@ -1,0 +1,7 @@
+name = "home-energy-almanac-dev"
+compatibility_date = "2024-09-23"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./public"
