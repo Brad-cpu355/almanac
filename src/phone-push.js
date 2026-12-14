@@ -2,6 +2,35 @@ import { verifiedAccessEmail } from "./budget-access.js";
 
 const encode = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 const encodeJson = value => encode(new TextEncoder().encode(JSON.stringify(value)));
+const decode = value => Uint8Array.from(atob(value.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+const utf8 = value => new TextEncoder().encode(value);
+function join(...parts){
+  const result=new Uint8Array(parts.reduce((size,part)=>size+part.byteLength,0));
+  let offset=0;
+  for(const part of parts){result.set(part,offset);offset+=part.byteLength;}
+  return result;
+}
+
+async function encryptTest(subscription){
+  const receiver=decode(subscription.p256dh);
+  const auth=decode(subscription.auth);
+  if(receiver.length!==65 || auth.length!==16) throw new Error("Invalid subscription keys");
+  const peer=await crypto.subtle.importKey("raw",receiver,{name:"ECDH",namedCurve:"P-256"},false,[]);
+  const sender=await crypto.subtle.generateKey({name:"ECDH",namedCurve:"P-256"},true,["deriveBits"]);
+  const senderKey=new Uint8Array(await crypto.subtle.exportKey("raw",sender.publicKey));
+  const shared=await crypto.subtle.deriveBits({name:"ECDH",public:peer},sender.privateKey,256);
+  async function hkdf(input,salt,info,bits){
+    const key=await crypto.subtle.importKey("raw",input,"HKDF",false,["deriveBits"]);
+    return crypto.subtle.deriveBits({name:"HKDF",hash:"SHA-256",salt,info},key,bits);
+  }
+  const material=await hkdf(shared,auth,join(utf8("WebPush: info\0"),receiver,senderKey),256);
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const aes=await hkdf(material,salt,utf8("Content-Encoding: aes128gcm\0"),128);
+  const iv=await hkdf(material,salt,utf8("Content-Encoding: nonce\0"),96);
+  const key=await crypto.subtle.importKey("raw",aes,"AES-GCM",false,["encrypt"]);
+  const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,join(utf8('{"test":true}'),Uint8Array.of(2)));
+  return join(salt,Uint8Array.of(0,0,16,0,senderKey.length),senderKey,new Uint8Array(encrypted));
+}
 const reply = (data,status=200) => Response.json(data,{status,headers:{"Cache-Control":"no-store"}});
 
 async function keys(db) {
@@ -46,11 +75,19 @@ export async function handlePhonePush(request,env,url) {
   const claims = {aud:endpoint.origin,exp:Math.floor(Date.now()/1000)+3600,sub:url.origin};
   const token = encodeJson({typ:"JWT",alg:"ES256"})+"."+encodeJson(claims);
   const sig = encode(await crypto.subtle.sign({name:"ECDSA",hash:"SHA-256"},key,new TextEncoder().encode(token)));
-  // A test notification has no payload. Its text is supplied by the service worker.
+  let payload;
+  try { payload=await encryptTest(body.keys); }
+  catch { return reply({error:"Invalid phone subscription keys. Reload Almanac and try again."},400); }
   const response = await fetch(endpoint,{
     method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),
-    headers:{TTL:"60",Authorization:"vapid t="+token+"."+sig+", k="+public_key}
+    headers:{TTL:"60","Content-Encoding":"aes128gcm","Content-Type":"application/octet-stream",Authorization:"vapid t="+token+"."+sig+", k="+public_key},
+    body:payload
   }).catch(()=>null);
-  if(!response?.ok) return reply({error:"The phone push service did not accept the test.",expired:[404,410].includes(response?.status)},502);
+  if(!response?.ok){
+    const detail=await response?.json().catch(()=>null);
+    const reason=typeof detail?.reason==="string" && /^[A-Za-z0-9_]{1,60}$/.test(detail.reason) ? " "+detail.reason : "";
+    const status=response ? "HTTP "+response.status+reason : "connection failed";
+    return reply({error:"Phone push test failed ("+status+").",expired:[404,410].includes(response?.status)},502);
+  }
   return reply({accepted:true});
 }

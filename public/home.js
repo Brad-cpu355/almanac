@@ -1,5 +1,5 @@
 import {active,due,needsAttention} from "./renewal-window.js";
-import {addPhonePushControls} from "./phone-push.js";
+import {addPhonePushControls} from "./phone-push.js?v=2";
 
 const byDate=(a,b)=>a.date.localeCompare(b.date)||(a.time||"").localeCompare(b.time||"");
 export function summary(data,today){

@@ -34,7 +34,7 @@ export function addPhonePushControls(panel){
         await worker.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKey});
       const result=await fetch("/api/phone-push",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({endpoint:subscription.endpoint})
+        body:JSON.stringify(subscription.toJSON())
       });
       const outcome=await result.json();
       if(outcome.expired){
