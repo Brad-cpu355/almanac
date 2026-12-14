@@ -650,6 +650,7 @@
 <link rel="stylesheet" href="/personal-allowance.css">
 <link rel="stylesheet" href="./vault.css?v=text-previews-20261213">
 <link rel="stylesheet" href="./home.css?v=1">
+<link rel="stylesheet" href="./household.css?v=1">
 <script type="module" src="/budget-bills.js"></script>
 <script type="module" src="/personal-allowance.js"></script>
 <style>
@@ -695,6 +696,7 @@
         <button type="button" data-view="school" class="review-tab"><span>School</span><span id="schoolTabBadge" class="review-badge" hidden></span></button>
         <button type="button" data-view="personal" class="review-tab"><span>Personal</span><span id="personalTabBadge" class="review-badge" hidden></span></button>
         <button type="button" data-view="lists" class="review-tab"><span>Lists</span><span id="shoppingTabBadge" class="review-badge" aria-hidden="true" hidden></span></button>
+        <button type="button" data-view="household">Household</button>
         <button type="button" data-view="vault">Vault</button>
 <button type="button" data-view="renewals" class="review-tab"><span>Renewals</span><span id="renewBadge" class="review-badge" hidden></span></button>
       </div>
@@ -734,6 +736,7 @@
       </div>
     </section>
     <section class="view active" id="view-home" aria-label="Home dashboard"></section>
+    <section class="view" id="view-household" aria-label="Household assets"></section>
     <section class="view" id="view-agenda">
       <button type="button" class="btn btn-ghost" id="shoppingJump" hidden></button>
       <section class="school-card" id="agendaWeek" aria-labelledby="weekHeading">
@@ -1504,7 +1507,7 @@
       openShopping:add=>{document.getElementById("shoppingJump").click();if(add)listItemInput.focus();else document.getElementById("listName").scrollIntoView({block:"center"});}
     });
   }
-  import("./home.js?v=1").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
+  import("./home.js?v=2").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
     document.getElementById("view-home").textContent="Home could not load. Refresh or open Agenda.";
   });
   function setView(v){
@@ -1512,6 +1515,18 @@
     UI.view = v; saveUI();
     el.addBtn.parentElement.hidden = v==="home";
     const home=document.getElementById("view-home");
+    const household=document.getElementById("view-household");
+    household.classList.toggle("active",v==="household");
+    if(v==="household"){
+      household.textContent="Loading household…";
+      import("./household.js?v=1").then(m=>{
+        if(UI.view==="household")m.showHousehold(household,(id,closed)=>{
+          document.getElementById("renewFilter").value=closed?"all":"active";
+          window.focusRenewal?.(id);
+          setView("renewals");
+        },()=>{setView("vault");document.querySelector('[data-vault-view="add"]').click();document.getElementById("vaultChooseFile").scrollIntoView({block:"center"});});
+      }).catch(()=>{household.textContent="Could not load Household. Please refresh.";});
+    }else household.replaceChildren();
     home.classList.toggle("active",v==="home");
     if(v==="home"){renderHome();window.refreshRenewals?.();}else home.replaceChildren();
     el.segButtons.forEach(function(b){ b.classList.toggle("active", b.dataset.view===v); });
@@ -1532,6 +1547,10 @@
     if(v==="renewals") window.refreshRenewals?.();
     document.getElementById("almanacSearch").closest("section").hidden = v==="home" || v==="lists" || v==="vault" || v==="renewals";
     el.mainFilters.hidden = v==="home" || v==="school" || v==="personal" || v==="lists" || v==="vault" || v==="renewals";
+    if(v==="household"){
+      document.getElementById("almanacSearch").closest("section").hidden=true;
+      el.mainFilters.hidden=true;
+    }
     document.getElementById("categoryFilters").hidden = el.mainFilters.hidden;
     if(v==="school") renderSchoolTab();
     if(v==="lists" || v==="agenda") {

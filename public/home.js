@@ -106,7 +106,9 @@ export function renderHome(root,data){
   line(inbox,"Personal",personal==null?"Unavailable":personal+" to review",()=>data.openReview("personal"));
   note(inbox,"Based on the latest email scans.");
   const household=node("section",null,"home-panel");
-  household.append(node("h3","Household"));
+  const heading=node("div",null,"home-head");
+  heading.append(node("h3","Household"),button("All assets →",()=>data.openView("household"),"home-link"));
+  household.append(heading);
   if(data.shopping!=null)line(household,"Shopping",data.shopping+" items left",()=>data.openShopping(false));
   if(data.renewals){
     const next=new Map();
