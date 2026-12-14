@@ -38,6 +38,23 @@ function button(label,open,cls="home-row"){
 }
 const money=n=>new Intl.NumberFormat("sv-SE",{style:"currency",currency:"SEK",minimumFractionDigits:0}).format(n/100);
 const dateLabel=date=>new Date(date+"T12:00:00Z").toLocaleDateString("en-GB",{day:"numeric",month:"short",timeZone:"UTC"});
+const addDays=(date,days)=>new Date(Date.parse(date)+86400000*days).toISOString().slice(0,10);
+
+export function weeklyDeadlines(data,today){
+  const end=addDays(today,6);
+  const inWeek=date=>date && date>today && date<=end;
+  const rows=[];
+  for(const task of data.tasks||[]){
+    if(!task.done && inWeek(task.dueDate))
+      rows.push({date:task.dueDate,title:task.text,type:"Task",open:()=>data.openTask(task)});
+  }
+  for(const renewal of data.renewals||[]){
+    const date=due(renewal);
+    if(active(renewal) && inWeek(date))
+      rows.push({date,title:renewal.name,type:renewal.cancellation_deadline?"Cancel by":"Renewal",open:()=>data.openRenewal(renewal.id)});
+  }
+  return rows.sort(byDate);
+}
 
 export function renderHome(root,data){
   const now=new Date();
@@ -46,7 +63,7 @@ export function renderHome(root,data){
   const {deadlines,upcoming,total,missing}=summary(data,today);
   const events=[];
   for(let i=0;i<7;i++){
-    const date=new Date(Date.parse(today)+86400000*i).toISOString().slice(0,10);
+    const date=addDays(today,i);
     const day=data.strToDate(date);
     for(const ev of data.events){
       if(data.occursOn(ev,day))events.push({date,time:ev.time,title:data.displayTitle(ev),open:()=>data.openEvent(ev)});
@@ -84,6 +101,31 @@ export function renderHome(root,data){
   }
   function note(panel,text){panel.append(node("p",text,"hint"));}
   const incomplete=[!data.tasks&&"tasks",!data.notices&&"school notices",!data.renewals&&"renewals"].filter(Boolean);
+  const briefing=node("div",null,"home-grid");
+  function disclosure(key,label){
+    const panel=node("details",null,"home-panel");
+    panel.dataset.homeDisclosure=key;
+    panel.open=root.querySelector('[data-home-disclosure="'+key+'"]')?.open||false;
+    panel.append(node("summary",label));
+    briefing.append(panel);
+    return panel;
+  }
+  const emailCount=(school||0)+(personal||0);
+  const alertCount=deadlines.length+emailCount;
+  const alerts=disclosure("alerts","🔔 Notifications"+(alertCount?" ("+alertCount+")":""));
+  for(const item of deadlines)
+    line(alerts,item.type,item.title,item.open,item.date<today);
+  if(school>0)line(alerts,"School email",school+" to review",()=>data.openReview("school"));
+  if(personal>0)line(alerts,"Personal email",personal+" to review",()=>data.openReview("personal"));
+  if(!alertCount)note(alerts,"No alerts in the data available right now.");
+
+  const weekly=disclosure("weekly","Weekly summary · "+dateLabel(today)+" to "+dateLabel(addDays(today,6)));
+  for(const item of deadlines.filter(item=>item.date<=today))
+    line(weekly,item.date<today?"Overdue":"Due today",item.title,item.open,item.date<today);
+  const week=[...events,...weeklyDeadlines(data,today)].sort(byDate);
+  for(const item of week)line(weekly,dateLabel(item.date)+" · "+(item.type||data.formatTime(item.time)||"All day"),item.title,item.open);
+  if(!week.length)note(weekly,"No upcoming events or deadlines in the data available right now.");
+
   const attention=panel("Needs attention",incomplete.length?"—":deadlines.length,"Tasks, school & renewals","Agenda","agenda");
   if(incomplete.length)note(attention,"Waiting for "+incomplete.join(", ")+".");
   if(!deadlines.length&&!incomplete.length)note(attention,"Nothing needs your attention right now.");
@@ -122,7 +164,7 @@ export function renderHome(root,data){
   line(household,"Vault","Browse documents",()=>data.openView("vault"));
   const focused=Array.from(root.querySelectorAll("button")).indexOf(document.activeElement);
   const previous=document.activeElement?.textContent;
-  root.replaceChildren(header,stats,grid,household);
+  root.replaceChildren(header,briefing,stats,grid,household);
   const next=root.querySelectorAll("button")[focused];
   if(next&&next.textContent===previous)next.focus({preventScroll:true});
 }
