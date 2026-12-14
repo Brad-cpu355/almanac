@@ -1,0 +1,11 @@
+#globalSearch{padding:10px 12px;margin:10px 0 14px;min-width:0}
+#globalSearch kbd{padding:3px 8px;border:1px solid var(--line);border-radius:6px;color:var(--ink-soft)}
+#globalSearch input{background:var(--surface-2);color:var(--ink);font:inherit}
+#almanacSearchList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:12px;max-height:58dvh;overflow:auto;align-items:start}
+#almanacSearchList section{min-width:0}
+#almanacSearchList h3{margin:12px 0 6px;font-size:.95rem;color:var(--accent-strong)}
+.search-hit{display:grid;gap:4px;width:100%;text-align:left;overflow-wrap:anywhere;white-space:normal;color:var(--ink);background:none;border:0;border-top:1px solid var(--line-soft);padding:10px 7px;min-height:44px;font:inherit;cursor:pointer}
+.search-hit small{color:var(--ink-soft)}
+.search-hit:hover,.search-hit:focus-visible{background:var(--accent-soft)}
+.search-target:focus,#vaultDocs .vault-card:focus{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:600px){#globalSearch kbd{display:none}#globalSearch input{font-size:16px}}

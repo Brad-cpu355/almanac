@@ -1,3 +1,4 @@
+import {searchRecords,searchTerms} from "./search.js";
 import {household} from "./household.js";
 import { standaloneFee,vehicleDetails,extractReminders } from "./vault-reminders.js";
 import { vaultAccess } from "./vault.js";
@@ -56,6 +57,11 @@ export async function handleRenewals(request,env){
  if(method!=="GET"&&request.headers.get("Origin")!==url.origin)return json({error:"Invalid origin"},403);
  const path=url.pathname.slice("/api/renewals".length);
  try{
+ if(path==="/search"&&method==="POST"){
+   const terms=await searchTerms(request);
+   if(!terms)return json({error:"Enter 2–160 characters and up to 8 search terms."},400);
+   return json(await searchRecords(env.DB,email,terms));
+ }
  if(path.startsWith("/assets"))return await household(request,env,email,path,{json,validate,fields,date});
  if((path==="/vault-links"&&method==="GET")||(path==="/vault-review"&&method==="POST")){
    const access=await vaultAccess(request,env);

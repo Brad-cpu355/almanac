@@ -60,7 +60,7 @@ window.addEventListener("pageshow",e=>{
    document.querySelector('[data-view="household"]').click();
 });
 
-export function showHousehold(root,openRenewal,upload){
+export function showHousehold(root,openRenewal,upload,initialId,expenseId){
  const shell=el("div"),status=el("p",null,"hint"),content=el("div");
  status.setAttribute("role","status");shell.append(status,content);root.replaceChildren(shell);
  async function load(id=null){
@@ -186,8 +186,12 @@ export function showHousehold(root,openRenewal,upload){
      docs.append(button("Upload to Vault",upload),el("p","After uploading, return here to link the document.","hint"));
    }
    costs.append(el("p","Recorded total · "+money(expenses.reduce((s,e)=>s+e.cost_ore,0))));
-   for(const e of expenses)costs.append(row(e.description,date(e.spent_on)+" · "+money(e.cost_ore),
-     remove("Remove","/expenses/"+e.id,"Remove this expense from the profile?")));
+   for(const e of expenses){
+     const item=row(e.description,date(e.spent_on)+" · "+money(e.cost_ore),
+       remove("Remove","/expenses/"+e.id,"Remove this expense from the profile?"));
+     item.dataset.expenseId=e.id;
+     costs.append(item);
+   }
    costs.append(button("+ Expense",()=>editor(shell,"Record expense",form=>{
      field(form,"description","Description").required=true;
      field(form,"spent_on","Date","date",today()).required=true;
@@ -199,5 +203,9 @@ export function showHousehold(root,openRenewal,upload){
    if(!reminders.length&&!expenses.length&&!documents?.some(d=>d.direct))
      content.append(remove("Remove empty profile","","Remove this empty profile?"));
  }
- load(selected);
+ load(initialId||selected).then(()=>{
+   if(!expenseId||!shell.isConnected)return;
+   const hit=Array.from(content.querySelectorAll("[data-expense-id]")).find(n=>n.dataset.expenseId===expenseId);
+   if(hit){hit.tabIndex=-1;hit.classList.add("search-target");hit.focus();hit.scrollIntoView({block:"center"});}
+ });
 }

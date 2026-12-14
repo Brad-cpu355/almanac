@@ -1,3 +1,4 @@
+import {searchVault,searchTerms} from "./search.js";
 import { extractReminders } from "./vault-reminders.js";
 import { webFileType } from "./vault-web.js";
 import { extractRenewal } from "./renewal-extraction.js";
@@ -60,6 +61,12 @@ export async function handleVault(request,env) {
     return json({error:"Invalid request origin"},403);
   try {
     const path = url.pathname.slice("/api/vault".length);
+    if(path==="/search"&&request.method==="POST"){
+      const terms=await searchTerms(request);
+      if(!terms)return json({error:"Enter 2–160 characters and up to 8 search terms."},400);
+      const withLinks=(env.RENEWALS_ALLOWED_EMAILS||"").split(",").some(s=>s.trim().toLowerCase()===email);
+      return json(await searchVault(env.DB,email,terms,withLinks));
+    }
     if(request.method==="GET" && path==="/ai-budget") return json(await vaultBudgetStatus(env));
     if(request.method==="POST" && ["/renewal-extraction","/reminder-extraction"].includes(path)){
       const body=await request.json();
