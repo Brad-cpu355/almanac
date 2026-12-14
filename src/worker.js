@@ -5,6 +5,7 @@ import { handleVault, vaultAccess } from "./vault.js";
 import { consumeVaultJobs, recoverVaultJobs, vaultId, vaultJobsAvailable, enqueueVault } from "./vault-jobs.js";
 import { handleBudgetBills } from "./budget-bills.js";
 import { handleGoogleImport } from "./calendar-import.js";
+import { handlePhonePush } from "./phone-push.js";
 
 /**
  * Almanac worker.
@@ -65,6 +66,7 @@ export default {
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
       try {
+        if (url.pathname === "/api/phone-push") return await handlePhonePush(request,env,url);
         return await handleApi(request, env, url);
       } catch (err) {
         if (err instanceof ValidationError) {

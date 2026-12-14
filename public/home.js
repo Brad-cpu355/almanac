@@ -1,4 +1,5 @@
 import {active,due,needsAttention} from "./renewal-window.js";
+import {addPhonePushControls} from "./phone-push.js";
 
 const byDate=(a,b)=>a.date.localeCompare(b.date)||(a.time||"").localeCompare(b.time||"");
 export function summary(data,today){
@@ -130,6 +131,9 @@ export function renderHome(root,data){
   if(school>0)line(alerts,"School email",school+" to review",()=>data.openReview("school"));
   if(personal>0)line(alerts,"Personal email",personal+" to review",()=>data.openReview("personal"));
   if(!alertCount)note(alerts,"No alerts in the data available right now.");
+  const phoneControls=root.querySelector("#home-phone-push");
+  if(phoneControls) alerts.append(phoneControls);
+  else addPhonePushControls(alerts);
 
   const weekly=disclosure("weekly","Weekly summary · "+dateLabel(today)+" to "+dateLabel(addDays(today,6)));
   for(const item of deadlines.filter(item=>item.date<=today))
