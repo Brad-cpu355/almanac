@@ -1,3 +1,4 @@
+import { attachments } from "./item-attachments.js";
 import { rota } from "./household-rota.js";
 import { handleRenewals } from "./renewals.js";
 import { verifiedAccessEmail } from "./budget-access.js";
@@ -357,6 +358,24 @@ async function handleApi(request, env, url) {
   if (segments[1] === "personal-email") return handlePersonalEmail(request, env, url, segments[2]);
   if (segments[1] === "school-email") return handleSchoolEmail(request, env, url, segments[2]);
   if (segments[1] === "school-notices") return handleSchoolNotices(request, env, segments[2]);
+  if (segments[1] === "attachments") {
+    const owner=await vaultAccess(request,env);
+    if(typeof owner!=="string")return owner;
+    const [, , type, first, second]=segments;
+    if(type==="event"&&first&&!second&&segments.length===4){
+      if(!await env.DB.prepare("SELECT id FROM events WHERE id=?").bind(first).first())return json({error:"Event not found"},404);
+      return attachments(request,env,"event:"+first,owner);
+    }
+    if(type==="list"&&first&&second&&segments.length===5){
+      await ensureLists(env.DB);
+      const lock=await env.DB.prepare("SELECT verifier FROM checklist_locks WHERE list_id=?").bind(first).first();
+      const access=await listAccess(request,env.DB,first);
+      if(lock&&access?.verifier!==lock.verifier)return json({error:"Unlock this list first"},403);
+      if(!await env.DB.prepare("SELECT id FROM checklist_items WHERE list_id=? AND id=?").bind(first,second).first())return json({error:"Item not found"},404);
+      return attachments(request,env,"list:"+first+":"+second,owner);
+    }
+    return json({error:"Not found"},404);
+  }
   if (segments[1] === "lists") return handleLists(request, env.DB, url, segments.slice(2));
   if (segments[1] === "tasks") return handleTasks(request, env, segments[2]);
   if (segments[1] !== "events") return json({ error: "Not found" }, 404);
