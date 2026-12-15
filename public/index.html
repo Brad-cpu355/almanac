@@ -2626,10 +2626,30 @@
     return {days:days, items:items};
   }
 
+  var rotaCooking={}, rotaRequest=0;
+  async function refreshRotaCooking(){
+    var token=++rotaRequest, today=todayDate(), monday=new Date(today);
+    monday.setDate(monday.getDate()-(monday.getDay()+6)%7);
+    try{
+      var response=await fetch("/api/household-rota?week="+dateToStr(monday),{cache:"no-store"});
+      if(!response.ok)return;
+      var data=await response.json();if(token!==rotaRequest)return;
+      var p=data.plan, next={};
+      if(p){var j=p.chores.findIndex(c=>/^(cooking|cook dinner|cooking dinner)$/i.test(c.trim()));
+        if(j>=0)for(var i=0;i<7;i++){var c=p.cells[i*p.chores.length+j];if(c?.person)next[dateToStr(new Date(monday.getFullYear(),monday.getMonth(),monday.getDate()+i))]=c.person;}}
+      if(JSON.stringify(next)!==JSON.stringify(rotaCooking)){rotaCooking=next;renderWeek(filteredEvents(Store.events));}
+    }catch(e){console.warn("Household rota unavailable");}
+  }
+  window.addEventListener("household-rota-saved",refreshRotaCooking);
   function renderWeek(events){
     if(UI.view === "week") renderWeekPlanner(events);
+    refreshRotaCooking();
     var today = todayDate();
     var week = collectWeekItems(today, events, schoolNotices, generalTasks || []);
+    if(UI.filter==="all"&&(!UI.categories.length||UI.categories.includes("family"))){
+      Object.entries(rotaCooking).forEach(([date,person])=>{if(date>=dateToStr(today)&&date<=dateToStr(week.days[6]))week.items.push({date,rotaPerson:person,time:""});});
+      week.items.sort((a,b)=>a.date.localeCompare(b.date)||(a.time||"").localeCompare(b.time||""));
+    }
     var shortDate = new Intl.DateTimeFormat(undefined, {day:"numeric", month:"short", year:"numeric"});
     var dayLabel = new Intl.DateTimeFormat(undefined, {weekday:"long", day:"numeric", month:"short"});
     document.getElementById("weekDates").textContent =
@@ -2671,7 +2691,10 @@
       title.className = "name";
       var context = document.createElement("small");
       context.style.gridColumn = "1";
-      if(item.event){
+      if(item.rotaPerson){
+        title.textContent="Cooking · "+item.rotaPerson;context.textContent="Household responsibility";
+        button.addEventListener("click",()=>setView("household"));
+      }else if(item.event){
         title.textContent = displayTitle(item.event);
         var range = eventRangeLabel(item.event);
         var ongoing = range && item.event.date < dateToStr(today);
@@ -2743,6 +2766,7 @@
           item(body,t.text,"Task",function(){focusGeneralTask(t);},null,key<dateToStr(today));
         });
         renewalItems().filter(function(r){return r.date===key;}).forEach(function(r){item(body,r.title,r.kind,openRenewals,r.kind==="Cancellation deadline"?"var(--danger)":"var(--accent)",r.kind==="Cancellation deadline"&&key<dateToStr(today));});
+        if(rotaCooking[key]&&UI.filter==="all"&&(!UI.categories.length||UI.categories.includes("family")))item(body,"Cooking · "+rotaCooking[key],"Household responsibility",()=>setView("household"),catColor("family"),false);
         if(!body.children.length){var empty=document.createElement("p");empty.className="hint";empty.textContent="No events";body.appendChild(empty);}
         var add=document.createElement("button");add.type="button";add.className="btn btn-ghost";add.textContent="+ Add";add.setAttribute("aria-label","Add event on "+key);add.addEventListener("click",function(){openEventModal({mode:"add",date:key});});body.appendChild(add);
       })(new Date(start.getFullYear(),start.getMonth(),start.getDate()+i));
