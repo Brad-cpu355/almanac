@@ -1835,7 +1835,7 @@
         saveListChange(path, "PATCH", {checked:checked});
       });
       remove.addEventListener("click", function(){ saveListChange(path, "DELETE"); });
-      var edit=document.createElement("button");edit.type="button";edit.className="btn btn-ghost";edit.textContent="✎";edit.setAttribute("aria-label","Edit "+item.label);edit.onclick=function(){var value=prompt("Edit item",item.label);if(value!==null&&value.trim()&&value.trim()!==item.label)saveListChange(path,"PATCH",{label:value.trim()});};var attach=document.createElement("button");attach.type="button";attach.className="btn btn-ghost";attach.textContent="📎";attach.setAttribute("aria-label","Attachments for "+item.label);attach.onclick=()=>openAttachments("/api/attachments/list/"+encodeURIComponent(selected.id)+"/"+encodeURIComponent(item.id),listUnlockToken);row.append(label, attach, edit, remove);
+      var edit=document.createElement("button");edit.type="button";edit.className="btn btn-ghost";edit.textContent="✎";edit.setAttribute("aria-label","Edit "+item.label);edit.onclick=function(){var value=prompt("Edit item",item.label);if(value!==null&&value.trim()&&value.trim()!==item.label)saveListChange(path,"PATCH",{label:value.trim()});};var attach=document.createElement("button");attach.type="button";attach.className="btn btn-ghost";attach.textContent="📎";attach.setAttribute("aria-label","Attachments for "+item.label);attach.onclick=()=>openAttachments("/api/attachments/list/"+encodeURIComponent(selected.id)+"/"+encodeURIComponent(item.id),listUnlockToken);row.append(label, attach, edit, remove);attachmentCount(attach,"/api/attachments/list/"+encodeURIComponent(selected.id)+"/"+encodeURIComponent(item.id),listUnlockToken);
       (item.checked ? completed : open).appendChild(row);
     });
     document.getElementById("listRemaining").textContent = open.children.length + " left";
@@ -2889,6 +2889,9 @@
       " · " + days + " days";
   }
 
+  async function attachmentCount(node,path,token=""){
+    try{const response=await fetch(path,{cache:"no-store",headers:token?{"X-List-Unlock":token}:{}});if(!response.ok)return;const items=await response.json();if(!node.isConnected||!Array.isArray(items))return;node.textContent=items.length?"📎 "+items.length:(node.tagName==="BUTTON"?"📎":"");node.hidden=!items.length&&node.tagName!=="BUTTON";}catch{}
+  }
   async function openAttachments(path, token=""){
     const dialog=document.createElement("dialog");dialog.style.cssText="box-sizing:border-box;width:min(94vw,480px);max-height:85dvh;overflow:auto;background:var(--surface,var(--bg,#fff));color:var(--text);border:1px solid var(--line);border-radius:18px;padding:18px";
     const title=document.createElement("h3");title.textContent="Attachments";
@@ -2909,7 +2912,7 @@
     actions.append(tile("↑ File or photo",()=>file.click()),tile("↗ Web link",()=>{fields.replaceChildren();const url=field("https://…","url"),name=field("Link name (optional)");fields.append(url,name,button("Add link",async()=>{await add("link",url.value,name.value);fields.replaceChildren();}));url.focus();}),tile("▣ Vault document",async()=>{fields.replaceChildren();const response=await fetch("/api/vault/documents");if(!response.ok)throw Error("Vault access unavailable");const data=await response.json();const docs=Array.isArray(data)?data:data.documents;if(!Array.isArray(docs))throw Error("Document list unavailable");const picker=document.createElement("select");picker.style.cssText="width:100%;min-height:44px;font-size:16px";for(const d of docs){const option=document.createElement("option");option.value=d.id;option.textContent=d.title;picker.append(option);}fields.append(picker,button("Attach selected document",async()=>{if(picker.value)await add("vault",picker.value);fields.replaceChildren();}));}));
     actions.append(tile("◇ Household asset",async()=>{fields.replaceChildren();const response=await fetch("/api/renewals/assets",{cache:"no-store"});if(!response.ok)throw Error("Household access unavailable");const data=await response.json();const picker=document.createElement("select");picker.style.cssText="width:100%;min-height:44px;font-size:16px";for(const asset of data.assets||[]){const option=document.createElement("option");option.value=asset.id;option.textContent=[asset.name,asset.registration].filter(Boolean).join(" · ");picker.append(option);}if(!picker.options.length){fields.textContent="No household assets available";return;}fields.append(picker,button("Attach selected asset",async()=>{await add("asset",picker.value);fields.replaceChildren();}));}));
     dialog.append(head,rows,caption,actions,fields,status,file);
-    dialog.addEventListener("close",()=>dialog.remove());document.body.append(dialog);dialog.showModal();try{await refresh();}catch(e){status.textContent=e.message;}
+    dialog.addEventListener("close",()=>{dialog.remove();if(path.includes("/list/"))renderLists();else if(typeof render==="function")render();});document.body.append(dialog);dialog.showModal();try{await refresh();}catch(e){status.textContent=e.message;}
   }
   function appendWebLinks(node,value){
     const re=/https?:\/\/[^\s<>"']+/gi;let last=0;
@@ -2941,6 +2944,7 @@
         '<div class="chip-row">' + chips + '</div>' +
       '</div>';
 
+    if(ev.id){const indicator=document.createElement("span");indicator.className="chip";indicator.hidden=true;row.querySelector(".chip-row")?.append(indicator);attachmentCount(indicator,"/api/attachments/event/"+encodeURIComponent(ev.id));}
     if(ev.notes){var notes=row.querySelector(".event-main > .event-notes[data-linked-notes]");if(notes){notes.replaceChildren();appendWebLinks(notes,ev.notes);}}
     if(schoolNotice){
       var statusButton=document.createElement("button");
