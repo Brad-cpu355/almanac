@@ -1835,7 +1835,7 @@
         saveListChange(path, "PATCH", {checked:checked});
       });
       remove.addEventListener("click", function(){ saveListChange(path, "DELETE"); });
-      var edit=document.createElement("button");edit.type="button";edit.className="btn btn-ghost";edit.textContent="✎";edit.setAttribute("aria-label","Edit "+item.label);edit.onclick=function(){var value=prompt("Edit item",item.label);if(value!==null&&value.trim()&&value.trim()!==item.label)saveListChange(path,"PATCH",{label:value.trim()});};row.append(label, edit, remove);
+      var edit=document.createElement("button");edit.type="button";edit.className="btn btn-ghost";edit.textContent="✎";edit.setAttribute("aria-label","Edit "+item.label);edit.onclick=function(){var value=prompt("Edit item",item.label);if(value!==null&&value.trim()&&value.trim()!==item.label)saveListChange(path,"PATCH",{label:value.trim()});};var attach=document.createElement("button");attach.type="button";attach.className="btn btn-ghost";attach.textContent="📎";attach.setAttribute("aria-label","Attachments for "+item.label);attach.onclick=()=>openAttachments("/api/attachments/list/"+encodeURIComponent(selected.id)+"/"+encodeURIComponent(item.id),listUnlockToken);row.append(label, attach, edit, remove);
       (item.checked ? completed : open).appendChild(row);
     });
     document.getElementById("listRemaining").textContent = open.children.length + " left";
@@ -2889,6 +2889,22 @@
       " · " + days + " days";
   }
 
+  async function openAttachments(path, token=""){
+    const dialog=document.createElement("dialog");dialog.style.cssText="width:min(92vw,480px);max-height:80vh;overflow:auto;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:16px";
+    const title=document.createElement("h3");title.textContent="Attachments";
+    const rows=document.createElement("div"),status=document.createElement("p");
+    const headers=token?{"X-List-Unlock":token}:{};
+    const request=async(method="GET",body,id)=>{const response=await fetch(path+(id?"?attachment="+encodeURIComponent(id):""),{method,headers,body,cache:"no-store"});if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||"Attachment request failed");return response;};
+    const button=(label,fn)=>{const b=document.createElement("button");b.type="button";b.className="btn btn-ghost";b.textContent=label;b.onclick=async()=>{b.disabled=true;try{await fn();status.textContent="";}catch(e){status.textContent=e.message;}finally{b.disabled=false;}};return b;};
+    async function refresh(){const items=await (await request()).json();rows.replaceChildren();if(!items.length)rows.textContent="No attachments yet";
+      for(const item of items){const row=document.createElement("div");row.style.cssText="display:flex;align-items:center;gap:8px;overflow-wrap:anywhere;padding:8px 0";const name=document.createElement("span");name.style.flex="1";name.textContent=item.title;row.append(name);
+      row.append(button("Open",async()=>{if(item.kind==="file"){const blob=await (await request("GET",undefined,item.id)).blob();const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=item.title;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);}else if(item.kind==="link"){const u=new URL(item.target);if(["http:","https:"].includes(u.protocol))window.open(u.href,"_blank","noopener,noreferrer");}else if(item.kind==="vault"){window.open("/api/vault/files/"+encodeURIComponent(item.target),"_blank","noopener,noreferrer");}else{status.textContent="Open Household to view this asset";}}),button("Remove",async()=>{if(confirm("Remove this attachment?")){await request("DELETE",undefined,item.id);await refresh();}}));rows.append(row);}
+    }
+    async function add(kind,target,title,file){const form=new FormData();form.set("kind",kind);form.set("target",target||"");form.set("title",title||"");if(file)form.set("file",file);await request("POST",form);await refresh();}
+    const file=document.createElement("input");file.type="file";file.accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif";file.hidden=true;file.onchange=async()=>{try{if(file.files[0])await add("file","","",file.files[0]);}catch(e){status.textContent=e.message;}finally{file.value="";}};
+    dialog.append(title,rows,status,file,button("Upload PDF or photo",()=>file.click()),button("Add web link",async()=>{const url=prompt("Web address");if(url)await add("link",url,prompt("Link name (optional)")||"");}),button("Link Vault document",async()=>{const response=await fetch("/api/vault/documents");if(!response.ok)throw Error("Vault access unavailable");const data=await response.json();const docs=Array.isArray(data)?data:data.documents;if(!Array.isArray(docs))throw Error("Document list unavailable");const picker=document.createElement("select");for(const d of docs){const option=document.createElement("option");option.value=d.id;option.textContent=d.title;picker.append(option);}const save=button("Attach selected document",async()=>{if(picker.value)await add("vault",picker.value);picker.remove();save.remove();});dialog.append(picker,save);}),button("Close",()=>dialog.close()));
+    dialog.addEventListener("close",()=>dialog.remove());document.body.append(dialog);dialog.showModal();try{await refresh();}catch(e){status.textContent=e.message;}
+  }
   function appendWebLinks(node,value){
     const re=/https?:\/\/[^\s<>"']+/gi;let last=0;
     for(const m of String(value||"").matchAll(re)){let url=m[0].replace(/[.,;!?]+$/,"");node.append(document.createTextNode(value.slice(last,m.index)));const a=document.createElement("a");a.href=url;a.textContent=url;a.target="_blank";a.rel="noopener noreferrer";a.onclick=e=>e.stopPropagation();node.append(a);last=m.index+url.length;}
@@ -3501,6 +3517,7 @@
     el.fEndDate.min = el.fDate.value;
     el.fRecurring.disabled = opts.mode === "occurrence";
     updateRepeatFields();
+    let attachmentButton=document.getElementById("eventAttachmentsButton");if(!attachmentButton){attachmentButton=document.createElement("button");attachmentButton.id="eventAttachmentsButton";attachmentButton.type="button";attachmentButton.className="btn btn-ghost";attachmentButton.textContent="📎 Attachments";el.fNotes.after(attachmentButton);}attachmentButton.hidden=!editingId;attachmentButton.onclick=()=>{if(editingId)openAttachments("/api/attachments/event/"+encodeURIComponent(editingId));};
     refreshNoteLinks();
     el.eventOverlay.hidden = false;
     setTimeout(function(){ el.fTitle.focus(); }, 30);
