@@ -1821,7 +1821,7 @@
       checkbox.type = "checkbox";
       checkbox.checked = item.checked;
       var text = document.createElement("span");
-      text.textContent = item.label;
+      appendWebLinks(text,item.label); text.querySelectorAll('a').forEach(a=>a.addEventListener('click',e=>e.stopPropagation()));
       label.append(checkbox, text);
       var remove = document.createElement("button");
       remove.type = "button";
@@ -1835,7 +1835,7 @@
         saveListChange(path, "PATCH", {checked:checked});
       });
       remove.addEventListener("click", function(){ saveListChange(path, "DELETE"); });
-      row.append(label, remove);
+      var edit=document.createElement("button");edit.type="button";edit.className="btn btn-ghost";edit.textContent="✎";edit.setAttribute("aria-label","Edit "+item.label);edit.onclick=function(){var value=prompt("Edit item",item.label);if(value!==null&&value.trim()&&value.trim()!==item.label)saveListChange(path,"PATCH",{label:value.trim()});};row.append(label, edit, remove);
       (item.checked ? completed : open).appendChild(row);
     });
     document.getElementById("listRemaining").textContent = open.children.length + " left";
@@ -2475,7 +2475,7 @@
       var meta = document.createElement("p");
       meta.textContent = (child === "walter" ? "Walter" : "Ingalill") + " · " + (eventRangeLabel(ev) || dateToStr(item.occ)) + (ev.time ? " · "+ev.time : "");
       row.appendChild(title);row.appendChild(meta);
-      if(ev.notes){var notes=document.createElement("p");notes.textContent=ev.notes;row.appendChild(notes);}
+      if(ev.notes){var notes=document.createElement("p");appendWebLinks(notes,ev.notes);row.appendChild(notes);}
       var notice=schoolNotices.find(function(n){return n.linkedEventId===ev.id;});
       if(notice){var status=document.createElement("p");status.textContent="Status: "+(notice.status==="completed"?"Completed":notice.status==="upcoming"?"Upcoming":"Action required");row.appendChild(status);}
       row.addEventListener("click",function(){openEventModal({mode:"edit",event:ev});});
@@ -2889,6 +2889,11 @@
       " · " + days + " days";
   }
 
+  function appendWebLinks(node,value){
+    const re=/https?:\/\/[^\s<>"']+/gi;let last=0;
+    for(const m of String(value||"").matchAll(re)){let url=m[0].replace(/[.,;!?]+$/,"");node.append(document.createTextNode(value.slice(last,m.index)));const a=document.createElement("a");a.href=url;a.textContent=url;a.target="_blank";a.rel="noopener noreferrer";a.onclick=e=>e.stopPropagation();node.append(a);last=m.index+url.length;}
+    node.append(document.createTextNode(String(value||"").slice(last)));
+  }
   function buildEventRow(ev, occ, today, isPast){
     var row = document.createElement("div");
     row.className = "event-row" + (isPast ? " past" : "") + (sameDay(occ, today) && !isPast ? " is-today" : "");
@@ -2910,10 +2915,11 @@
       '<div class="event-main">' +
         '<div class="event-top"><span class="event-title">' + escapeHtml(displayTitle(ev)) + '</span>' + (ev.time ? '<span class="event-time mono">' + formatEventTime(ev) + '</span>' : '') + '</div>' +
         (eventRangeLabel(ev) ? '<div class="event-notes">' + escapeHtml(eventRangeLabel(ev)) + '</div>' : '') +
-        (ev.notes ? '<div class="event-notes">' + escapeHtml(ev.notes) + '</div>' : '') +
+        (ev.notes ? '<div class="event-notes" data-linked-notes>' + escapeHtml(ev.notes) + '</div>' : '') +
         '<div class="chip-row">' + chips + '</div>' +
       '</div>';
 
+    if(ev.notes){var notes=row.querySelector(".event-main > .event-notes[data-linked-notes]");if(notes){notes.replaceChildren();appendWebLinks(notes,ev.notes);}}
     if(schoolNotice){
       var statusButton=document.createElement("button");
       statusButton.type="button";
@@ -3495,11 +3501,14 @@
     el.fEndDate.min = el.fDate.value;
     el.fRecurring.disabled = opts.mode === "occurrence";
     updateRepeatFields();
+    refreshNoteLinks();
     el.eventOverlay.hidden = false;
     setTimeout(function(){ el.fTitle.focus(); }, 30);
   }
 
   // Keep the original date inputs as the source of truth for event validation and saving.
+  function refreshNoteLinks(){let box=document.getElementById("eventNoteLinks");if(!box){box=document.createElement("div");box.id="eventNoteLinks";box.className="hint";el.fNotes.after(box);}box.replaceChildren();appendWebLinks(box,el.fNotes.value);box.hidden=!box.querySelector("a");if(!box.hidden){for(const n of [...box.childNodes])if(n.nodeType===3)n.remove();box.querySelectorAll("a").forEach(a=>{a.style.display="block";a.style.overflowWrap="anywhere";});}}
+  el.fNotes.addEventListener("input",refreshNoteLinks);
   function installEventDatePicker(){
     const dialog=document.createElement("dialog");dialog.id="eventDatePicker";dialog.setAttribute("aria-label","Choose event date");
     dialog.innerHTML='<div class="panel-head"><button type="button" class="btn btn-ghost" data-prev aria-label="Previous month">‹</button><strong data-month aria-live="polite"></strong><button type="button" class="btn btn-ghost" data-next aria-label="Next month">›</button></div><div class="picker-grid"></div><div class="panel-actions"><button type="button" class="btn btn-ghost" data-clear>Clear</button><button type="button" class="btn btn-ghost" data-cancel>Cancel</button></div>';
