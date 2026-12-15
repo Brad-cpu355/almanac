@@ -82,6 +82,11 @@ export default {
           return json({ error: err.message }, 400);
         }
         console.error("Almanac API error:", err);
+        if (env.VAULT_DEVELOPMENT === "true" && /^\/api\/events(?:\/[^/]+)?$/.test(url.pathname)) {
+          const message = String(err?.message || err);
+          const diagnostic = message.replace(/\b[0-9a-f]{8}-[0-9a-f-]{27,}\b/gi, "[id]").slice(0, 300);
+          return json({ error: "Development event error: " + diagnostic }, 500);
+        }
         return json({ error: "Internal error" }, 500);
       }
     }
