@@ -317,6 +317,11 @@ async function handleLists(request, db, url, [listId, section, itemId, ...extra]
   }
   if (itemId && method === "PATCH") {
     const input = await request.json().catch(() => null);
+    if (typeof input?.label === "string" && input.checked === undefined) {
+      const label = listText(input.label, 200, "Item");
+      const result = await db.prepare("UPDATE checklist_items SET label=? WHERE list_id=? AND id=? AND " + lockGuard).bind(label,listId,itemId,...lockArgs).run();
+      return listResponse(result.meta.changes?{ok:true}:{error:"Item not found"},result.meta.changes?200:404);
+    }
     if (typeof input?.checked !== "boolean") throw new ValidationError("Choose whether the item is checked");
     const result = await db.prepare("UPDATE checklist_items SET checked=? WHERE list_id=? AND id=? AND " + lockGuard)
       .bind(Number(input.checked), listId, itemId, ...lockArgs).run();
