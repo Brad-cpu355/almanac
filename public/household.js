@@ -1,3 +1,4 @@
+import {showRota} from "./household-rota.js";
 import {active,due,needsAttention} from "./renewal-window.js";
 
 const kinds=["Vehicle","Home","Pet","Appliance","Family member","Other"];
@@ -62,7 +63,7 @@ window.addEventListener("pageshow",e=>{
 
 export function showHousehold(root,openRenewal,upload,initialId,expenseId){
  const shell=el("div"),status=el("p",null,"hint"),content=el("div");
- status.setAttribute("role","status");shell.append(status,content);root.replaceChildren(shell);
+ status.setAttribute("role","status");shell.append(status,content);root.replaceChildren(shell);showRota(root);
  async function load(id=null){
    const token=++generation;
    selected=id;status.textContent="Loading…";content.replaceChildren();
