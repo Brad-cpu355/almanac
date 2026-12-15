@@ -1,7 +1,7 @@
 name: Validate and deploy Vault development
 on:
   push:
-    branches: [feature/vault-ai-cost-optimisation, codex/vault-usd-accounting, feature/financial-renewals, feature/vault-renewal-links, feature/vault-extraction-reliability, feature/restore-personal-allowance, feature/vault-household-reminders, feature/iso-calendar-week-numbers]
+    branches: [feature/vault-ai-cost-optimisation, codex/vault-usd-accounting, feature/financial-renewals, feature/vault-renewal-links, feature/vault-extraction-reliability, feature/restore-personal-allowance, feature/vault-household-reminders, feature/iso-calendar-week-numbers, feature/event-links-list-edit]
   workflow_dispatch:
     inputs:
       deploy:
@@ -53,7 +53,7 @@ jobs:
       - run: npx wrangler deploy --dry-run --config wrangler.dev.toml
   deploy:
     needs: validate
-    if: (github.ref == 'refs/heads/feature/vault-ai-cost-optimisation' || github.ref == 'refs/heads/codex/vault-usd-accounting' || github.ref == 'refs/heads/feature/financial-renewals' || github.ref == 'refs/heads/feature/vault-renewal-links' || github.ref == 'refs/heads/feature/vault-extraction-reliability' || github.ref == 'refs/heads/feature/restore-personal-allowance' || github.ref == 'refs/heads/feature/vault-household-reminders' || github.ref == 'refs/heads/feature/iso-calendar-week-numbers') && ((github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-vault-dev]')))
+    if: (github.ref == 'refs/heads/feature/vault-ai-cost-optimisation' || github.ref == 'refs/heads/codex/vault-usd-accounting' || github.ref == 'refs/heads/feature/financial-renewals' || github.ref == 'refs/heads/feature/vault-renewal-links' || github.ref == 'refs/heads/feature/vault-extraction-reliability' || github.ref == 'refs/heads/feature/restore-personal-allowance' || github.ref == 'refs/heads/feature/vault-household-reminders' || github.ref == 'refs/heads/feature/iso-calendar-week-numbers' || github.ref == 'refs/heads/feature/event-links-list-edit') && ((github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-vault-dev]')))
     runs-on: ubuntu-latest
     environment: vault-development
     concurrency: vault-development-deploy
@@ -77,9 +77,9 @@ jobs:
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --command 'SELECT count(*) FROM renewals; SELECT count(*) FROM renewal_history;'
           npx wrangler secret list --config wrangler.dev.toml | jq -e 'any(.[]; .name == "RENEWALS_ALLOWED_EMAILS")' >/dev/null
       - run: npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/0004_family_document_vault.sql
-        if: github.ref != 'refs/heads/feature/financial-renewals' && github.ref != 'refs/heads/feature/vault-renewal-links' && github.ref != 'refs/heads/feature/vault-extraction-reliability' && github.ref != 'refs/heads/feature/restore-personal-allowance' && github.ref != 'refs/heads/feature/vault-household-reminders' && github.ref != 'refs/heads/feature/iso-calendar-week-numbers'
+        if: github.ref != 'refs/heads/feature/financial-renewals' && github.ref != 'refs/heads/feature/vault-renewal-links' && github.ref != 'refs/heads/feature/vault-extraction-reliability' && github.ref != 'refs/heads/feature/restore-personal-allowance' && github.ref != 'refs/heads/feature/vault-household-reminders' && github.ref != 'refs/heads/feature/iso-calendar-week-numbers' && github.ref != 'refs/heads/feature/event-links-list-edit'
       - run: npx wrangler d1 migrations apply almanac-preview-db --remote --config wrangler.dev.toml
-        if: github.ref != 'refs/heads/feature/financial-renewals' && github.ref != 'refs/heads/feature/vault-renewal-links' && github.ref != 'refs/heads/feature/vault-extraction-reliability' && github.ref != 'refs/heads/feature/restore-personal-allowance' && github.ref != 'refs/heads/feature/vault-household-reminders' && github.ref != 'refs/heads/feature/iso-calendar-week-numbers'
+        if: github.ref != 'refs/heads/feature/financial-renewals' && github.ref != 'refs/heads/feature/vault-renewal-links' && github.ref != 'refs/heads/feature/vault-extraction-reliability' && github.ref != 'refs/heads/feature/restore-personal-allowance' && github.ref != 'refs/heads/feature/vault-household-reminders' && github.ref != 'refs/heads/feature/iso-calendar-week-numbers' && github.ref != 'refs/heads/feature/event-links-list-edit'
       - name: Verify allowance secrets and apply additive schema
         if: github.ref == 'refs/heads/feature/restore-personal-allowance'
         run: |
@@ -105,7 +105,7 @@ jobs:
           npx wrangler d1 migrations apply almanac-preview-db --remote --config wrangler.dev.toml
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --command 'SELECT count(*) FROM renewal_documents;'
       - name: Record legacy stalled notes for verification
-        if: github.ref != 'refs/heads/feature/financial-renewals' && github.ref != 'refs/heads/feature/vault-renewal-links' && github.ref != 'refs/heads/feature/vault-extraction-reliability' && github.ref != 'refs/heads/feature/restore-personal-allowance' && github.ref != 'refs/heads/feature/vault-household-reminders' && github.ref != 'refs/heads/feature/iso-calendar-week-numbers'
+        if: github.ref != 'refs/heads/feature/financial-renewals' && github.ref != 'refs/heads/feature/vault-renewal-links' && github.ref != 'refs/heads/feature/vault-extraction-reliability' && github.ref != 'refs/heads/feature/restore-personal-allowance' && github.ref != 'refs/heads/feature/vault-household-reminders' && github.ref != 'refs/heads/feature/iso-calendar-week-numbers' && github.ref != 'refs/heads/feature/event-links-list-edit'
         run: |
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --json \
             --command "SELECT id FROM vault_documents WHERE status='processing' AND processing_token IS NULL AND file_type='text/plain'" \
@@ -131,7 +131,7 @@ jobs:
           npx wrangler d1 execute almanac-ai-budget --remote --config wrangler.dev.toml --file "$RUNNER_TEMP/legacy-budget.sql"
       - run: npx wrangler deploy --config wrangler.dev.toml
       - name: Verify legacy stalled notes recover
-        if: github.ref != 'refs/heads/feature/financial-renewals' && github.ref != 'refs/heads/feature/vault-renewal-links' && github.ref != 'refs/heads/feature/vault-extraction-reliability' && github.ref != 'refs/heads/feature/restore-personal-allowance' && github.ref != 'refs/heads/feature/vault-household-reminders' && github.ref != 'refs/heads/feature/iso-calendar-week-numbers'
+        if: github.ref != 'refs/heads/feature/financial-renewals' && github.ref != 'refs/heads/feature/vault-renewal-links' && github.ref != 'refs/heads/feature/vault-extraction-reliability' && github.ref != 'refs/heads/feature/restore-personal-allowance' && github.ref != 'refs/heads/feature/vault-household-reminders' && github.ref != 'refs/heads/feature/iso-calendar-week-numbers' && github.ref != 'refs/heads/feature/event-links-list-edit'
         timeout-minutes: 22
         run: |
           ids=$(jq -er ".[0].results | map(.id | select(test(\"^[a-fA-F0-9-]{36}$\")) | @sh) | join(\",\")" "$RUNNER_TEMP/vault-stalled-notes.json")
