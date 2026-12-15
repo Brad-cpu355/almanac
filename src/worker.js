@@ -1,4 +1,4 @@
-import { attachments } from "./item-attachments.js";
+import { attachments, ensureAttachments, sweepAttachments } from "./item-attachments.js";
 import { rota } from "./household-rota.js";
 import { handleRenewals } from "./renewals.js";
 import { verifiedAccessEmail } from "./budget-access.js";
@@ -36,6 +36,7 @@ export default {
     await consumeVaultJobs(batch, env);
   },
   async scheduled(event, env) {
+    try { await ensureLists(env.DB); await sweepAttachments(env); } catch(error) { console.error("Attachment cleanup failed",error); }
     if (event.cron === "* * * * *") {
       await Promise.all([
         env.VAULT_QUEUE && recoverVaultJobs(env),
@@ -362,6 +363,12 @@ async function handleApi(request, env, url) {
     const owner=await vaultAccess(request,env);
     if(typeof owner!=="string")return owner;
     const [, , type, first, second]=segments;
+    if(type==="counts"&&segments.length===3&&request.method==="GET"){
+      await ensureLists(env.DB);await ensureAttachments(env.DB);
+      const access=await listAccess(request,env.DB);
+      const {results}=await env.DB.prepare("SELECT a.parent,COUNT(*) AS count FROM item_attachments a WHERE EXISTS (SELECT 1 FROM events e WHERE a.parent='event:'||e.id) OR EXISTS (SELECT 1 FROM checklist_items i LEFT JOIN checklist_locks l ON l.list_id=i.list_id WHERE a.parent='list:'||i.list_id||':'||i.id AND (l.list_id IS NULL OR (l.list_id=? AND l.verifier=?))) GROUP BY a.parent").bind(access?.id||"",access?.verifier||"").all();
+      return Response.json(Object.fromEntries(results.map(r=>[r.parent,r.count])),{headers:{"Cache-Control":"no-store"}});
+    }
     if(type==="event"&&first&&!second&&segments.length===4){
       if(!await env.DB.prepare("SELECT id FROM events WHERE id=?").bind(first).first())return json({error:"Event not found"},404);
       return attachments(request,env,"event:"+first,owner);
