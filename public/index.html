@@ -1689,7 +1689,7 @@
     listPasswordForm.reset();
     listPasswordForm.hidden = true;
     if(!listUnlockToken) return;
-    listUnlockToken = "";
+    listUnlockToken = "";invalidateAttachmentCounts();
     checklists = checklists.map(function(list){
       return list.locked ? {id:list.id, locked:true} : list;
     });
@@ -2891,8 +2891,12 @@
       " · " + days + " days";
   }
 
+  const attachmentCountCache=new Map();
+  function invalidateAttachmentCounts(){attachmentCountCache.clear();}
   async function attachmentCount(node,path,token=""){
-    try{const response=await fetch(path,{cache:"no-store",headers:token?{"X-List-Unlock":token}:{}});if(!response.ok)return;const items=await response.json();if(!node.isConnected||!Array.isArray(items))return;node.textContent=items.length?"📎 "+items.length:(node.tagName==="BUTTON"?"📎":"");node.hidden=!items.length&&node.tagName!=="BUTTON";}catch{}
+    try{let entry=attachmentCountCache.get(token);if(!entry||Date.now()-entry.time>15000){entry={time:Date.now(),promise:fetch("/api/attachments/counts",{cache:"no-store",headers:token?{"X-List-Unlock":token}:{}}).then(r=>{if(!r.ok)throw Error("Counts unavailable");return r.json();})};attachmentCountCache.set(token,entry);}
+      const counts=await entry.promise;if(!node.isConnected||attachmentCountCache.get(token)!==entry)return;const key=path.split("/").slice(3).map(decodeURIComponent).join(":");const count=counts[key]||0;node.textContent=count?"📎 "+count:(node.tagName==="BUTTON"?"📎":"");node.hidden=!count&&node.tagName!=="BUTTON";
+    }catch{}
   }
   async function openAttachments(path, token=""){
     const dialog=document.createElement("dialog");dialog.style.cssText="box-sizing:border-box;width:min(94vw,480px);max-height:85dvh;overflow:auto;background:var(--surface,var(--bg,#fff));color:var(--text);border:1px solid var(--line);border-radius:18px;padding:18px";
@@ -2914,7 +2918,7 @@
     actions.append(tile("↑ File or photo",()=>file.click()),tile("↗ Web link",()=>{fields.replaceChildren();const url=field("https://…","url"),name=field("Link name (optional)");fields.append(url,name,button("Add link",async()=>{await add("link",url.value,name.value);fields.replaceChildren();}));url.focus();}),tile("▣ Vault document",async()=>{fields.replaceChildren();const response=await fetch("/api/vault/documents");if(!response.ok)throw Error("Vault access unavailable");const data=await response.json();const docs=Array.isArray(data)?data:data.documents;if(!Array.isArray(docs))throw Error("Document list unavailable");const picker=document.createElement("select");picker.style.cssText="width:100%;min-height:44px;font-size:16px";for(const d of docs){const option=document.createElement("option");option.value=d.id;option.textContent=d.title;picker.append(option);}fields.append(picker,button("Attach selected document",async()=>{if(picker.value)await add("vault",picker.value);fields.replaceChildren();}));}));
     actions.append(tile("◇ Household asset",async()=>{fields.replaceChildren();const response=await fetch("/api/renewals/assets",{cache:"no-store"});if(!response.ok)throw Error("Household access unavailable");const data=await response.json();const picker=document.createElement("select");picker.style.cssText="width:100%;min-height:44px;font-size:16px";for(const asset of data.assets||[]){const option=document.createElement("option");option.value=asset.id;option.textContent=[asset.name,asset.registration].filter(Boolean).join(" · ");picker.append(option);}if(!picker.options.length){fields.textContent="No household assets available";return;}fields.append(picker,button("Attach selected asset",async()=>{await add("asset",picker.value);fields.replaceChildren();}));}));
     dialog.append(head,rows,caption,actions,fields,status,file);
-    dialog.addEventListener("close",()=>{dialog.remove();if(path.includes("/list/"))renderLists();else if(typeof render==="function")render();});document.body.append(dialog);dialog.showModal();try{await refresh();}catch(e){status.textContent=e.message;}
+    dialog.addEventListener("close",()=>{dialog.remove();invalidateAttachmentCounts();if(path.includes("/list/"))renderLists();else if(typeof render==="function")render();});document.body.append(dialog);dialog.showModal();try{await refresh();}catch(e){status.textContent=e.message;}
   }
   function appendWebLinks(node,value){
     const re=/https?:\/\/[^\s<>"']+/gi;let last=0;
