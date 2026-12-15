@@ -569,6 +569,22 @@
   .field textarea{ resize:vertical; min-height:64px; }
   .row-2{ display:grid; grid-template-columns:1fr 1fr; gap:12px; }
 
+
+  #eventOverlay .panel {box-sizing:border-box;min-width:0;max-width:min(480px,100%);overflow-x:hidden;}
+  #eventForm .row-2 {grid-template-columns:repeat(2,minmax(0,1fr));}
+  #eventForm .field {min-width:0;}
+  #eventForm input,#eventForm textarea,#eventForm select {box-sizing:border-box;min-width:0;max-width:100%;}
+  #eventForm input[type="time"] {display:block;width:100%;-webkit-appearance:none;appearance:none;min-height:44px;}
+  @media(max-width:480px){#eventForm .row-2{grid-template-columns:minmax(0,1fr);gap:0;}}
+  .event-date-trigger {width:100%;min-height:44px;text-align:left;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-2);color:var(--ink);padding:10px 12px;font:inherit;}
+  #eventDatePicker {box-sizing:border-box;width:min(380px,calc(100% - 24px));max-height:85dvh;overflow:auto;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:12px;}
+  #eventDatePicker::backdrop {background:var(--overlay);}
+  .picker-grid {display:grid;grid-template-columns:24px repeat(7,minmax(0,1fr));gap:2px;align-items:center;text-align:center;}
+  .picker-grid span {font-size:.72rem;color:var(--ink-faint);}
+  .picker-grid button {min-width:0;min-height:40px;padding:0;border:0;border-radius:6px;background:var(--surface-2);color:var(--ink);font:inherit;}
+  .picker-grid button[aria-pressed="true"] {background:var(--accent);color:var(--accent-contrast);}
+  .picker-grid button:disabled {opacity:.35;}
+
   .cat-pills{ display:flex; gap:8px; flex-wrap:wrap; }
   .cat-pill{
     display:flex; align-items:center; gap:6px; border:1px solid var(--line); background:var(--surface-2);
@@ -3458,6 +3474,53 @@
     el.eventOverlay.hidden = false;
     setTimeout(function(){ el.fTitle.focus(); }, 30);
   }
+
+  // Keep the original date inputs as the source of truth for event validation and saving.
+  function installEventDatePicker(){
+    const dialog=document.createElement("dialog");dialog.id="eventDatePicker";dialog.setAttribute("aria-label","Choose event date");
+    dialog.innerHTML='<div class="panel-head"><button type="button" class="btn btn-ghost" data-prev aria-label="Previous month">‹</button><strong data-month aria-live="polite"></strong><button type="button" class="btn btn-ghost" data-next aria-label="Next month">›</button></div><div class="picker-grid"></div><div class="panel-actions"><button type="button" class="btn btn-ghost" data-clear>Clear</button><button type="button" class="btn btn-ghost" data-cancel>Cancel</button></div>';
+    document.body.appendChild(dialog);
+    let active,trigger,month;
+    const fmt=new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric"});
+    const inputs=["f-date","f-end-date","f-repeat-until","calendarInviteEndDate"].map(id=>document.getElementById(id));
+    const refresh=()=>inputs.forEach(input=>{const b=input.nextElementSibling;if(b?.classList.contains("event-date-trigger"))b.textContent=input.value?fmt.format(strToDate(input.value))+" · W"+isoWeek(strToDate(input.value)):"Choose date";});
+    function render(){
+      dialog.querySelector("[data-month]").textContent=month.toLocaleDateString("en-GB",{month:"long",year:"numeric"});
+      const grid=dialog.querySelector(".picker-grid");grid.replaceChildren();
+      function span(t){const e=document.createElement("span");e.textContent=t;grid.appendChild(e);}
+      ["Wk","M","T","W","T","F","S","S"].forEach(span);
+      const start=new Date(month.getFullYear(),month.getMonth(),1-(month.getDay()+6)%7);
+      const last=new Date(month.getFullYear(),month.getMonth()+1,0);
+      for(let row=new Date(start);row<=last;row.setDate(row.getDate()+7)){
+        span(isoWeek(row));
+        for(let i=0;i<7;i++){
+          const d=new Date(row.getFullYear(),row.getMonth(),row.getDate()+i),key=dateToStr(d);
+          if(d.getMonth()!==month.getMonth()){span("");continue;}
+          const b=document.createElement("button");b.type="button";b.textContent=d.getDate();b.setAttribute("aria-label",fmt.format(d));b.setAttribute("aria-pressed",String(key===active.value));b.disabled=!!((active.min&&key<active.min)||(active.max&&key>active.max));b.onclick=()=>choose(key);grid.appendChild(b);
+        }
+      }
+      dialog.querySelector("[data-clear]").hidden=active.required;
+    }
+    function choose(value){active.value=value;active.dispatchEvent(new Event("input",{bubbles:true}));active.dispatchEvent(new Event("change",{bubbles:true}));refresh();dialog.close();}
+    inputs.forEach(input=>{
+      const b=document.createElement("button");b.type="button";b.className="event-date-trigger";b.setAttribute("aria-haspopup","dialog");
+      const label=document.querySelector('label[for="'+input.id+'"]');b.id=input.id+"-picker";if(label){label.htmlFor=b.id;b.setAttribute("aria-label",label.textContent);}
+      input.hidden=true;input.style.display="none";input.after(b);
+      b.onclick=()=>{active=input;trigger=b;const d=strToDate(input.value||document.getElementById("f-date").value||dateToStr(todayDate()));month=new Date(d.getFullYear(),d.getMonth(),1);render();dialog.showModal();};
+      input.addEventListener("change",refresh);input.addEventListener("input",refresh);
+    });
+    dialog.querySelector("[data-prev]").onclick=()=>{month.setMonth(month.getMonth()-1);render();};
+    dialog.querySelector("[data-next]").onclick=()=>{month.setMonth(month.getMonth()+1);render();};
+    dialog.querySelector("[data-clear]").onclick=()=>choose("");
+    dialog.querySelector("[data-cancel]").onclick=()=>dialog.close();
+    dialog.addEventListener("close",()=>trigger?.focus());
+    dialog.addEventListener("keydown",e=>{if(e.key==="Escape")e.stopPropagation();});
+    new MutationObserver(refresh).observe(document.getElementById("eventOverlay"),{attributes:true,attributeFilter:["hidden"]});
+    document.getElementById("eventForm").addEventListener("change",refresh);
+    refresh();
+  }
+  installEventDatePicker();
+
   function closeEventModal(){ el.eventOverlay.hidden = true; calendarInvite.open = false; editingId = null; }
   el.eventClose.addEventListener("click", closeEventModal);
   el.eventOverlay.addEventListener("click", function(e){ if(e.target === el.eventOverlay) closeEventModal(); });
