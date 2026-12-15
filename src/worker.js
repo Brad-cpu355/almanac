@@ -1,3 +1,4 @@
+import { rota } from "./household-rota.js";
 import { handleRenewals } from "./renewals.js";
 import { verifiedAccessEmail } from "./budget-access.js";
 import { allowancePath, handlePersonalAllowance } from "./personal-allowance.js";
@@ -71,6 +72,11 @@ export default {
     if (url.pathname === "/api/vault/gmail/search") return searchVaultGmail(request, env, url);
     if (url.pathname === "/api/vault" || url.pathname.startsWith("/api/vault/")) return handleVault(request, env);
     if (url.pathname === "/api/renewals" || url.pathname.startsWith("/api/renewals/")) return handleRenewals(request, env);
+    if (url.pathname === "/api/household-rota") {
+      const owner=await vaultAccess(request,env);
+      if(typeof owner!=="string")return owner;
+      return rota(request,env);
+    }
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
       try {
