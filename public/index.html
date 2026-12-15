@@ -1402,7 +1402,9 @@
         body: JSON.stringify(data)
       });
       if(!res.ok) throw new Error((await safeJson(res)).error || "Save failed");
+      const created=await res.json();
       await this.refresh();
+      return created;
     },
     async update(id, data){
       var res = await fetch("/api/events/" + encodeURIComponent(id), {
@@ -3527,7 +3529,7 @@
     el.fEndDate.min = el.fDate.value;
     el.fRecurring.disabled = opts.mode === "occurrence";
     updateRepeatFields();
-    let attachmentButton=document.getElementById("eventAttachmentsButton");if(!attachmentButton){attachmentButton=document.createElement("button");attachmentButton.id="eventAttachmentsButton";attachmentButton.type="button";attachmentButton.className="btn btn-ghost";attachmentButton.textContent="📎 Attachments";el.fNotes.after(attachmentButton);}attachmentButton.hidden=!editingId;attachmentButton.onclick=()=>{if(editingId)openAttachments("/api/attachments/event/"+encodeURIComponent(editingId));};
+    let attachmentButton=document.getElementById("eventAttachmentsButton");if(!attachmentButton){attachmentButton=document.createElement("button");attachmentButton.id="eventAttachmentsButton";attachmentButton.type="button";attachmentButton.className="btn btn-ghost";attachmentButton.textContent="📎 Attachments";el.fNotes.after(attachmentButton);}attachmentButton.hidden=opts.mode==="occurrence";attachmentButton.textContent=editingId?"📎 Attachments":"📎 Save & add attachments";attachmentButton.onclick=()=>{if(editingId)openAttachments("/api/attachments/event/"+encodeURIComponent(editingId));else{el.eventForm.dataset.attachAfterSave="yes";el.eventForm.requestSubmit();}};delete el.eventForm.dataset.attachAfterSave;
     refreshNoteLinks();
     el.eventOverlay.hidden = false;
     setTimeout(function(){ el.fTitle.focus(); }, 30);
@@ -3640,6 +3642,7 @@
 
   el.eventForm.addEventListener("submit", async function(e){
     e.preventDefault();
+    const attachAfterSave=el.eventForm.dataset.attachAfterSave==="yes";delete el.eventForm.dataset.attachAfterSave;
     var title = el.fTitle.value.trim();
     if(!title){ el.errTitle.classList.add("show"); el.fTitle.focus(); return; }
 
@@ -3673,7 +3676,7 @@
     try{
       if(eventContext.mode === "occurrence"){ await saveOccurrence(eventContext.event,eventContext.date,data); }
       else if(editingId){ await Store.update(editingId, data); await loadSchoolNotices(); }
-      else { await Store.add(data); }
+      else { const created=await Store.add(data);if(attachAfterSave&&created?.id){closeEventModal();showToast("Event saved");await openAttachments("/api/attachments/event/"+encodeURIComponent(created.id));return;} }
       closeEventModal();
       showToast("Saved");
     }catch(err){
