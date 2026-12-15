@@ -129,6 +129,18 @@ jobs:
           (p/"legacy-budget.sql").write_text("\n".join(sql))
           PY
           npx wrangler d1 execute almanac-ai-budget --remote --config wrangler.dev.toml --file "$RUNNER_TEMP/legacy-budget.sql"
+      - name: Repair and verify development event schema
+        if: github.ref == 'refs/heads/feature/event-date-picker'
+        run: |
+          set -euo pipefail
+          npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file schema.sql
+          for spec in 'end_date TEXT DEFAULT NULL' 'repeat_frequency TEXT DEFAULT NULL' 'repeat_until TEXT DEFAULT NULL' "skipped_dates TEXT NOT NULL DEFAULT '[]'"; do
+            col=${spec%% *}
+            if ! npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --json --command "PRAGMA table_info(events)" | jq -e --arg col "$col" '.[0].results | any(.name == $col)' >/dev/null; then
+              npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --command "ALTER TABLE events ADD COLUMN $spec"
+            fi
+          done
+          npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --command "SELECT id,title,date,time,category,recurring,notes,created_at,end_date,repeat_frequency,repeat_until,skipped_dates FROM events LIMIT 0"
       - run: npx wrangler deploy --config wrangler.dev.toml
       - name: Verify legacy stalled notes recover
         if: github.ref != 'refs/heads/feature/financial-renewals' && github.ref != 'refs/heads/feature/vault-renewal-links' && github.ref != 'refs/heads/feature/vault-extraction-reliability' && github.ref != 'refs/heads/feature/restore-personal-allowance' && github.ref != 'refs/heads/feature/vault-household-reminders' && github.ref != 'refs/heads/feature/iso-calendar-week-numbers' && github.ref != 'refs/heads/feature/event-date-picker'
