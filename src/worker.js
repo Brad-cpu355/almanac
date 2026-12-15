@@ -1,3 +1,4 @@
+import { attachments, ensureAttachments, sweepAttachments } from "./item-attachments.js";
 import { rota } from "./household-rota.js";
 import { handleRenewals } from "./renewals.js";
 import { verifiedAccessEmail } from "./budget-access.js";
@@ -35,6 +36,7 @@ export default {
     await consumeVaultJobs(batch, env);
   },
   async scheduled(event, env) {
+    try { await ensureLists(env.DB); await sweepAttachments(env); } catch(error) { console.error("Attachment cleanup failed",error); }
     if (event.cron === "* * * * *") {
       await Promise.all([
         env.VAULT_QUEUE && recoverVaultJobs(env),
@@ -317,6 +319,11 @@ async function handleLists(request, db, url, [listId, section, itemId, ...extra]
   }
   if (itemId && method === "PATCH") {
     const input = await request.json().catch(() => null);
+    if (typeof input?.label === "string" && input.checked === undefined) {
+      const label = listText(input.label, 200, "Item");
+      const result = await db.prepare("UPDATE checklist_items SET label=? WHERE list_id=? AND id=? AND " + lockGuard).bind(label,listId,itemId,...lockArgs).run();
+      return listResponse(result.meta.changes?{ok:true}:{error:"Item not found"},result.meta.changes?200:404);
+    }
     if (typeof input?.checked !== "boolean") throw new ValidationError("Choose whether the item is checked");
     const result = await db.prepare("UPDATE checklist_items SET checked=? WHERE list_id=? AND id=? AND " + lockGuard)
       .bind(Number(input.checked), listId, itemId, ...lockArgs).run();
@@ -352,6 +359,30 @@ async function handleApi(request, env, url) {
   if (segments[1] === "personal-email") return handlePersonalEmail(request, env, url, segments[2]);
   if (segments[1] === "school-email") return handleSchoolEmail(request, env, url, segments[2]);
   if (segments[1] === "school-notices") return handleSchoolNotices(request, env, segments[2]);
+  if (segments[1] === "attachments") {
+    const owner=await vaultAccess(request,env);
+    if(typeof owner!=="string")return owner;
+    const [, , type, first, second]=segments;
+    if(type==="counts"&&segments.length===3&&request.method==="GET"){
+      await ensureLists(env.DB);await ensureAttachments(env.DB);
+      const access=await listAccess(request,env.DB);
+      const {results}=await env.DB.prepare("SELECT a.parent,COUNT(*) AS count FROM item_attachments a WHERE EXISTS (SELECT 1 FROM events e WHERE a.parent='event:'||e.id) OR EXISTS (SELECT 1 FROM checklist_items i LEFT JOIN checklist_locks l ON l.list_id=i.list_id WHERE a.parent='list:'||i.list_id||':'||i.id AND (l.list_id IS NULL OR (l.list_id=? AND l.verifier=?))) GROUP BY a.parent").bind(access?.id||"",access?.verifier||"").all();
+      return Response.json(Object.fromEntries(results.map(r=>[r.parent,r.count])),{headers:{"Cache-Control":"no-store"}});
+    }
+    if(type==="event"&&first&&!second&&segments.length===4){
+      if(!await env.DB.prepare("SELECT id FROM events WHERE id=?").bind(first).first())return json({error:"Event not found"},404);
+      return attachments(request,env,"event:"+first,owner);
+    }
+    if(type==="list"&&first&&second&&segments.length===5){
+      await ensureLists(env.DB);
+      const lock=await env.DB.prepare("SELECT verifier FROM checklist_locks WHERE list_id=?").bind(first).first();
+      const access=await listAccess(request,env.DB,first);
+      if(lock&&access?.verifier!==lock.verifier)return json({error:"Unlock this list first"},403);
+      if(!await env.DB.prepare("SELECT id FROM checklist_items WHERE list_id=? AND id=?").bind(first,second).first())return json({error:"Item not found"},404);
+      return attachments(request,env,"list:"+first+":"+second,owner);
+    }
+    return json({error:"Not found"},404);
+  }
   if (segments[1] === "lists") return handleLists(request, env.DB, url, segments.slice(2));
   if (segments[1] === "tasks") return handleTasks(request, env, segments[2]);
   if (segments[1] !== "events") return json({ error: "Not found" }, 404);

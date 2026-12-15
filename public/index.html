@@ -1402,7 +1402,9 @@
         body: JSON.stringify(data)
       });
       if(!res.ok) throw new Error((await safeJson(res)).error || "Save failed");
+      const created=await res.json();
       await this.refresh();
+      return created;
     },
     async update(id, data){
       var res = await fetch("/api/events/" + encodeURIComponent(id), {
@@ -1687,7 +1689,7 @@
     listPasswordForm.reset();
     listPasswordForm.hidden = true;
     if(!listUnlockToken) return;
-    listUnlockToken = "";
+    listUnlockToken = "";invalidateAttachmentCounts();
     checklists = checklists.map(function(list){
       return list.locked ? {id:list.id, locked:true} : list;
     });
@@ -1821,7 +1823,7 @@
       checkbox.type = "checkbox";
       checkbox.checked = item.checked;
       var text = document.createElement("span");
-      text.textContent = item.label;
+      appendWebLinks(text,item.label); text.querySelectorAll('a').forEach(a=>a.addEventListener('click',e=>e.stopPropagation()));
       label.append(checkbox, text);
       var remove = document.createElement("button");
       remove.type = "button";
@@ -1835,7 +1837,7 @@
         saveListChange(path, "PATCH", {checked:checked});
       });
       remove.addEventListener("click", function(){ saveListChange(path, "DELETE"); });
-      row.append(label, remove);
+      var edit=document.createElement("button");edit.type="button";edit.className="btn btn-ghost";edit.textContent="✎";edit.setAttribute("aria-label","Edit "+item.label);edit.onclick=function(){var value=prompt("Edit item",item.label);if(value!==null&&value.trim()&&value.trim()!==item.label)saveListChange(path,"PATCH",{label:value.trim()});};var attach=document.createElement("button");attach.type="button";attach.className="btn btn-ghost";attach.textContent="📎";attach.setAttribute("aria-label","Attachments for "+item.label);attach.onclick=()=>openAttachments("/api/attachments/list/"+encodeURIComponent(selected.id)+"/"+encodeURIComponent(item.id),listUnlockToken);row.append(label, attach, edit, remove);attachmentCount(attach,"/api/attachments/list/"+encodeURIComponent(selected.id)+"/"+encodeURIComponent(item.id),listUnlockToken);
       (item.checked ? completed : open).appendChild(row);
     });
     document.getElementById("listRemaining").textContent = open.children.length + " left";
@@ -2475,7 +2477,7 @@
       var meta = document.createElement("p");
       meta.textContent = (child === "walter" ? "Walter" : "Ingalill") + " · " + (eventRangeLabel(ev) || dateToStr(item.occ)) + (ev.time ? " · "+ev.time : "");
       row.appendChild(title);row.appendChild(meta);
-      if(ev.notes){var notes=document.createElement("p");notes.textContent=ev.notes;row.appendChild(notes);}
+      if(ev.notes){var notes=document.createElement("p");appendWebLinks(notes,ev.notes);row.appendChild(notes);}
       var notice=schoolNotices.find(function(n){return n.linkedEventId===ev.id;});
       if(notice){var status=document.createElement("p");status.textContent="Status: "+(notice.status==="completed"?"Completed":notice.status==="upcoming"?"Upcoming":"Action required");row.appendChild(status);}
       row.addEventListener("click",function(){openEventModal({mode:"edit",event:ev});});
@@ -2889,6 +2891,40 @@
       " · " + days + " days";
   }
 
+  const attachmentCountCache=new Map();
+  function invalidateAttachmentCounts(){attachmentCountCache.clear();}
+  async function attachmentCount(node,path,token=""){
+    try{let entry=attachmentCountCache.get(token);if(!entry||Date.now()-entry.time>15000){entry={time:Date.now(),promise:fetch("/api/attachments/counts",{cache:"no-store",headers:token?{"X-List-Unlock":token}:{}}).then(r=>{if(!r.ok)throw Error("Counts unavailable");return r.json();})};attachmentCountCache.set(token,entry);}
+      const counts=await entry.promise;if(!node.isConnected||attachmentCountCache.get(token)!==entry)return;const key=path.split("/").slice(3).map(decodeURIComponent).join(":");const count=counts[key]||0;node.textContent=count?"📎 "+count:(node.tagName==="BUTTON"?"📎":"");node.hidden=!count&&node.tagName!=="BUTTON";
+    }catch{}
+  }
+  async function openAttachments(path, token=""){
+    const dialog=document.createElement("dialog");dialog.style.cssText="box-sizing:border-box;width:min(94vw,480px);max-height:85dvh;overflow:auto;background:var(--surface,var(--bg,#fff));color:var(--text);border:1px solid var(--line);border-radius:18px;padding:18px";
+    const title=document.createElement("h3");title.textContent="Attachments";
+    const rows=document.createElement("div"),status=document.createElement("p"),actions=document.createElement("div"),fields=document.createElement("div");actions.style.cssText="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px";fields.style.cssText="display:grid;gap:8px;margin-top:12px";status.setAttribute("role","status");
+    const headers=token?{"X-List-Unlock":token}:{};
+    const request=async(method="GET",body,id)=>{const response=await fetch(path+(id?"?attachment="+encodeURIComponent(id):""),{method,headers,body,cache:"no-store"});if(!response.ok)throw Error((await response.json().catch(()=>({}))).error||"Attachment request failed");return response;};
+    const button=(label,fn)=>{const b=document.createElement("button");b.type="button";b.className="btn btn-ghost";b.textContent=label;b.onclick=async()=>{b.disabled=true;try{await fn();status.textContent="";}catch(e){status.textContent=e.message;}finally{b.disabled=false;}};return b;};
+    async function refresh(){const items=await (await request()).json();rows.replaceChildren();if(!items.length)rows.textContent="No attachments yet";
+      for(const item of items){const row=document.createElement("div");row.style.cssText="display:flex;align-items:center;gap:8px;overflow-wrap:anywhere;padding:12px 0;border-bottom:1px solid var(--line)";const name=document.createElement("span");name.style.flex="1";name.textContent=({file:"▤ ",link:"↗ ",vault:"▣ ",asset:"◇ "}[item.kind]||"")+item.title;row.append(name);
+      row.append(button("Open",async()=>{if(item.kind==="file"){const blob=await (await request("GET",undefined,item.id)).blob();const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=item.title;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);}else if(item.kind==="link"){const u=new URL(item.target);if(["http:","https:"].includes(u.protocol))window.open(u.href,"_blank","noopener,noreferrer");}else if(item.kind==="vault"){window.open("/api/vault/files/"+encodeURIComponent(item.target),"_blank","noopener,noreferrer");}else{const response=await fetch("/api/renewals/assets/"+encodeURIComponent(item.target),{cache:"no-store"});if(!response.ok)throw Error("Asset unavailable or private");const data=await response.json();const asset=data.asset||data;fields.replaceChildren();const detail=document.createElement("p");detail.textContent=[asset.name,asset.kind,asset.registration,asset.notes].filter(Boolean).join(" · ");fields.append(detail);}}),button("Remove",async()=>{if(confirm("Remove this attachment?")){await request("DELETE",undefined,item.id);await refresh();}}));rows.append(row);}
+    }
+    async function add(kind,target,title,file){const form=new FormData();form.set("kind",kind);form.set("target",target||"");form.set("title",title||"");if(file)form.set("file",file);await request("POST",form);await refresh();}
+    const file=document.createElement("input");file.type="file";file.accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif";file.hidden=true;file.onchange=async()=>{try{if(file.files[0])await add("file","","",file.files[0]);}catch(e){status.textContent=e.message;}finally{file.value="";}};
+    const head=document.createElement("div");head.style.cssText="display:flex;align-items:center;justify-content:space-between;gap:8px";title.style.margin="0";head.append(title,button("✕",()=>dialog.close()));
+    const caption=document.createElement("h4");caption.textContent="Add attachment";caption.style.margin="18px 0 0";
+    function tile(label,fn){const b=button(label,fn);b.style.cssText="min-height:60px;border:1px solid var(--line);border-radius:10px;white-space:normal;padding:10px";return b;}
+    function field(placeholder,type="text"){const input=document.createElement("input");input.type=type;input.placeholder=placeholder;input.setAttribute("aria-label",placeholder);input.style.cssText="width:100%;box-sizing:border-box;min-height:44px;font-size:16px";return input;}
+    actions.append(tile("↑ File or photo",()=>file.click()),tile("↗ Web link",()=>{fields.replaceChildren();const url=field("https://…","url"),name=field("Link name (optional)");fields.append(url,name,button("Add link",async()=>{await add("link",url.value,name.value);fields.replaceChildren();}));url.focus();}),tile("▣ Vault document",async()=>{fields.replaceChildren();const response=await fetch("/api/vault/documents");if(!response.ok)throw Error("Vault access unavailable");const data=await response.json();const docs=Array.isArray(data)?data:data.documents;if(!Array.isArray(docs))throw Error("Document list unavailable");const picker=document.createElement("select");picker.style.cssText="width:100%;min-height:44px;font-size:16px";for(const d of docs){const option=document.createElement("option");option.value=d.id;option.textContent=d.title;picker.append(option);}fields.append(picker,button("Attach selected document",async()=>{if(picker.value)await add("vault",picker.value);fields.replaceChildren();}));}));
+    actions.append(tile("◇ Household asset",async()=>{fields.replaceChildren();const response=await fetch("/api/renewals/assets",{cache:"no-store"});if(!response.ok)throw Error("Household access unavailable");const data=await response.json();const picker=document.createElement("select");picker.style.cssText="width:100%;min-height:44px;font-size:16px";for(const asset of data.assets||[]){const option=document.createElement("option");option.value=asset.id;option.textContent=[asset.name,asset.registration].filter(Boolean).join(" · ");picker.append(option);}if(!picker.options.length){fields.textContent="No household assets available";return;}fields.append(picker,button("Attach selected asset",async()=>{await add("asset",picker.value);fields.replaceChildren();}));}));
+    dialog.append(head,rows,caption,actions,fields,status,file);
+    dialog.addEventListener("close",()=>{dialog.remove();invalidateAttachmentCounts();if(path.includes("/list/"))renderLists();else if(typeof render==="function")render();});document.body.append(dialog);dialog.showModal();try{await refresh();}catch(e){status.textContent=e.message;}
+  }
+  function appendWebLinks(node,value){
+    const re=/https?:\/\/[^\s<>"']+/gi;let last=0;
+    for(const m of String(value||"").matchAll(re)){let url=m[0].replace(/[.,;!?]+$/,"");node.append(document.createTextNode(value.slice(last,m.index)));const a=document.createElement("a");a.href=url;a.textContent=url;a.target="_blank";a.rel="noopener noreferrer";a.onclick=e=>e.stopPropagation();node.append(a);last=m.index+url.length;}
+    node.append(document.createTextNode(String(value||"").slice(last)));
+  }
   function buildEventRow(ev, occ, today, isPast){
     var row = document.createElement("div");
     row.className = "event-row" + (isPast ? " past" : "") + (sameDay(occ, today) && !isPast ? " is-today" : "");
@@ -2910,10 +2946,12 @@
       '<div class="event-main">' +
         '<div class="event-top"><span class="event-title">' + escapeHtml(displayTitle(ev)) + '</span>' + (ev.time ? '<span class="event-time mono">' + formatEventTime(ev) + '</span>' : '') + '</div>' +
         (eventRangeLabel(ev) ? '<div class="event-notes">' + escapeHtml(eventRangeLabel(ev)) + '</div>' : '') +
-        (ev.notes ? '<div class="event-notes">' + escapeHtml(ev.notes) + '</div>' : '') +
+        (ev.notes ? '<div class="event-notes" data-linked-notes>' + escapeHtml(ev.notes) + '</div>' : '') +
         '<div class="chip-row">' + chips + '</div>' +
       '</div>';
 
+    if(ev.id){const indicator=document.createElement("span");indicator.className="chip";indicator.hidden=true;row.querySelector(".chip-row")?.append(indicator);attachmentCount(indicator,"/api/attachments/event/"+encodeURIComponent(ev.id));}
+    if(ev.notes){var notes=row.querySelector(".event-main > .event-notes[data-linked-notes]");if(notes){notes.replaceChildren();appendWebLinks(notes,ev.notes);}}
     if(schoolNotice){
       var statusButton=document.createElement("button");
       statusButton.type="button";
@@ -3495,11 +3533,15 @@
     el.fEndDate.min = el.fDate.value;
     el.fRecurring.disabled = opts.mode === "occurrence";
     updateRepeatFields();
+    let attachmentButton=document.getElementById("eventAttachmentsButton");if(!attachmentButton){attachmentButton=document.createElement("button");attachmentButton.id="eventAttachmentsButton";attachmentButton.type="button";attachmentButton.className="btn btn-ghost";attachmentButton.textContent="📎 Attachments";el.fNotes.after(attachmentButton);}attachmentButton.hidden=opts.mode==="occurrence";attachmentButton.textContent=editingId?"📎 Attachments":"📎 Save & add attachments";attachmentButton.onclick=()=>{if(editingId)openAttachments("/api/attachments/event/"+encodeURIComponent(editingId));else{el.eventForm.dataset.attachAfterSave="yes";el.eventForm.requestSubmit();}};delete el.eventForm.dataset.attachAfterSave;
+    refreshNoteLinks();
     el.eventOverlay.hidden = false;
     setTimeout(function(){ el.fTitle.focus(); }, 30);
   }
 
   // Keep the original date inputs as the source of truth for event validation and saving.
+  function refreshNoteLinks(){let box=document.getElementById("eventNoteLinks");if(!box){box=document.createElement("div");box.id="eventNoteLinks";box.className="hint";el.fNotes.after(box);}box.replaceChildren();appendWebLinks(box,el.fNotes.value);box.hidden=!box.querySelector("a");if(!box.hidden){for(const n of [...box.childNodes])if(n.nodeType===3)n.remove();box.querySelectorAll("a").forEach(a=>{a.style.display="block";a.style.overflowWrap="anywhere";});}}
+  el.fNotes.addEventListener("input",refreshNoteLinks);
   function installEventDatePicker(){
     const dialog=document.createElement("dialog");dialog.id="eventDatePicker";dialog.setAttribute("aria-label","Choose event date");
     dialog.innerHTML='<div class="panel-head"><button type="button" class="btn btn-ghost" data-prev aria-label="Previous month">‹</button><strong data-month aria-live="polite"></strong><button type="button" class="btn btn-ghost" data-next aria-label="Next month">›</button></div><div class="picker-grid"></div><div class="panel-actions"><button type="button" class="btn btn-ghost" data-clear>Clear</button><button type="button" class="btn btn-ghost" data-cancel>Cancel</button></div>';
@@ -3604,6 +3646,7 @@
 
   el.eventForm.addEventListener("submit", async function(e){
     e.preventDefault();
+    const attachAfterSave=el.eventForm.dataset.attachAfterSave==="yes";delete el.eventForm.dataset.attachAfterSave;
     var title = el.fTitle.value.trim();
     if(!title){ el.errTitle.classList.add("show"); el.fTitle.focus(); return; }
 
@@ -3637,7 +3680,7 @@
     try{
       if(eventContext.mode === "occurrence"){ await saveOccurrence(eventContext.event,eventContext.date,data); }
       else if(editingId){ await Store.update(editingId, data); await loadSchoolNotices(); }
-      else { await Store.add(data); }
+      else { const created=await Store.add(data);if(attachAfterSave&&created?.id){closeEventModal();showToast("Event saved");await openAttachments("/api/attachments/event/"+encodeURIComponent(created.id));return;} }
       closeEventModal();
       showToast("Saved");
     }catch(err){
