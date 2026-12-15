@@ -130,6 +130,34 @@ jobs:
           PY
           npx wrangler d1 execute almanac-ai-budget --remote --config wrangler.dev.toml --file "$RUNNER_TEMP/legacy-budget.sql"
       - run: npx wrangler deploy --config wrangler.dev.toml
+      - name: Verify live development attachment cleanup
+        if: github.ref == 'refs/heads/feature/event-links-list-edit'
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          id=$(cat /proc/sys/kernel/random/uuid)
+          key="event-list-attachments/$id"
+          db() { npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --json --command "$1"; }
+          cleanup() {
+            npx wrangler r2 object delete "almanac-vault-dev/$key" --remote --config wrangler.dev.toml || true
+            db "DELETE FROM item_attachments WHERE id='$id' AND target='$key';" || true
+          }
+          trap cleanup EXIT
+          db "CREATE TABLE IF NOT EXISTS item_attachments (id TEXT PRIMARY KEY, parent TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, target TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '');"
+          printf 'Almanac integration test' > "$RUNNER_TEMP/attachment-test.txt"
+          npx wrangler r2 object put "almanac-vault-dev/$key" --remote --config wrangler.dev.toml --file "$RUNNER_TEMP/attachment-test.txt"
+          db "INSERT INTO item_attachments(id,parent,kind,title,target,mime) VALUES ('$id','event:$id','file','CI cleanup fixture','$key','application/pdf');"
+          for attempt in {1..20}; do
+            result=$(db "SELECT count(*) AS n FROM item_attachments WHERE id='$id';")
+            if echo "$result" | jq -e '.[0].results[0].n == 0' >/dev/null; then
+              # Query the R2 API directly: only an explicit object-not-found response passes.
+              status=$(curl -sS -o "$RUNNER_TEMP/r2-check.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/almanac-vault-dev/objects/$key")
+              if [ "$status" = 404 ]; then echo "Scheduled cleanup removed D1 record and R2 object"; exit 0; fi
+              echo "Unexpected R2 verification status: $status"; exit 1
+            fi
+            sleep 25
+          done
+          echo "Scheduled cleanup did not remove the fixture in time"; exit 1
       - name: Verify legacy stalled notes recover
         if: github.ref != 'refs/heads/feature/financial-renewals' && github.ref != 'refs/heads/feature/vault-renewal-links' && github.ref != 'refs/heads/feature/vault-extraction-reliability' && github.ref != 'refs/heads/feature/restore-personal-allowance' && github.ref != 'refs/heads/feature/vault-household-reminders' && github.ref != 'refs/heads/feature/iso-calendar-week-numbers' && github.ref != 'refs/heads/feature/event-links-list-edit'
         timeout-minutes: 22
