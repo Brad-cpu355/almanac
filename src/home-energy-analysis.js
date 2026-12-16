@@ -7,11 +7,11 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css">
-  <script type="module" src="/home-energy/monthly-usage.mjs?v=4"></script>
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=2">
+  <script type="module" src="/home-energy/monthly-usage.mjs?v=5"></script>
 </head>
 <body>
-<main>
+<main class="energy-analysis-layout">
   <header>
     <a href="/home-energy/">← Home Energy</a>
     <h1>Usage analysis</h1>
@@ -19,6 +19,10 @@ const page = `<!doctype html>
   </header>
   <p class="usage-status" role="status">Loading electricity readings…</p>
   <div id="monthly-usage" class="usage-results" hidden>
+    <div class="analysis-comparison-control">
+      <label for="analysis-comparison-year">Comparison year</label>
+      <select id="analysis-comparison-year"></select>
+    </div>
     <dl class="usage-metrics" aria-label="Year-over-year usage">
       <div>
         <dt>Year-to-date change</dt>

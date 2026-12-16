@@ -4,10 +4,10 @@ const difference = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1, si
 const percent = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 1 });
 const api = '/api/energy-usage';
 
-export function compareMonthlyUsage(readings) {
+export function compareMonthlyUsage(readings, comparisonYear) {
   const latest = Object.keys(readings).sort().at(-1);
   if (!latest) return null;
-  const year = Number(latest.slice(0, 4));
+  const year = comparisonYear ?? Number(latest.slice(0, 4));
   const years = [year, year - 1];
   const months = monthNames.map((name, index) => {
     const key = String(index + 1).padStart(2, '0');
@@ -118,16 +118,51 @@ function renderChart(section, comparison) {
 const section = globalThis.document?.getElementById('monthly-usage');
 if (section) {
   const status = document.querySelector('.usage-status');
+  const selector = document.getElementById('analysis-comparison-year');
+  const storageKey = 'home-energy-comparison-year';
+  let preferredYear = '';
+  try { preferredYear = window.sessionStorage.getItem(storageKey) ?? ''; } catch {}
+  let readings = {};
   let loading = false;
+  let renderedReadings;
+
+  function draw() {
+    const comparison = compareMonthlyUsage(readings, selector.value ? Number(selector.value) : undefined);
+    if (comparison) renderChart(section, comparison);
+    section.hidden = !comparison;
+  }
+
+  function updateYears() {
+    const years = [...new Set(Object.keys(readings).map(month => Number(month.slice(0, 4))))].sort((a, b) => b - a);
+    const [latest, ...earlierYears] = years;
+    const historical = earlierYears.filter(year => years.includes(year - 1));
+    const options = [['', latest ? 'Latest (' + latest + ' vs ' + (latest - 1) + ')' : 'No readings']];
+    for (const year of historical) options.push([String(year), year + ' vs ' + (year - 1)]);
+    selector.replaceChildren(...options.map(([value, label]) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      return option;
+    }));
+    selector.value = historical.includes(Number(preferredYear)) ? preferredYear : '';
+    selector.disabled = !historical.length;
+  }
+
   async function refresh() {
     if (loading) return;
     loading = true;
     try {
       const response = await fetch(api, { cache: 'no-store' });
       if (!response.ok) throw new Error('Usage is unavailable. Check your Almanac sign-in and try again.');
-      const comparison = compareMonthlyUsage((await response.json()).readings);
-      if (comparison) renderChart(section, comparison);
-      status.textContent = comparison ? '' : 'Save your first reading using the Home Energy updater on your PC.';
+      const { readings: incoming } = await response.json();
+      const snapshot = JSON.stringify(incoming);
+      if (snapshot !== renderedReadings) {
+        readings = incoming;
+        updateYears();
+        draw();
+        renderedReadings = snapshot;
+      }
+      status.textContent = section.hidden ? 'Save your first reading using the Home Energy updater on your PC.' : '';
     } catch (error) {
       status.textContent = error.message;
     } finally {
@@ -135,8 +170,15 @@ if (section) {
     }
   }
 
+  selector.addEventListener('change', () => {
+    preferredYear = selector.value;
+    try {
+      if (preferredYear) window.sessionStorage.setItem(storageKey, preferredYear);
+      else window.sessionStorage.removeItem(storageKey);
+    } catch {}
+    draw();
+  });
   window.addEventListener('focus', refresh);
   window.addEventListener('pageshow', refresh);
   void refresh();
 }
-
