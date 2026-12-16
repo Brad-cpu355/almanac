@@ -2,7 +2,22 @@ const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep
 const number = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
 const difference = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 const percent = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 1 });
+const percentDifference = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 const api = '/api/energy-usage';
+
+function recordedYears(readings) {
+  return [...new Set(Object.keys(readings).map(month => Number(month.slice(0, 4))))].sort((a, b) => b - a);
+}
+
+function monthCoverage(months) {
+  const first = months[0]?.name;
+  const last = months.at(-1)?.name;
+  if (!first) return 'No matching months';
+  if (first === last) return first;
+  return monthNames.indexOf(last) - monthNames.indexOf(first) + 1 === months.length
+    ? `${first}–${last}`
+    : `${months.length} months through ${last}`;
+}
 
 export function compareMonthlyUsage(readings, comparisonYear) {
   const latest = Object.keys(readings).sort().at(-1);
@@ -26,6 +41,99 @@ export function compareMonthlyUsage(readings, comparisonYear) {
   const biggestDecrease = matched.filter(month => month.change < 0).sort((a, b) => a.change - b.change)[0] ?? null;
   return { years, months, coverage, matched: matched.length, current, prior,
     biggestIncrease, biggestDecrease, ytdChange: prior ? (current - prior) / prior : null };
+}
+
+export function summarizeYearOverYear(readings) {
+  return recordedYears(readings).map(year => {
+    const comparison = compareMonthlyUsage(readings, year);
+    const recorded = comparison.months.filter(month => month.current !== null);
+    const matched = comparison.months.filter(month => month.change !== null);
+    return {
+      year,
+      usage: recorded.reduce((total, month) => total + month.current, 0),
+      recordedPeriod: monthCoverage(recorded),
+      change: matched.length ? comparison.current - comparison.prior : null,
+      comparisonPeriod: monthCoverage(matched),
+      percentChange: comparison.ytdChange
+    };
+  });
+}
+
+export function summarizeComparableTotals(readings) {
+  const years = recordedYears(readings);
+  const months = years.length >= 2 ? monthNames.flatMap((name, index) => {
+    const key = String(index + 1).padStart(2, '0');
+    return years.every(year => readings[`${year}-${key}`] != null) ? [{ name, key }] : [];
+  }) : [];
+  return {
+    yearCount: years.length,
+    months: months.map(({ name }) => name),
+    totals: months.length ? years.map(year => ({
+      year,
+      kwh: months.reduce((total, { key }) => total + readings[`${year}-${key}`], 0)
+    })) : []
+  };
+}
+
+function renderComparableTotals(figure, readings) {
+  const { yearCount, months, totals } = summarizeComparableTotals(readings);
+  const period = figure.querySelector('.analysis-comparable-period');
+  const bars = figure.querySelector('.analysis-comparable-bars');
+  bars.replaceChildren();
+  if (!totals.length) {
+    period.textContent = yearCount < 2 ? 'Readings from two years are needed.' : 'No months have readings in every year.';
+    return;
+  }
+  const first = months[0];
+  const last = months.at(-1);
+  const span = monthNames.indexOf(last) - monthNames.indexOf(first) + 1;
+  const label = months.length === 1 ? first
+    : span === months.length ? `${first}–${last}` : months.join(', ');
+  period.textContent = `${label} in every year`;
+  const max = Math.max(...totals.map(({ kwh }) => kwh));
+  for (const { year, kwh } of totals) {
+    const row = document.createElement('li');
+    const name = document.createElement('strong');
+    const track = document.createElement('span');
+    const bar = document.createElement('span');
+    const value = document.createElement('span');
+    name.textContent = year;
+    track.className = 'analysis-comparable-track';
+    track.setAttribute('aria-hidden', 'true');
+    bar.className = 'analysis-comparable-bar';
+    bar.style.width = `${max ? kwh / max * 100 : 0}%`;
+    value.textContent = `${number.format(kwh)} kWh`;
+    track.append(bar);
+    row.append(name, track, value);
+    bars.append(row);
+  }
+}
+
+function renderYearOverYear(section, readings) {
+  const years = summarizeYearOverYear(readings);
+  const comparable = section.querySelector('#analysis-comparable-totals');
+  if (comparable) renderComparableTotals(comparable, readings);
+  const table = section.querySelector('tbody');
+  table.replaceChildren();
+  for (const { year, usage, recordedPeriod, change, comparisonPeriod, percentChange } of years) {
+    const row = table.insertRow();
+    const heading = document.createElement('th');
+    heading.scope = 'row';
+    heading.textContent = year;
+    row.append(heading);
+    const usageCell = row.insertCell();
+    usageCell.textContent = `${number.format(usage)} kWh`;
+    const usageNote = document.createElement('small');
+    usageNote.textContent = recordedPeriod;
+    usageCell.append(usageNote);
+    const changeCell = row.insertCell();
+    changeCell.textContent = change === null ? '–' : `${difference.format(change)} kWh`;
+    const changeNote = document.createElement('small');
+    changeNote.textContent = change === null ? comparisonPeriod
+      : `${percentChange === null ? 'Prior year: 0 kWh' : percentDifference.format(percentChange)} · ${comparisonPeriod}`;
+    changeCell.append(changeNote);
+  }
+  section.hidden = !years.length;
 }
 
 function renderMetrics(section, comparison) {
@@ -119,6 +227,7 @@ const section = globalThis.document?.getElementById('monthly-usage');
 if (section) {
   const status = document.querySelector('.usage-status');
   const selector = document.getElementById('analysis-comparison-year');
+  const yearOverYear = document.getElementById('analysis-year-over-year');
   const storageKey = 'home-energy-comparison-year';
   let preferredYear = '';
   try { preferredYear = window.sessionStorage.getItem(storageKey) ?? ''; } catch {}
@@ -160,6 +269,7 @@ if (section) {
         readings = incoming;
         updateYears();
         draw();
+        if (yearOverYear) renderYearOverYear(yearOverYear, readings);
         renderedReadings = snapshot;
       }
       status.textContent = section.hidden ? 'Save your first reading using the Home Energy updater on your PC.' : '';

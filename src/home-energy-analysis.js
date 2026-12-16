@@ -7,8 +7,9 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=2">
-  <script type="module" src="/home-energy/monthly-usage.mjs?v=5"></script>
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=3">
+  <script type="module" src="/home-energy/monthly-usage.mjs?v=6"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -56,7 +57,50 @@ const page = `<!doctype html>
       </details>
     </section>
   </div>
+
+    <section id="analysis-year-over-year" class="analysis-year-over-year" aria-labelledby="analysis-year-over-year-title" hidden>
+      <h2 id="analysis-year-over-year-title">Year over year</h2>
+      <figure id="analysis-comparable-totals" class="analysis-comparable-totals">
+        <figcaption>
+          <strong>Usage for matching months</strong>
+          <p class="analysis-comparable-period"></p>
+        </figcaption>
+        <ul class="analysis-comparable-bars"></ul>
+      </figure>
+      <p>Changes compare only months recorded in both years.</p>
+      <table>
+        <thead><tr><th scope="col">Year</th><th scope="col">Recorded usage</th><th scope="col">Change vs prior year</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+    <section id="analysis-monthly-costs" class="analysis-year-over-year" aria-labelledby="analysis-monthly-costs-title">
+      <h2 id="analysis-monthly-costs-title">Monthly electricity costs</h2>
+      <p>Including VAT. All-in cost per kWh uses the total bill, including fixed charges.</p>
+      <p class="analysis-bills-empty" hidden>No bill totals have been added.</p>
+      <ul class="analysis-bills"></ul>
+    </section>
+    <section id="analysis-heating-usage" class="analysis-year-over-year" aria-labelledby="analysis-heating-title">
+      <h2 id="analysis-heating-title">Space heating vs hot water</h2>
+      <div class="analysis-comparison-control">
+        <label for="analysis-heating-kind">Reading type</label>
+        <select id="analysis-heating-kind">
+          <option value="heat">Heat delivered</option>
+          <option value="electricity">Electricity consumed</option>
+        </select>
+      </div>
+      <section class="analysis-heating-ytd" aria-labelledby="analysis-heating-ytd-title" hidden>
+        <h3 id="analysis-heating-ytd-title">Year to date</h3>
+        <p class="analysis-heating-ytd-period"></p>
+        <strong class="analysis-heating-ytd-total"></strong>
+        <div class="analysis-bill-portions"></div>
+      </section>
+      <figure class="analysis-heating-chart">
+        <figcaption class="analysis-heating-note"></figcaption>
+        <ul class="analysis-bills"></ul>
+      </figure>
+    </section>
 </main>
+<!-- analysis-details -->
 </body>
 </html>`;
 
@@ -79,6 +123,12 @@ export async function homeEnergyAnalysis(request, env) {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return new Response(null, { status: 405, headers: { ...headers, Allow: "GET, HEAD" } });
   }
-  return new Response(request.method === "HEAD" ? null : page, { headers });
+  if (request.method === "HEAD") return new Response(null, { headers });
+  const row = await env.DB.prepare("SELECT snapshot FROM energy_dashboard_details WHERE owner = ?").bind(owner).first();
+  const snapshot = row ? JSON.parse(row.snapshot) : { bills: [], heating: [] };
+  const safeJson = JSON.stringify(snapshot).replaceAll("<", "\\u003c");
+  const html = page.replace("<!-- analysis-details -->", () =>
+    `<script id="analysis-saved-details" type="application/json">${safeJson}</script>`);
+  return new Response(html, { headers });
 }
 

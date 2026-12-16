@@ -136,7 +136,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
   .energy-analysis-layout > header > a { grid-area: 1 / 1; justify-self: start; }
   .energy-analysis-layout > header > h1 { grid-area: 2 / 1; }
   .energy-analysis-layout > header > p { grid-area: 3 / 1 / 4 / -1; }
-  .energy-analysis-layout .analysis-comparison-control {
+  .energy-analysis-layout .usage-results > .analysis-comparison-control {
     grid-area: 2 / 2;
     align-self: center;
     justify-self: end;
@@ -150,3 +150,55 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
   }
   .energy-analysis-layout .usage-desktop-plots svg { height: clamp(220px, 17vw, 280px); }
 }
+
+.analysis-year-over-year{margin-top:16px;padding:20px;background:#fff;border:1px solid #dce6db;border-radius:16px}
+.analysis-year-over-year h2{font-size:1.16rem}
+.analysis-year-over-year p,.analysis-year-over-year small{color:var(--ink-muted);font-size:.82rem}
+.analysis-year-over-year p{margin:5px 0 12px}
+.analysis-comparable-totals{margin:14px 0 18px;padding:12px;background:#f2f5ec;border-radius:10px}
+.analysis-comparable-bars{display:grid;gap:8px;list-style:none;padding:0;margin:0;font-size:.875rem;font-variant-numeric:tabular-nums}
+.analysis-comparable-bars:empty{display:none}
+.analysis-comparable-bars li{display:grid;grid-template-columns:3rem minmax(0,1fr) min(7rem,34%);gap:8px;align-items:center}
+.analysis-comparable-bars li>span:last-child{text-align:right}
+.analysis-comparable-track{display:block;height:14px;background:#dce6db;border-radius:2px;overflow:hidden}
+.analysis-comparable-bar{display:block;height:100%;background:#286d53}
+.analysis-year-over-year table{width:100%;border-collapse:collapse;font-size:.875rem;font-variant-numeric:tabular-nums}
+.analysis-year-over-year td,.analysis-year-over-year th{padding:9px 5px;text-align:right;vertical-align:top;border-bottom:1px solid #dce6db}
+.analysis-year-over-year th:first-child{text-align:left}
+.analysis-year-over-year small{display:block;margin-top:3px}
+@media (max-width: 680px) { .analysis-year-over-year { padding: 14px 12px; } }
+
+@media (min-width: 1100px) and (hover: hover) and (pointer: fine) {
+  .energy-analysis-layout .analysis-year-over-year { grid-column: 1 / -1; margin: 18px 0 0; min-width: 0; }
+}
+@media (min-width: 1360px) and (hover: hover) and (pointer: fine) {
+  .energy-analysis-layout { grid-template-columns: minmax(0, 5fr) minmax(0, 3fr); }
+  .energy-analysis-layout .usage-panel,
+  .energy-analysis-layout #analysis-monthly-costs { grid-column: 1; }
+  .energy-analysis-layout #analysis-year-over-year,
+  .energy-analysis-layout #analysis-heating-usage { grid-column: 2; }
+}
+
+.analysis-bills{list-style:none;padding:0;margin:0;font-variant-numeric:tabular-nums}
+.analysis-bills li{padding:12px 0;border-top:1px solid #dce6db}
+.analysis-bills li:last-child{padding-bottom:0}
+.analysis-bill-heading{display:flex;justify-content:space-between;align-items:baseline;gap:6px 12px;flex-wrap:wrap}
+.analysis-bill-heading h3{margin:0;font-size:1rem}
+.analysis-bill-heading strong{font-size:1.12rem}
+.analysis-bill-track{display:flex;height:12px;border-radius:3px;overflow:hidden;background:#e6eee8}
+.analysis-bill-fixed{background:#a6bcaa}
+.analysis-bill-variable{background:#286d53}
+.analysis-bill-portions{display:flex;flex-wrap:wrap;gap:5px 16px;margin-top:8px;font-size:.81rem}
+.analysis-bill-key-fixed::before,.analysis-bill-key-variable::before{display:inline-block;width:.65em;height:.65em;margin-right:.35em;border-radius:2px;content:""}
+.analysis-bill-key-fixed::before{background:#a6bcaa}
+.analysis-bill-key-variable::before{background:#286d53}
+.analysis-heating-ytd{margin:18px 0;padding:12px;background:#f2f5ec;border-radius:10px;font-variant-numeric:tabular-nums}
+.analysis-heating-ytd h3{margin:0;font-size:1rem}
+.analysis-heating-ytd-total{font-size:1.15rem}
+.analysis-heating-chart{margin:18px 0 0}
+.analysis-heating-chart figcaption{font-size:.875rem;font-weight:650;margin-bottom:8px}
+.analysis-heating-chart h3{margin:0 0 6px;font-size:.927rem}
+.analysis-heating,.analysis-key-heating::before{background:#286d53}
+.analysis-hot-water,.analysis-key-hot-water::before{background:#cf834a}
+.analysis-key-heating::before,.analysis-key-hot-water::before{display:inline-block;width:.65em;height:.65em;margin-right:.35em;border-radius:2px;content:""}
+.analysis-year-over-year .analysis-comparison-control { margin-top: 12px; }
