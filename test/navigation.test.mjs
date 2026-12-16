@@ -14,7 +14,7 @@ function setup(){
  function element(id){
    if(!nodes.has(id))nodes.set(id,{
      dataset:{},classList:{toggle(){}},hidden:false,
-     append(child){child.parentElement=this;},before(){},after(child){child.parentElement=null;},
+     append(child){child.parentElement=this;},prepend(child){child.parentElement=this;},
      setAttribute(k,v){this[k]=v;},removeAttribute(k){delete this[k];},
      addEventListener(type,fn){this[type]=fn;},close(){this.open=false;},showModal(){this.open=true;}
    });
@@ -29,7 +29,7 @@ function setup(){
  const UI={view:"home"};
  const context={
    UI,el:{segButtons:buttons},document:{
-     getElementById:element,createElement:()=>element("message"),createComment:element,
+     getElementById:element,createElement:()=>element("message"),
      querySelector:s=>view(s.split('"')[1]),querySelectorAll:()=>groups
    },
    MutationObserver:class{observe(){}},matchMedia:()=>({addEventListener(){}}),
@@ -64,13 +64,17 @@ test("More closes on selection and combines family and finance badges",()=>{
  element("schoolTabBadge").hidden=true;context.updateNavigationBadges();
  assert.equal(element("moreCount").textContent,"3");
 });
-test("Finances respects access and returns the original panel to Agenda",()=>{
+test("Finances respects access and shares the original panels with Home and Agenda",()=>{
  const {context,element,view,section,UI}=setup();
  const bills=element("budgetBills");bills.hidden=true;context.syncFinanceAccess();
  assert.equal(view("bills").hidden,true);
  bills.hidden=false;context.syncFinanceAccess();view("bills").click();
  assert.equal(bills.parentElement,element("view-finance-details"));assert.equal(bills.open,true);
- view("agenda").click();assert.equal(bills.parentElement,null);assert.equal(bills.open,false);
+ view("home").click();assert.equal(bills.parentElement,element("home-finance"));assert.equal(bills.open,false);
+ bills.open=true;
+ view("agenda").click();assert.equal(bills.parentElement,element("agenda-finance"));assert.equal(bills.open,true);
+ view("bills").click();view("home").click();
+ assert.equal(bills.parentElement,element("home-finance"));assert.equal(bills.open,true);
  bills.hidden=true;section("finances").click();assert.equal(UI.view,"renewals");
 });
 test("Month rolls across December and January while Year jumps whole years",()=>{

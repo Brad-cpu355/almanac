@@ -3,6 +3,23 @@
 #view-renewals .renew-card,#renewEditor{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0;overflow-wrap:anywhere}
 #view-renewals .renew-card h3{margin:0 0 5px}
 #view-renewals .renew-card p{margin:5px 0}
+#view-renewals .renew-card[data-category]{
+  --renew-category:#8797aa;
+  border-top:3px solid var(--renew-category);
+}
+#view-renewals .renew-card[data-category="Insurance"]{--renew-category:#5e9fe8}
+#view-renewals .renew-card[data-category="Vehicle"]{--renew-category:#d88b42}
+#view-renewals .renew-card[data-category="Subscription"]{--renew-category:#a387d8}
+#view-renewals .renew-card[data-category="Household services"]{--renew-category:#40a99f}
+#view-renewals .renew-card[data-category="Membership"]{--renew-category:#d482a8}
+#view-renewals .renew-card[data-category="Financial agreement"]{--renew-category:#77a755}
+#view-renewals .renew-card[data-category="Warranty"]{--renew-category:#be9d36}
+#view-renewals .renew-card[data-category="Passport"]{--renew-category:#6897b9}
+#view-renewals .renew-category{
+  display:inline-block;padding:2px 8px;border-radius:20px;font-size:.8rem;font-weight:600;
+  color:color-mix(in srgb,var(--ink) 70%,var(--renew-category));
+  background:color-mix(in srgb,var(--renew-category) 20%,var(--surface));
+}
 #view-renewals .renew-warning{color:var(--danger);font-weight:600}
 #view-renewals .renew-card.attention{border-left:4px solid var(--danger)}
 #view-renewals .renew-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}

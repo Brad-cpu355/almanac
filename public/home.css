@@ -1,5 +1,11 @@
 .home-heading,.home-head,.home-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.home-heading{margin:8px 0 20px}
+.home-heading{margin:8px 0 10px}
+.home-toolbar{display:grid;gap:8px;margin-bottom:20px;align-items:start}
+.home-finance{display:grid;gap:8px;min-width:0}
+.home-finance:not(:has(> details:not([hidden]))){display:none}
+.home-finance > :is(#personalAllowance,#budgetBills){margin:0;min-width:0;background:var(--surface);overflow-wrap:anywhere}
+.home-finance summary{min-height:44px;align-content:center}
+.home-finance summary > :empty{display:none}
 .home-welcome{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
 .home-heading .home-bell{display:inline-flex;align-items:center;gap:5px;flex:none;min-height:44px}
 .home-notifications{width:100%;max-height:min(50vh,420px);overflow:auto}
@@ -40,6 +46,19 @@
  .home-actions .btn{padding:6px}
 }
 .home-grid + .home-panel{margin-top:16px}.home-panel>h3{margin:0 0 12px}.home-grid .home-panel{max-height:420px;overflow:auto}
+
+@media(min-width:1120px){
+ .home-toolbar{grid-template-columns:auto minmax(0,1fr);justify-content:space-between}
+ .home-toolbar .home-actions{justify-content:flex-start;align-self:start;min-height:46px}
+ .home-finance{display:flex;align-items:start;justify-content:flex-end}
+ .home-finance > details{flex:0 1 321px}
+}
+@media(min-width:1200px){
+ .home-grid :is(.home-attention,.home-schedule){align-self:stretch}
+ .home-schedule-rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
+ .home-schedule-rows .home-row{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-content:center;gap:3px 8px;padding:7px 0}
+ .home-schedule-rows .home-row > :last-child{grid-column:2;grid-row:1 / span 2}
+}
 
 .home-grid .wash-panel{container-type:inline-size;max-height:none;overflow:visible}
 .wash-panel .wash-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;cursor:pointer;font-weight:700}

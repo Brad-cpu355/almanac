@@ -359,6 +359,19 @@
   .checklist label{display:flex;flex:1;min-width:0;min-height:44px;gap:10px;align-items:center;overflow-wrap:anywhere;cursor:pointer}
   .checklist input{width:20px;height:20px;flex:none;accent-color:var(--accent)}
   .checklist button{min-width:44px;min-height:44px}
+  @media(min-width:1120px){
+    .lists-layout{display:grid;grid-template-columns:clamp(185px,17vw,250px) minmax(0,1fr);column-gap:24px;align-items:start}
+    .lists-sidebar{padding-inline-end:16px;border-inline-end:1px solid var(--line-soft)}
+    .lists-sidebar #listPicker{display:grid;gap:6px;max-width:none;overflow:visible}
+    .lists-sidebar #listPicker button{text-align:start;white-space:normal;overflow-wrap:anywhere;min-height:36px}
+    .lists-workspace{min-width:0}
+    #listStatus:empty{display:none}
+    #listName{margin-top:0}
+    .lists-layout .checklist{display:grid;gap:0 20px;max-width:620px;padding-inline-start:0}
+    .lists-layout .checklist:has(> li:nth-child(5)){grid-template-columns:repeat(2,minmax(0,1fr));max-width:none}
+    .lists-layout .checklist li{min-width:0;padding:2px 6px}
+    #listItemForm,#listShare{max-width:620px}
+  }
   #listCompletedItems label span{text-decoration:line-through}
   .astro-good{color:var(--good)}
   .astro-marginal{color:var(--caution)}
@@ -620,10 +633,10 @@
 @media(max-width:800px){#plannerRanges{display:none}#plannerDays{grid-template-columns:1fr}.planner-day{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px}.planner-day h3{margin:0}}
   </style>
 <link rel="stylesheet" href="/budget-bills.css">
-<link rel="stylesheet" href="/renewals.css?v=2">
+<link rel="stylesheet" href="/renewals.css?v=3">
 <link rel="stylesheet" href="/personal-allowance.css">
 <link rel="stylesheet" href="./vault.css?v=simple-vault-1">
-<link rel="stylesheet" href="./home.css?v=4">
+<link rel="stylesheet" href="./home.css?v=5">
 <link rel="manifest" href="./almanac.webmanifest">
 <link rel="stylesheet" href="./household.css?v=1">
 <link rel="stylesheet" href="./global-search.css?v=1">
@@ -750,25 +763,34 @@
         <div id="almanacSearchList"></div>
       </div>
     </section>
-    <section class="view active" id="view-home" aria-label="Home dashboard"></section>
+    <section class="view active" id="view-home" aria-label="Home dashboard">
+      <div id="home-greeting" class="home-heading"></div>
+      <div class="home-toolbar">
+        <div id="home-actions" class="home-actions"></div>
+        <div id="home-finance" class="home-finance">
+          <details id="personalAllowance" hidden>
+            <summary><strong>Personal allowance</strong><strong id="allowanceHeaderBalance" class="allowance-balance" hidden></strong></summary>
+            <div class="allowance-content">
+              <p id="allowanceTotals"></p>
+              <a href="/personal-allowance.html">Manage personal allowance</a>
+            </div>
+          </details>
+          <details id="budgetBills" hidden>
+            <summary><strong>🔒 Bills</strong><span id="budgetBillsCount"></span><span id="budgetBillsOverdue"></span></summary>
+            <div id="budgetBillsList"></div>
+            <a class="budget-bills-link" href="https://family-budget-planner.brad11man.workers.dev/">Open financial planner ↗</a>
+          </details>
+        </div>
+      </div>
+      <div id="home-content"></div>
+    </section>
     <section class="view" id="view-household" aria-label="Household assets"></section>
     <section class="view" id="view-agenda">
       <button type="button" class="btn btn-ghost" id="shoppingJump" hidden></button>
       <section class="school-card" id="agendaWeek" aria-labelledby="weekHeading">
         <h2 id="weekHeading">This week</h2>
         <p class="hint" id="weekDates"></p>
-        <details id="personalAllowance" hidden>
-          <summary><strong>Personal allowance</strong><strong id="allowanceHeaderBalance" class="allowance-balance" hidden></strong></summary>
-          <div class="allowance-content">
-            <p id="allowanceTotals"></p>
-            <a href="/personal-allowance.html">Manage personal allowance</a>
-          </div>
-        </details>
-        <details id="budgetBills" hidden>
-          <summary><strong>🔒 Bills</strong><span id="budgetBillsCount"></span><span id="budgetBillsOverdue"></span></summary>
-          <div id="budgetBillsList"></div>
-          <a class="budget-bills-link" href="https://family-budget-planner.brad11man.workers.dev/">Open financial planner ↗</a>
-        </details>
+        <div id="agenda-finance"></div>
         <details id="weekRenewals" hidden><summary><strong>Renewals &amp; reminders</strong> <span id="weekRenewalCount"></span></summary><div id="weekRenewalList"></div></details>
         <div id="weekItems"></div>
       </section>
@@ -1001,10 +1023,13 @@
       </div>
     </section>
     <section class="view" id="view-lists">
-      <section class="school-card" aria-labelledby="listsHeading">
-        <h2 id="listsHeading">Lists</h2>
-        <div id="listPicker" class="filter-bar" aria-label="Choose a list"></div>
-        <button type="button" class="btn btn-ghost" id="newList">New list</button>
+      <section class="school-card lists-layout" aria-labelledby="listsHeading">
+        <div class="lists-sidebar">
+          <h2 id="listsHeading">Lists</h2>
+          <div id="listPicker" class="filter-bar" role="group" aria-label="Choose a list"></div>
+          <button type="button" class="btn btn-ghost" id="newList">New list</button>
+        </div>
+        <div class="lists-workspace">
         <p id="listStatus" class="hint" role="status"></p>
         <form id="listUnlockForm" class="list-form" hidden>
           <label for="listUnlockPassword">List password</label>
@@ -1047,6 +1072,7 @@
             <button type="button" class="btn btn-ghost" id="renameList">Rename list</button>
             <button type="button" class="btn btn-ghost" id="deleteList">Delete list</button>
           </div>
+        </div>
         </div>
       </section>
     </section>
@@ -1523,15 +1549,15 @@
       openShopping:add=>{document.getElementById("shoppingJump").click();if(add)listItemInput.focus();else document.getElementById("listName").scrollIntoView({block:"center"});}
     });
   }
-  import("./home.js?v=22").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
-    document.getElementById("view-home").textContent="Home could not load. Refresh or open Agenda.";
+  import("./home.js?v=23").then(m=>{homeRenderer=m.renderHome;renderHome();}).catch(()=>{
+    document.getElementById("home-content").textContent="Home could not load. Refresh or open Agenda.";
   });
   const navGroups={calendar:["agenda","week","month","year"],family:["school","personal"],finances:["renewals","bills","allowance"]};
   const navMore=document.getElementById("moreNav"),moreButton=document.getElementById("openMore");
   const navLast={calendar:"agenda",family:"school",finances:"renewals"};
   const financeRoot=document.getElementById("view-finance-details");
   const financePanels={bills:document.getElementById("budgetBills"),allowance:document.getElementById("personalAllowance")};
-  const financeSlots={};
+  const homeFinance=document.getElementById("home-finance"),agendaFinance=document.getElementById("agenda-finance");
   function syncFinanceAccess(){
     for(const [key,panel] of Object.entries(financePanels)){
       document.querySelector('[data-view="'+key+'"]').hidden=panel.hidden;
@@ -1542,9 +1568,7 @@
   financeMessage.id="financeUnavailable";
   financeMessage.textContent="This overview is unavailable. You can still open Renewals.";
   financeRoot.append(financeMessage);
-  for(const [key,panel] of Object.entries(financePanels)){
-    const slot=document.createComment(key);
-    panel.before(slot);financeSlots[key]=slot;
+  for(const panel of Object.values(financePanels)){
     new MutationObserver(syncFinanceAccess).observe(panel,{attributes:true,attributeFilter:["hidden"]});
   }
   function navigationGroup(view){
@@ -1561,12 +1585,15 @@
     }
     document.querySelectorAll(".section-nav").forEach(nav=>nav.hidden=nav.dataset.group!==group);
     financeRoot.classList.toggle("active",!!financePanels[view]);
+    const sharedFinance=view==="agenda"?agendaFinance:homeFinance;
     for(const [key,panel] of Object.entries(financePanels)){
       if(view===key){
         if(panel.parentElement!==financeRoot)panel.dataset.wasOpen=String(panel.open);
         financeRoot.append(panel);panel.open=true;
-      }else if(panel.parentElement===financeRoot){
-        financeSlots[key].after(panel);panel.open=panel.dataset.wasOpen==="true";
+      }else if(panel.parentElement!==sharedFinance){
+        if(panel.parentElement===financeRoot)panel.open=panel.dataset.wasOpen==="true";
+        if(key==="allowance")sharedFinance.prepend(panel);
+        else sharedFinance.append(panel);
       }
     }
     syncFinanceAccess();
@@ -1607,7 +1634,8 @@
       }).catch(()=>{household.textContent="Could not load Household. Please refresh.";});
     }else household.replaceChildren();
     home.classList.toggle("active",v==="home");
-    if(v==="home"){renderHome();window.refreshRenewals?.();}else home.replaceChildren();
+    if(v==="home"){renderHome();window.refreshRenewals?.();}
+    else for(const mount of home.querySelectorAll("#home-greeting,#home-actions,#home-content"))mount.replaceChildren();
     updateNavigation(v);
     el.viewAgenda.classList.toggle("active", v==="agenda");
     document.getElementById("view-week").classList.toggle("active", v==="week");
@@ -4106,6 +4134,6 @@
 })();
 </script>
 <script src="./vault.js?v=search1"></script>
-<script type="module" src="/renewals.js?v=decision1"></script>
+<script type="module" src="/renewals.js?v=decision2"></script>
 </body>
 </html>
