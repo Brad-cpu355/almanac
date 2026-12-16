@@ -47,12 +47,17 @@ export async function readDashboardDetails(db, owner) {
   const { bills = [], heating = [] } = original ? JSON.parse(original.snapshot) : {};
   const billsByMonth = new Map(bills.map(bill => [bill.month, bill]));
   const heatingByKind = new Map(heating.map(reading => [`${reading.month}/${reading.kind}`, reading]));
-  const { results } = await db.prepare("SELECT category,body FROM energy_dashboard_records WHERE owner=?").bind(owner).all();
-  for (const { category, body } of results) {
+  const { results } = await db.prepare("SELECT category,body,issued_at FROM energy_dashboard_records WHERE owner=?").bind(owner).all();
+  const syncTimes = { latest: null, bill: null, heat: null, electricity: null };
+  for (const { category, body, issued_at } of results) {
+    if (Number.isSafeInteger(issued_at)) {
+      syncTimes[category] = Math.max(syncTimes[category] ?? 0, issued_at);
+      syncTimes.latest = Math.max(syncTimes.latest ?? 0, issued_at);
+    }
     const reading = JSON.parse(body);
     if (category === "bill") billsByMonth.set(reading.month, reading);
     else heatingByKind.set(`${reading.month}/${reading.kind}`, reading);
   }
   const newestFirst = (a, b) => b.month.localeCompare(a.month);
-  return { bills: [...billsByMonth.values()].sort(newestFirst), heating: [...heatingByKind.values()].sort(newestFirst) };
+  return { bills: [...billsByMonth.values()].sort(newestFirst), heating: [...heatingByKind.values()].sort(newestFirst), syncTimes };
 }

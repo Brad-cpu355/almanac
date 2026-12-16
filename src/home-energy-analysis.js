@@ -8,16 +8,19 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=3">
-  <script type="module" src="/home-energy/monthly-usage.mjs?v=7"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=2"></script>
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=4">
+  <script type="module" src="/home-energy/monthly-usage.mjs?v=8"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=3"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
   <header>
     <a href="/home-energy/">← Home Energy</a>
     <h1>Usage analysis</h1>
-    <p>Malmö · Household electricity</p>
+    <p class="analysis-page-meta">
+      <span>Malmö · Household electricity</span>
+      <span id="analysis-last-sync" class="analysis-sync-stamp" hidden></span>
+    </p>
   </header>
   <p class="usage-status" role="status">Loading electricity readings…</p>
   <div id="monthly-usage" class="usage-results" hidden>
@@ -61,6 +64,7 @@ const page = `<!doctype html>
 
     <section id="analysis-year-over-year" class="analysis-year-over-year" aria-labelledby="analysis-year-over-year-title" hidden>
       <h2 id="analysis-year-over-year-title">Year over year</h2>
+      <p class="analysis-latest-usage"></p>
       <figure id="analysis-comparable-totals" class="analysis-comparable-totals">
         <figcaption>
           <strong>Usage for matching months</strong>
@@ -76,12 +80,14 @@ const page = `<!doctype html>
     </section>
     <section id="analysis-monthly-costs" class="analysis-year-over-year" aria-labelledby="analysis-monthly-costs-title">
       <h2 id="analysis-monthly-costs-title">Monthly electricity costs</h2>
+      <p id="analysis-bills-sync" class="analysis-sync-stamp" hidden></p>
       <p>Including VAT. All-in cost per kWh uses the total bill, including fixed charges.</p>
       <p class="analysis-bills-empty" hidden>No bill totals have been added.</p>
       <ul class="analysis-bills"></ul>
     </section>
     <section id="analysis-heating-usage" class="analysis-year-over-year" aria-labelledby="analysis-heating-title">
       <h2 id="analysis-heating-title">Space heating vs hot water</h2>
+      <p id="analysis-heating-sync" class="analysis-sync-stamp" hidden></p>
       <div class="analysis-comparison-control">
         <label for="analysis-heating-kind">Reading type</label>
         <select id="analysis-heating-kind">

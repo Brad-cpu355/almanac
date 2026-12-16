@@ -114,6 +114,23 @@ function renderChart(list, readings) {
 }
 
 
+const syncDate = new Intl.DateTimeFormat("en-GB", {
+  day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
+  timeZone: "Europe/Stockholm", timeZoneName: "short"
+});
+
+function showSyncTime(id, timestamp) {
+  const stamp = document.getElementById(id);
+  stamp.hidden = !Number.isSafeInteger(timestamp);
+  if (stamp.hidden) {
+    stamp.replaceChildren();
+    return;
+  }
+  const time = element("time", syncDate.format(timestamp));
+  time.dateTime = new Date(timestamp).toISOString();
+  stamp.replaceChildren(document.createTextNode("Last synced "), time);
+}
+
 const data = document.getElementById("analysis-saved-details");
 let snapshot = JSON.parse(data.textContent);
 const billing = document.getElementById("analysis-monthly-costs");
@@ -126,12 +143,15 @@ const list = section.querySelector("ul");
 
 function updateHeating() {
   const selected = snapshot.heating.filter(reading => reading.kind === kind.value);
+  showSyncTime('analysis-heating-sync', snapshot.syncTimes?.[kind.value]);
   summary.hidden = !selected.length;
   if (selected.length) renderYearToDate(summary, selected);
   note.textContent = selected.length ? kind.options[kind.selectedIndex].text + " (kWh)" : "No readings for this measurement type yet.";
   renderChart(list, selected);
 }
 function renderDetails() {
+  showSyncTime("analysis-last-sync", snapshot.syncTimes?.latest);
+  showSyncTime("analysis-bills-sync", snapshot.syncTimes?.bill);
   billing.querySelector(".analysis-bills-empty").hidden = snapshot.bills.length > 0;
   renderBills(billing.querySelector("ul"), snapshot.bills);
   updateHeating();

@@ -111,6 +111,10 @@ function renderComparableTotals(figure, readings) {
 
 function renderYearOverYear(section, readings) {
   const years = summarizeYearOverYear(readings);
+  const latest = Object.keys(readings).sort().at(-1);
+  section.querySelector(".analysis-latest-usage").textContent = latest
+    ? 'Latest recorded usage month · ' + monthNames[Number(latest.slice(5)) - 1] + ' ' + latest.slice(0, 4)
+    : '';
   const comparable = section.querySelector('#analysis-comparable-totals');
   if (comparable) renderComparableTotals(comparable, readings);
   const table = section.querySelector('tbody');

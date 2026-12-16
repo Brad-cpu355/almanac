@@ -202,3 +202,6 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .analysis-hot-water,.analysis-key-hot-water::before{background:#cf834a}
 .analysis-key-heating::before,.analysis-key-hot-water::before{display:inline-block;width:.65em;height:.65em;margin-right:.35em;border-radius:2px;content:""}
 .analysis-year-over-year .analysis-comparison-control { margin-top: 12px; }
+
+.analysis-page-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.analysis-sync-stamp { color: var(--ink-muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
