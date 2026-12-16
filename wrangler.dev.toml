@@ -44,12 +44,18 @@ max_retries = 3
 [triggers]
 crons = ["* * * * *"]
 
-# No production cron triggers or service bindings.
-# Configure a dedicated Access-protected hostname before deployment.
+# Read-only Bills summary from the family planner.
+[[services]]
+binding = "BUDGET_BILLS"
+service = "family-budget-planner"
+entrypoint = "AlmanacBills"
 
 [vars]
 VAULT_DEVELOPMENT = "true"
 VAULT_MONTHLY_LIMIT_USD = "5.00"
+BUDGET_BILLS_OWNER_EMAIL = "brad11man@gmail.com"
+BUDGET_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"
+BUDGET_ACCESS_AUDIENCE = "432e7f0edce4aca49d83c68715422b0088bcea8ee536f7104281b84eee366d7c"
 VAULT_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"
 VAULT_ACCESS_AUDIENCE = "432e7f0edce4aca49d83c68715422b0088bcea8ee536f7104281b84eee366d7c"
 VAULT_ALLOWED_EMAILS = "brad11man@gmail.com"
