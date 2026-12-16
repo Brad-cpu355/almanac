@@ -36,7 +36,11 @@ function render(){
  const visible=rows.filter(r=>filter==="all"||(filter==="attention"?attention(r):active(r))).sort((a,b)=>Number(attention(b))-Number(attention(a))||due(a).localeCompare(due(b)));
  if(!visible.length)list.append(node("p","No reminders in this view.","hint"));
  for(const r of visible){
- const card=node("article","","renew-card"+(attention(r)?" attention":""));card.append(node("h3",r.name),node("p",[r.provider,r.category,r.vehicle_registration&&[r.vehicle_registration,kindLabel(r.vehicle_kind)].join(' '),r.visibility,r.status].filter(Boolean).join(" · "),"renew-meta"));
+ const card=node("article","","renew-card"+(attention(r)?" attention":""));
+ card.dataset.category=r.category||"Other";
+ const category=node("span",card.dataset.category,"renew-category");
+ const meta=[r.provider,r.vehicle_registration&&[r.vehicle_registration,kindLabel(r.vehicle_kind)].join(" "),r.visibility,r.status].filter(Boolean).join(" · ");
+ card.append(node("h3",r.name),category,node("p",meta,"renew-meta"));
  card.append(node("p",reminderDateLabel(r)+" · "+displayDate(r.renewal_date)+(r.cost_ore==null?"":" · "+money(r.cost_ore))));
  if(r.cancellation_deadline)card.append(node("p","Cancel by: "+displayDate(r.cancellation_deadline),attention(r)?"renew-warning":""));
  if(attention(r)){const d=daysUntilDue(r,date);card.append(node("p",d<0?"Deadline passed "+(-d)+" days ago":d===0?"Decision due today":"Decision due in "+d+" days","renew-warning"));}

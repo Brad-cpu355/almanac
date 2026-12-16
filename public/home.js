@@ -73,16 +73,23 @@ export function renderHome(root,data){
   }
   events.sort(byDate);
   const {school,personal}=data.reviews;
-  const header=node("div",null,"home-heading"), greeting=node("div");
+  const header=root.querySelector("#home-greeting");
+  const actions=root.querySelector("#home-actions");
+  const content=root.querySelector("#home-content");
+  const focused=document.activeElement;
+  const focusRegion=[header,actions,content].find(region=>region.contains(focused));
+  const focusIndex=focusRegion?Array.from(focusRegion.querySelectorAll("button")).indexOf(focused):-1;
+  const previous=focused?.textContent;
+  const greeting=node("div");
   greeting.append(node("p",now.toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Stockholm"})),
     node("h2",hour<12?"Good morning":hour<18?"Good afternoon":"Good evening"));
-  const actions=node("div",null,"home-actions");
+  const quickActions=[];
   for(const [title,open] of [
     ["Event",()=>document.getElementById("quickAddEvent").click()],
     ["Task",()=>document.getElementById("quickAddTask").click()],
     ["Document",data.addDocument],
     ...(data.shopping==null?[]:[["Shopping item",()=>data.openShopping(true)]])
-  ])actions.append(button("+ "+title,open,"btn btn-ghost"));
+  ])quickActions.push(button("+ "+title,open,"btn btn-ghost"));
   const grid=node("div",null,"home-grid"),stats=node("div",null,"home-stats");
   function panel(title,value,subtitle,link,view){
     const section=node("section",null,"home-panel");
@@ -126,7 +133,6 @@ export function renderHome(root,data){
   bell.append(node("span","🔔"),node("span",alertCount));
   const welcome=node("div",null,"home-welcome");
   welcome.append(greeting,bell);
-  header.append(welcome,alerts,actions);
   for(const item of deadlines)
     line(alerts,item.type,item.title,item.open,item.date<today);
   if(school>0)line(alerts,"School email",school+" to review",()=>data.openReview("school"));
@@ -191,6 +197,7 @@ export function renderHome(root,data){
   }
 
   const attention=panel("Needs attention",incomplete.length?"—":deadlines.length,"Tasks, school & renewals","Agenda","agenda");
+  attention.classList.add("home-attention");
   if(incomplete.length)note(attention,"Waiting for "+incomplete.join(", ")+".");
   if(!deadlines.length&&!incomplete.length)note(attention,"Nothing needs your attention right now.");
   for(const d of deadlines){
@@ -198,10 +205,13 @@ export function renderHome(root,data){
     line(attention,d.type+" "+date,d.title,d.open,d.date<today);
   }
   const schedule=panel("Next 7 days",data.calendar==="connecting"?"—":events.length,"Calendar events","Agenda","agenda");
+  schedule.classList.add("home-schedule");
   if(data.calendar!=="sync")note(schedule,data.calendar==="connecting"?"Loading calendar…":"Calendar offline. Events may be out of date.");
   if(!events.length&&data.calendar==="sync")note(schedule,"No events in the next seven days.");
   if(events.length&&events[0].date!==today)note(schedule,"No events today.");
-  for(const e of events)line(schedule,(e.date===today?"Today":dateLabel(e.date))+" · "+(data.formatTime(e.time)||"All day"),e.title,e.open);
+  const scheduleRows=node("div",null,"home-schedule-rows");
+  for(const e of events)line(scheduleRows,(e.date===today?"Today":dateLabel(e.date))+" · "+(data.formatTime(e.time)||"All day"),e.title,e.open);
+  schedule.append(scheduleRows);
   const costs=panel("Next 30 days",!data.renewals||missing&&missing===upcoming.length?"—":money(total),"Known renewal costs","Renewals","renewals");
   if(!data.renewals)note(costs,"Renewal information unavailable.");
   else if(!upcoming.length)note(costs,"No renewals in the next 30 days.");
@@ -210,7 +220,6 @@ export function renderHome(root,data){
   const inbox=panel("Emails to review",school==null||personal==null?"—":school+personal,"School & personal","Personal","personal");
   line(inbox,"School",school==null?"Unavailable":school+" to review",()=>data.openReview("school"));
   line(inbox,"Personal",personal==null?"Unavailable":personal+" to review",()=>data.openReview("personal"));
-  note(inbox,"Based on the latest email scans.");
   const household=node("section",null,"home-panel");
   const heading=node("div",null,"home-head");
   heading.append(node("h3","Household"),button("All assets →",()=>data.openView("household"),"home-link"));
@@ -226,10 +235,10 @@ export function renderHome(root,data){
     if(!next.size)note(household,"No active agreements.");
   }
   line(household,"Vault","Browse documents",()=>data.openView("vault"));
-  const focused=Array.from(root.querySelectorAll("button")).indexOf(document.activeElement);
-  const previous=document.activeElement?.textContent;
   briefing.append(root.querySelector("#home-wash-options")||createWashOptions(isDev));
-  root.replaceChildren(header,stats,briefing,grid,household);
-  const next=root.querySelectorAll("button")[focused];
+  header.replaceChildren(welcome,alerts);
+  actions.replaceChildren(...quickActions);
+  content.replaceChildren(stats,briefing,grid,household);
+  const next=focusRegion?.querySelectorAll("button")[focusIndex];
   if(next&&next.textContent===previous)next.focus({preventScroll:true});
 }

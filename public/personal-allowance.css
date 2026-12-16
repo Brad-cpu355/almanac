@@ -43,22 +43,11 @@
   overflow: auto;
 }
 
-.allowance-balance:not([hidden]) {
-  display: inline-block;
-  padding: .08em .45em;
-  border-radius: .3em;
-}
 .allowance-balance[data-balance="over"] {
-  color: light-dark(#842219, #ffc4bb);
-  background: light-dark(#fbe0db, #562c32);
-}
-.allowance-balance[data-balance="near"] {
-  color: light-dark(#6b4c00, #ffe599);
-  background: light-dark(#fff0ba, #51401a);
+  color: light-dark(#a12723, #ffaaa1);
 }
 .allowance-balance[data-balance="under"] {
-  color: light-dark(#135434, #a9edc3);
-  background: light-dark(#dff4e7, #213f34);
+  color: light-dark(#16613f, #a9edc3);
 }
 #personalAllowance summary .allowance-balance {
   margin-inline-start: .65rem;
