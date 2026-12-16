@@ -297,3 +297,54 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .monthly-cop-combined { background: #566a87; }
 
 .bill-breakdown:has(> ul:empty) { display: none; }
+
+.energy-breakdown {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: 16px;
+  padding: 20px;
+  border: 1px solid #dce6db;
+  border-radius: 16px;
+  background: white;
+}
+.energy-breakdown h2 { font-size: 1.16rem; }
+.energy-breakdown-month { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.energy-breakdown-month label, .energy-breakdown-total { font-weight: 650; }
+.energy-breakdown select, .energy-breakdown input {
+  max-width: 100%;
+  padding: 6px 9px;
+  border: 1px solid #9aada2;
+  border-radius: 8px;
+  font: inherit;
+  color: inherit;
+  background: white;
+}
+.energy-breakdown-bar:not([hidden]) { display: flex; height: 15px; margin: 8px 0 12px; overflow: hidden; border-radius: 4px; }
+.energy-breakdown-bar span { flex-basis: 0; }
+.energy-breakdown-heating { --slice-color: #22604b; }
+.energy-breakdown-hotWater { --slice-color: #b8672c; }
+.energy-breakdown-pool { --slice-color: #327892; }
+.energy-breakdown-devices { --slice-color: #756287; }
+.energy-breakdown-remainder { --slice-color: #becac1; }
+.energy-breakdown-bar span { background: var(--slice-color); }
+.energy-breakdown-values { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 6px 14px; font-size: .9rem; }
+.energy-breakdown-values:empty { display: none; }
+.energy-breakdown-values dt, .energy-breakdown-values dd { margin: 0; }
+.energy-breakdown-values dd { text-align: right; font-variant-numeric: tabular-nums; }
+.energy-breakdown-key::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-inline-end: 6px;
+  border-radius: 2px;
+  background: var(--slice-color);
+}
+.energy-breakdown-note { margin-top: 10px; color: var(--ink-muted); font-size: .84rem; }
+.energy-breakdown-note:empty { display: none; }
+.energy-breakdown-entry { margin-top: 14px; border-top: 1px solid #dce6db; padding-top: 10px; }
+.energy-breakdown-form { display: grid; gap: 9px; }
+.energy-breakdown-form-fields { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+.energy-breakdown-form label { display: grid; gap: 4px; }
+.energy-breakdown-form button { padding: 6px 10px; font: inherit; }
+@media (max-width: 680px) { .energy-breakdown { padding: 14px 12px; } }

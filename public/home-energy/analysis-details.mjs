@@ -1,3 +1,4 @@
+import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=1";
 import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";
 import { renderBillInsights, renderVillaComparison } from "./energy-insights.mjs?v=2";
 import { renderBillOverlay } from "./monthly-usage.mjs?v=12";
@@ -138,6 +139,7 @@ function showSyncTime(id, timestamp) {
 const data = document.getElementById("analysis-saved-details");
 let snapshot = JSON.parse(data.textContent);
 const billing = document.getElementById("analysis-monthly-costs");
+const renderBreakdown = createMonthlyBreakdown(document.getElementById("monthly-energy-breakdown"));
 
 const section = document.getElementById("analysis-heating-usage");
 const kind = document.getElementById("analysis-heating-kind");
@@ -164,6 +166,7 @@ function renderDetails() {
   renderBillInsights(document.querySelector(".energy-insights"), snapshot.bills);
   renderVillaComparison(document.querySelector(".energy-insights"), snapshot.villaComparison);
   renderMonthlyCop(document.getElementById("monthly-cop"), snapshot.heating);
+  renderBreakdown(snapshot);
   updateHeating();
 }
 kind.value = snapshot.heating.find(reading => reading.kind === "electricity")?.kind ?? snapshot.heating[0]?.kind ?? "electricity";

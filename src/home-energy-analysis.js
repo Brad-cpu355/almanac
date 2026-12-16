@@ -1,3 +1,4 @@
+import { monthlyBreakdownMarkup } from "../public/home-energy/monthly-breakdown.mjs";
 import { copChartMarkup } from "../public/home-energy/monthly-cop.mjs";
 import { insightsMarkup } from "../public/home-energy/energy-insights.mjs";
 import { villaComparisonText, villaEstimateMarkup } from "./home-energy-villa-estimate.mjs";
@@ -11,9 +12,9 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=12">
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=13">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=9"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=10"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -83,6 +84,7 @@ const page = `<!doctype html>
         <tbody></tbody>
       </table>
     </section>
+    ${monthlyBreakdownMarkup()}
     ${insightsMarkup(villaEstimateMarkup)}
     <section id="analysis-monthly-costs" class="analysis-year-over-year" aria-labelledby="analysis-monthly-costs-title">
       <h2 id="analysis-monthly-costs-title">Monthly electricity costs</h2>
