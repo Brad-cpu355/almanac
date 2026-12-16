@@ -73,10 +73,24 @@ export async function deviceEnergyUsage(request, db, owners, expectedKey = publi
     if (!record.saved) return respond({ error: "A newer record is already saved." }, 409);
     return respond(record);
   }
-  if (operation !== "save" || !monthPattern.test(month) || !Number.isFinite(kwh) || kwh < 0) {
+  if ((operation !== "save" && operation !== "fill-missing") ||
+      !monthPattern.test(month) || !Number.isFinite(kwh) || kwh < 0) {
     return respond({ error: "Enter a month and a non-negative kWh reading." }, 400);
   }
   await ensureUsage(db);
+  if (operation === "fill-missing") {
+    await ensureDashboardRecords(db);
+    const result = await db.prepare(`
+      INSERT INTO energy_usage (owner, month, kwh)
+      SELECT ?1, ?2, ?3
+      WHERE NOT EXISTS (SELECT 1 FROM energy_usage_pc WHERE owner=?1 AND month=?2)
+        AND NOT EXISTS (
+          SELECT 1 FROM energy_dashboard_records WHERE owner=?1 AND month=?2 AND category='bill'
+        )
+      ON CONFLICT (owner, month) DO NOTHING
+    `).bind(owner, month, kwh).run();
+    return respond({ month, kwh, saved: result.meta.changes === 1 });
+  }
   const result = await db.prepare(`
     INSERT INTO energy_usage_pc (owner, month, kwh, issued_at) VALUES (?, ?, ?, ?)
     ON CONFLICT (owner, month) DO UPDATE SET kwh=excluded.kwh, issued_at=excluded.issued_at
