@@ -8,8 +8,8 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=4">
-  <script type="module" src="/home-energy/monthly-usage.mjs?v=8"></script>
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=5">
+  <script type="module" src="/home-energy/monthly-usage.mjs?v=9"></script>
   <script type="module" src="/home-energy/analysis-details.mjs?v=3"></script>
 </head>
 <body>
@@ -53,11 +53,13 @@ const page = `<!doctype html>
       <div class="usage-mobile-plots">${plot()}${plot()}</div>
       <details class="usage-values">
         <summary>Monthly readings</summary>
+        <div class="usage-table-scroll" tabindex="0" role="region" aria-label="Monthly electricity readings">
         <table>
           <caption>Electricity usage and change in kWh</caption>
           <thead><tr><th scope="col">Month</th><th scope="col"></th><th scope="col"></th><th scope="col">Change</th></tr></thead>
           <tbody></tbody>
         </table>
+        </div>
       </details>
     </section>
   </div>

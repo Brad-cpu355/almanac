@@ -38,16 +38,15 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 
 .usage-panel { background: #143c30; color: #f3fff6; border-radius: 18px; padding: 20px; }
 .usage-panel h2 { font-size: 1.16rem; }
-.usage-legend { display: flex; gap: 14px; list-style: none; padding: 0; margin: 12px 0; }
+.usage-legend { display: flex; flex-wrap: wrap; gap: 14px; list-style: none; padding: 0; margin: 12px 0; }
 .usage-key::before {
   display: inline-block;
   width: 20px;
   margin-right: 6px;
   vertical-align: middle;
-  border-top: 3px solid var(--usage-current);
+  border-top: 3px var(--usage-key-style, solid) var(--usage-key-color, var(--usage-current));
   content: "";
 }
-.usage-key+.usage-key::before { border-top: 3px dashed var(--usage-prior); }
 .usage-axis-note { font-size: .83rem; margin-bottom: 12px; color: #d4eadb; }
 .usage-chart {
   display: grid;
@@ -72,7 +71,6 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
   border-bottom: 1px solid #ffffff36;
 }
 .usage-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke: var(--usage-current); }
-.usage-line-1 { stroke: var(--usage-prior); stroke-dasharray: 5 4; }
 .usage-line path { vector-effect: non-scaling-stroke; }
 .usage-line .usage-point { stroke-width: 5; stroke-dasharray: none; }
 .usage-months {
@@ -205,3 +203,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 
 .analysis-page-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
 .analysis-sync-stamp { color: var(--ink-muted); font-size: .82rem; font-variant-numeric: tabular-nums; }
+
+.usage-table-scroll { overflow-x: auto; }
+.usage-table-scroll:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.usage-table-scroll th, .usage-table-scroll td { white-space: nowrap; }

@@ -161,7 +161,26 @@ function renderMetrics(section, comparison) {
   }
 }
 
-function renderPlot(plot, months, step) {
+const colors = ['var(--usage-current)', 'var(--usage-prior)', '#8dd9f2', '#f1a8da', '#f9df92', '#bcb1ff'];
+const patterns = ['', '5 4', '10 4 2 4', '2 5', '12 5', '7 3 2 3'];
+
+export function buildUsageChart(readings, comparison, allYears = false) {
+  const years = allYears ? recordedYears(readings) : comparison.years;
+  return {
+    years,
+    months: comparison.months.map(({ name, change }, index) => {
+      const key = String(index + 1).padStart(2, '0');
+      return {
+        name,
+        values: years.map(year => readings[year + '-' + key] ?? null),
+        change: allYears ? undefined : change
+      };
+    }),
+    allYears
+  };
+}
+
+function renderPlot(plot, months, step, series) {
   const labels = plot.querySelector('.usage-scale');
   labels.replaceChildren(...Array.from({ length: 5 }, (_, i) => {
     const label = document.createElement('span');
@@ -169,19 +188,20 @@ function renderPlot(plot, months, step) {
     return label;
   }));
   const svg = plot.querySelector('svg');
-  svg.setAttribute('viewBox', `0 0 ${100 * months.length} 200`);
-  svg.innerHTML = ['current', 'prior'].map((key, index) => {
+  svg.setAttribute('viewBox', '0 0 ' + (100 * months.length) + ' 200');
+  svg.innerHTML = series.map(({ color, pattern }, seriesIndex) => {
     let path = '';
     const points = [];
     months.forEach((month, i) => {
-      const value = month[key];
+      const value = month.values[seriesIndex];
       if (value === null) return;
       const x = i * 100 + 50;
       const y = 200 * (1 - value / step / 4);
-      path += `${i && months[i - 1][key] !== null ? 'L' : 'M'}${x},${y} `;
-      points.push(`<path class="usage-point" d="M${x - 1},${y}h2"/>`);
+      path += (i && months[i - 1].values[seriesIndex] !== null ? 'L' : 'M') + x + ',' + y + ' ';
+      points.push('<path class="usage-point" d="M' + (x - 1) + ',' + y + 'h2"/>');
     });
-    return `<g class="usage-line usage-line-${index}"><path d="${path}"/>${points.join('')}</g>`;
+    return '<g class="usage-line" style="stroke:' + color + (pattern ? ';stroke-dasharray:' + pattern : '') +
+      '"><path d="' + path + '"/>' + points.join('') + '</g>';
   }).join('');
 
   const axis = plot.querySelector('.usage-months');
@@ -189,40 +209,57 @@ function renderPlot(plot, months, step) {
   axis.replaceChildren(...months.map(({ name, change }) => {
     const label = document.createElement('div');
     const month = document.createElement('span');
-    const delta = document.createElement('span');
     month.textContent = name;
-    delta.className = 'usage-delta';
-    delta.textContent = change === null ? '–' : difference.format(change);
-    label.append(month, delta);
+    label.append(month);
+    if (change !== undefined) {
+      const delta = document.createElement('span');
+      delta.className = 'usage-delta';
+      delta.textContent = change === null ? '–' : difference.format(change);
+      label.append(delta);
+    }
     return label;
   }));
 }
 
-function renderChart(section, comparison) {
-  const { years, months } = comparison;
+function headingCell(text, scope) {
+  const heading = document.createElement('th');
+  heading.scope = scope;
+  heading.textContent = text;
+  return heading;
+}
+
+function renderChart(section, readings, comparison, allYears) {
+  const { years, months } = buildUsageChart(readings, comparison, allYears);
   renderMetrics(section, comparison);
-  const legend = section.querySelectorAll('.usage-key');
-  const headings = section.querySelectorAll('thead th');
-  years.forEach((year, index) => {
-    legend[index].textContent = year;
-    headings[index + 1].textContent = year;
-  });
-  const maxKwh = Math.max(...months.flatMap(({ current, prior }) => [current ?? 0, prior ?? 0]));
+  const series = years.map((year, index) => ({
+    year, color: colors[index % colors.length], pattern: patterns[Math.floor(index / colors.length + index) % patterns.length]
+  }));
+  const legend = section.querySelector('.usage-legend');
+  legend.replaceChildren(...series.map(({ year, color, pattern }) => {
+    const key = document.createElement('li');
+    key.className = 'usage-key';
+    key.style.setProperty('--usage-key-color', color);
+    key.style.setProperty('--usage-key-style', pattern ? 'dashed' : 'solid');
+    key.textContent = year;
+    return key;
+  }));
+  section.querySelector('.usage-axis-note').textContent = allYears
+    ? 'kWh · One line per recorded year'
+    : 'kWh · Change from the same month last year shown under each month';
+  const columns = ['Month', ...years, ...(!allYears ? ['Change'] : [])];
+  section.querySelector('thead tr').replaceChildren(...columns.map(column => headingCell(column, 'col')));
+  const maxKwh = Math.max(...months.flatMap(({ values }) => values.map(value => value ?? 0)));
   const step = Math.max(100, Math.ceil(maxKwh / 400) * 100);
   const plots = section.querySelectorAll('.usage-chart');
-  [months, months.slice(0, 6), months.slice(6)].forEach((group, i) => renderPlot(plots[i], group, step));
+  [months, months.slice(0, 6), months.slice(6)].forEach((group, i) => renderPlot(plots[i], group, step, series));
 
   const table = section.querySelector('tbody');
   table.replaceChildren();
-  months.forEach(({ name, current, prior, change }) => {
+  months.forEach(({ name, values, change }) => {
     const row = table.insertRow();
-    const heading = document.createElement('th');
-    heading.scope = 'row';
-    heading.textContent = name;
-    row.append(heading);
-    row.insertCell().textContent = current === null ? '–' : number.format(current);
-    row.insertCell().textContent = prior === null ? '–' : number.format(prior);
-    row.insertCell().textContent = change === null ? '–' : difference.format(change);
+    row.append(headingCell(name, 'row'));
+    for (const value of values) row.insertCell().textContent = value === null ? '–' : number.format(value);
+    if (!allYears) row.insertCell().textContent = change === null ? '–' : difference.format(change);
   });
   section.hidden = false;
 }
@@ -240,8 +277,9 @@ if (section) {
   let renderedReadings;
 
   function draw() {
-    const comparison = compareMonthlyUsage(readings, selector.value ? Number(selector.value) : undefined);
-    if (comparison) renderChart(section, comparison);
+    const allYears = selector.value === 'all';
+    const comparison = compareMonthlyUsage(readings, !allYears && selector.value ? Number(selector.value) : undefined);
+    if (comparison) renderChart(section, readings, comparison, allYears);
     section.hidden = !comparison;
   }
 
@@ -249,6 +287,7 @@ if (section) {
     const years = [...new Set(Object.keys(readings).map(month => Number(month.slice(0, 4))))].sort((a, b) => b - a);
     const [latest] = years;
     const options = [['', latest ? 'Latest (' + latest + ' vs ' + (latest - 1) + ')' : 'No readings']];
+    if (years.length > 1) options.push(['all', 'All recorded years']);
     for (const year of years) options.push([String(year), year + ' vs ' + (year - 1)]);
     selector.replaceChildren(...options.map(([value, label]) => {
       const option = document.createElement('option');
@@ -256,7 +295,7 @@ if (section) {
       option.textContent = label;
       return option;
     }));
-    selector.value = years.includes(Number(preferredYear)) ? preferredYear : '';
+    selector.value = options.some(([value]) => value === preferredYear) ? preferredYear : '';
     selector.disabled = !years.length;
   }
 
