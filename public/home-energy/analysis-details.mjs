@@ -1,4 +1,5 @@
-import { renderBillOverlay } from "./monthly-usage.mjs?v=11";
+import { renderBillInsights } from "./energy-insights.mjs?v=1";
+import { renderBillOverlay } from "./monthly-usage.mjs?v=12";
 
 const currency = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 const quantity = new Intl.NumberFormat("en-GB");
@@ -157,6 +158,7 @@ function renderDetails() {
   billing.querySelector(".analysis-bills-empty").hidden = snapshot.bills.length > 0;
   renderBills(billing.querySelector(".analysis-bills"), snapshot.bills);
   renderBillOverlay(document.getElementById("bill-overlay"), snapshot.bills);
+  renderBillInsights(document.querySelector(".energy-insights"), snapshot.bills);
   updateHeating();
 }
 if (snapshot.heating.length) kind.value = snapshot.heating[0].kind;

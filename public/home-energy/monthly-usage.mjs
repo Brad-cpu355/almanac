@@ -1,3 +1,5 @@
+import { renderUsageInsights } from "./energy-insights.mjs?v=1";
+
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const number = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
 const difference = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
@@ -369,6 +371,7 @@ if (section) {
         updateYears();
         draw();
         if (yearOverYear) renderYearOverYear(yearOverYear, readings);
+        renderUsageInsights(document.querySelector('.energy-insights'), readings);
         renderedReadings = snapshot;
       }
       status.textContent = section.hidden ? 'Save your first reading using the Home Energy updater on your PC.' : '';
