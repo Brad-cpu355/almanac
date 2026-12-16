@@ -3,6 +3,8 @@ const monthLabel = new Intl.DateTimeFormat("en-GB", { month: "long", year: "nume
 const stockholmMonth = new Intl.DateTimeFormat("sv-SE", { month: "2-digit", year: "numeric", timeZone: "Europe/Stockholm" });
 const quantity = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 });
 const energyLabel = value => `${quantity.format(value)} kWh`;
+const currency = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const costLabel = value => `${currency.format(value)} kr`;
 
 export function deviceInventoryMarkup(formMarkup = "") {
   return `
@@ -13,12 +15,13 @@ export function deviceInventoryMarkup(formMarkup = "") {
         <select id="device-inventory-month" disabled></select>
       </div>
       <p class="device-inventory-total"></p>
+      <p class="energy-breakdown-note device-inventory-rate"></p>
       ${formMarkup}
       <p class="energy-breakdown-note">Estimates use the listed running times and assumed power or energy per cycle. The pool estimate assumes a full month of operation from June through October. Only measured values are used in the monthly energy breakdown.</p>
       <div class="device-inventory-table">
         <table>
-          <caption class="device-inventory-caption">Electricity use by device (kWh)</caption>
-          <thead><tr><th scope="col">Device</th><th scope="col">Monthly kWh</th></tr></thead>
+          <caption class="device-inventory-caption">Highest electricity use first</caption>
+          <thead><tr><th scope="col">Device</th><th scope="col" aria-sort="descending">kWh</th><th scope="col">Est. cost</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -37,6 +40,17 @@ export function estimateDeviceMonth(inventory, readings, month) {
   });
 }
 
+export function deviceMonthCosts(inventory, readings, bills, month) {
+  const bill = bills.find(bill => bill.month === month);
+  const rate = bill && Number.isFinite(bill.kwh) && bill.kwh > 0 && Number.isFinite(bill.variable) && bill.variable >= 0
+    ? bill.variable / 100 / bill.kwh : null;
+  const rows = estimateDeviceMonth(inventory, readings, month).map(device => {
+    const kwh = device.measured ?? device.estimated;
+    return { ...device, kwh, cost: rate === null ? null : kwh * rate };
+  }).sort((a, b) => b.kwh - a.kwh || a.name.localeCompare(b.name));
+  return { rate, rows };
+}
+
 function element(tag, label, className) {
   const node = document.createElement(tag);
   node.textContent = label;
@@ -48,11 +62,16 @@ export function createDeviceInventory(section) {
   const selector = section.querySelector("#device-inventory-month");
   const table = section.querySelector("tbody");
   const total = section.querySelector(".device-inventory-total");
+  const rateNote = section.querySelector(".device-inventory-rate");
+  let bills = [];
   let inventory = [];
   let readings = [];
 
   function draw() {
-    const rows = selector.value ? estimateDeviceMonth(inventory, readings, selector.value) : [];
+    const { rate, rows } = selector.value ? deviceMonthCosts(inventory, readings, bills, selector.value) : { rate: null, rows: [] };
+    rateNote.textContent = rate === null
+      ? "No usable E.ON usage rate for this month. Device costs appear when the bill is available."
+      : `E.ON average usage rate: ${costLabel(rate)}/kWh including VAT. Device costs exclude fixed charges.`;
     let measuredTotal = 0;
     let estimatedTotal = 0;
     for (const row of rows.filter(({ id }) => id !== "pool")) {
@@ -65,9 +84,10 @@ export function createDeviceInventory(section) {
       const heading = element("th", device.name);
       heading.scope = "row";
       heading.append(element("small", device.active ? device.usage : "Pool season assumed June–October"));
-      const value = element("td", quantity.format(device.measured ?? device.estimated));
+      const value = element("td", quantity.format(device.kwh));
       value.append(element("small", device.measured === null ? "Estimate" : "Measured", device.measured === null ? "" : "device-inventory-measured"));
-      row.append(heading, value);
+      const cost = element("td", device.cost === null ? "—" : costLabel(device.cost), "device-inventory-cost");
+      row.append(heading, value, cost);
       return row;
     }));
   }
@@ -76,7 +96,8 @@ export function createDeviceInventory(section) {
   return function update(snapshot, preferredMonth = selector.value) {
     inventory = snapshot.deviceInventory ?? [];
     readings = snapshot.deviceReadings ?? [];
-    const billMonths = (snapshot.bills ?? []).map(bill => bill.month).filter(month => monthPattern.test(month)).sort();
+    bills = snapshot.bills ?? [];
+    const billMonths = bills.map(bill => bill.month).filter(month => monthPattern.test(month)).sort();
     const available = [...new Set([...billMonths, ...readings.map(reading => reading.month), stockholmMonth.format(new Date())])]
       .filter(month => monthPattern.test(month)).sort().reverse();
     selector.disabled = inventory.length === 0;

@@ -1,4 +1,4 @@
-import { createDeviceInventory } from "./device-inventory.mjs?v=1";
+import { createDeviceInventory } from "./device-inventory.mjs?v=2";
 import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=2";
 import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";
 import { renderBillInsights, renderVillaComparison } from "./energy-insights.mjs?v=2";

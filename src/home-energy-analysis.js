@@ -14,9 +14,9 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=14">
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=15">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=11"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=12"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
