@@ -1,4 +1,5 @@
 import { insightsMarkup } from "../public/home-energy/energy-insights.mjs";
+import { villaEstimateMarkup } from "./home-energy-villa-estimate.mjs";
 import { vaultAccess } from "./vault.js";
 import { readDashboardDetails } from "./energy-dashboard-records.js";
 
@@ -9,7 +10,7 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=8">
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=9">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
   <script type="module" src="/home-energy/analysis-details.mjs?v=6"></script>
 </head>
@@ -81,7 +82,7 @@ const page = `<!doctype html>
         <tbody></tbody>
       </table>
     </section>
-    ${insightsMarkup}
+    ${insightsMarkup(villaEstimateMarkup)}
     <section id="analysis-monthly-costs" class="analysis-year-over-year" aria-labelledby="analysis-monthly-costs-title">
       <h2 id="analysis-monthly-costs-title">Monthly electricity costs</h2>
       <p id="analysis-bills-sync" class="analysis-sync-stamp" hidden></p>

@@ -259,3 +259,8 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
   .energy-insight-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 680px) { .energy-insights { padding: 14px 12px; } }
+
+.energy-insight-cards h4 { margin: 14px 0 5px; font-size: .9rem; }
+.energy-insight-cards details { margin-top: 7px; font-size: .875rem; line-height: 1.45; }
+.energy-insight-cards details summary { cursor: pointer; font-weight: 650; }
+.energy-insight-cards details p { margin-top: 5px; }

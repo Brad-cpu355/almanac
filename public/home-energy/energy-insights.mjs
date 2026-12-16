@@ -4,7 +4,7 @@ const decimal = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maxim
 const percent = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 1 });
 const shortMonth = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
 
-export const insightsMarkup = `
+export const insightsMarkup = (villaEstimateMarkup) => `
 <section class="energy-insights" aria-labelledby="insights-title">
   <h2 id="insights-title">Energy insights</h2>
   <div class="energy-insight-cards">
@@ -13,6 +13,7 @@ export const insightsMarkup = `
       <p class="insight-benchmark-result">Waiting for electricity readings…</p>
       <p>The broad benchmark is 20,000 kWh of electricity per year. House size, insulation and heating type affect the comparison.</p>
       <a href="https://www.energimarknadsbyran.se/el/dina-elavtal-och-kostnader/elhandelsavtalet/elforbrukning/normal-elforbrukning-och-elkostnad-for-villa/">Konsumenternas Energimarknadsbyrå</a>
+      ${villaEstimateMarkup}
     </article>
     <article>
       <h3>Boiler replaced in <time datetime="2023-11">November 2023</time></h3>
