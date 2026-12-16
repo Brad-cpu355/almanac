@@ -1,27 +1,8 @@
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const monthPattern = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/;
 const number = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
 const difference = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1, signDisplay: 'exceptZero' });
 const percent = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 1 });
 const api = '/api/energy-usage';
-
-export function parseMonthlyUsage(csv) {
-  const [header, ...lines] = csv.trim().split(/\r?\n/).filter(line => line.trim());
-  if (header?.toLowerCase().replace(/\s/g, '') !== 'month,kwh' || lines.length === 0) {
-    throw new Error('Use a CSV with month,kwh as the header and at least one reading.');
-  }
-  const readings = new Map();
-  for (const [index, line] of lines.entries()) {
-    const [month, usage, ...extra] = line.split(',').map(value => value.trim());
-    const kwh = Number(usage);
-    if (!monthPattern.test(month) || !usage || !Number.isFinite(kwh) || kwh < 0 || extra.length) {
-      throw new Error(`Check row ${index + 2}. Use YYYY-MM and a non-negative kWh value.`);
-    }
-    if (readings.has(month)) throw new Error(`CSV contains two readings for ${month}.`);
-    readings.set(month, kwh);
-  }
-  return Object.fromEntries(readings);
-}
 
 export function compareMonthlyUsage(readings) {
   const latest = Object.keys(readings).sort().at(-1);
@@ -118,62 +99,25 @@ function renderChart(section, { years, months, ...summary }) {
   section.querySelector('.usage-results').hidden = false;
 }
 
-async function requestReadings(readings) {
-  const options = { cache: 'no-store' };
-  if (readings) Object.assign(options, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ readings })
-  });
-  const response = await fetch(api, options);
-  if (!response.ok) throw new Error('Usage sync is unavailable. Check your Almanac sign-in and try again.');
-  return (await response.json()).readings;
-}
-
 const section = globalThis.document?.getElementById('monthly-usage');
-const input = section?.querySelector('input[type="file"]');
-if (input) {
+if (section) {
   const status = section.querySelector('[role="status"]');
-  let reading = false;
-  let saving = false;
-  let revision = 0;
-
-  function display(readings, message) {
-    const comparison = compareMonthlyUsage(readings);
-    if (comparison) renderChart(section, comparison);
-    status.textContent = message ?? (comparison ? '' : 'Import your first monthly readings on your PC.');
-  }
-
+  let loading = false;
   async function refresh() {
-    if (reading || saving) return;
-    reading = true;
-    const current = revision;
+    if (loading) return;
+    loading = true;
     try {
-      const readings = await requestReadings();
-      if (current === revision) display(readings);
+      const response = await fetch(api, { cache: 'no-store' });
+      if (!response.ok) throw new Error('Usage is unavailable. Check your Almanac sign-in and try again.');
+      const comparison = compareMonthlyUsage((await response.json()).readings);
+      if (comparison) renderChart(section, comparison);
+      status.textContent = comparison ? '' : 'Save your first reading using the Home Energy updater on your PC.';
     } catch (error) {
-      if (current === revision) status.textContent = error.message;
+      status.textContent = error.message;
     } finally {
-      reading = false;
+      loading = false;
     }
   }
-
-  input.addEventListener('change', async () => {
-    const [file] = input.files;
-    if (!file) return;
-    revision++;
-    input.disabled = saving = true;
-    status.textContent = 'Saving readings to your Almanac account…';
-    try {
-      const readings = parseMonthlyUsage(await file.text());
-      display(await requestReadings(readings), 'Readings synced with your Almanac account.');
-    } catch (error) {
-      status.textContent = error.message || 'This file could not be read.';
-    } finally {
-      input.value = '';
-      input.disabled = saving = false;
-    }
-  });
 
   window.addEventListener('focus', refresh);
   window.addEventListener('pageshow', refresh);

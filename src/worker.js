@@ -12,7 +12,7 @@ import { ensureWashPush, handlePhonePush, inspectPushEndpoint, sendPhonePush } f
 import { previewWeeklyRoundup, runWeeklyRoundup } from "./weekly-roundup.js";
 import { rankWashOptions, washPushDue, washSpotRange } from "./wash-options.js";
 import { energySettings } from "./energy-settings.js";
-import { energyUsage } from "./energy-usage.js";
+import { deviceEnergyUsage, energyUsage } from "./energy-usage.js";
 
 /**
  * Almanac worker.
@@ -346,6 +346,7 @@ function googleImport(request, env, url, action, type) {
 
 async function handleApi(request, env, url) {
   if (url.pathname === "/api/wash-options") return washOptions(request,env,url);
+  if (url.pathname === "/api/energy-usage-device") return deviceEnergyUsage(request, env.DB, env.VAULT_ALLOWED_EMAILS);
   if (url.pathname === "/api/energy-usage") {
     const owner = await vaultAccess(request, env);
     return typeof owner === "string" ? energyUsage(request, env.DB, owner) : owner;

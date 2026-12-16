@@ -4,8 +4,6 @@
 :root{font:16px system-ui,sans-serif;color:#18372e;background:#f2f5ec;--green:#22604b;--muted:#52685e}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;padding:32px 18px 48px}h1,h2,p{margin:0}h1{font-size:clamp(2rem,6vw,3.6rem);letter-spacing:-.06em}h2{font-size:1.2rem}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:24px}header p,.muted,small{color:var(--muted)}section,article,details{background:#fff;border:1px solid #dce6db;border-radius:18px;padding:20px;margin-bottom:14px}section{background:#143c30;color:#f3fff6}section a{color:#ddf6e3}section p{margin-top:12px}button,input,select{font:inherit;border:1px solid #afc4b7;border-radius:8px;padding:8px 10px;background:white;color:#18372e}button,summary,select{cursor:pointer}button[aria-pressed=true]{background:#d1f4a9;border-color:#d1f4a9}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #86aa42;outline-offset:3px}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:14px}.bars{display:flex;align-items:stretch;height:130px;gap:1px;margin-top:14px}.slot{position:relative;flex:1;min-width:0}.bar{position:absolute;width:100%;border-radius:2px;background:#a4df8a}.bar.high{background:#ffc084}.axis{display:flex;justify-content:space-between;font-size:.8rem}.answer{margin:16px 0;color:var(--green);font-size:1.6rem;font-weight:750}.inputs{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}label{display:grid;gap:4px;font-size:.86rem}input[type=number]{width:8rem}summary{font-weight:650}article p+ p{margin-top:6px}small{display:block;margin-top:12px}footer{font-size:.88rem;color:var(--muted)}
 .bar{background:#b7ccc3}.bar.low{background:#8ce58a}.bar.peak{background:#ff8585}.bar.flat{background:linear-gradient(90deg,#8ce58a 50%,#ff8585 50%)}.low-label{color:#a4efa2}.high-label{color:#ffadad}.rate{font-size:.9rem}.header-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.header-actions a{color:var(--green);font-weight:600;text-underline-offset:3px}
 #monthly-usage{--usage-current:#d1f4a9;--usage-prior:#ffc084}
-.usage-import{margin-top:12px;width:fit-content;max-width:100%}
-.usage-import input{max-width:100%;font-size:.875rem}
 .usage-ytd{font-variant-numeric:tabular-nums;font-weight:650}
 .usage-legend{display:flex;flex-wrap:wrap;gap:14px;list-style:none;padding:0;margin:12px 0}
 .usage-key::before{display:inline-block;width:20px;margin-right:6px;vertical-align:middle;border-top:3px solid var(--usage-current);content:""}
@@ -35,7 +33,6 @@
   .usage-mobile-plots{display:block}
   .usage-chart svg{height:122px}
 }
-@media(pointer:coarse) and (hover:none){.usage-import{display:none}}
 </style></head>
 <body><main><header><div><h1>Home Energy</h1><p>Malmö · SE4 · E.ON Dynamiskt elpris</p></div><div class="header-actions"><a id="syncLink">Sync charges with Almanac</a><button id="refresh">Refresh prices</button></div></header>
 <article aria-labelledby="recommendation"><h2 id="recommendation">Recommended start</h2><p class="answer" id="commonStart" role="status">Loading prices…</p><p class="muted" id="commonBasis">Cycles must stay outside 01:00–06:00 Stockholm time.</p></article>
@@ -77,12 +74,9 @@
       </table>
     </details>
   </div>
-  <label class="usage-import">Import monthly usage CSV
-    <input type="file" accept=".csv,text/csv">
-  </label>
   <p role="status">Loading synced readings…</p>
 </section>
-<script type="module" src="./monthly-usage.mjs?v=2"></script>
+<script type="module" src="./monthly-usage.mjs?v=3"></script>
 <footer>Cycle estimates spread the programme’s electricity use evenly over its duration. Settings are saved in this browser when browser storage is available.</footer></main>
 <script>
 const $ = id => document.getElementById(id);
