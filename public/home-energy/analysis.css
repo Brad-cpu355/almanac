@@ -295,3 +295,5 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .analysis-disclosure[open] > summary { margin-bottom: 10px; }
 .heating-breakdown { margin-top: 16px; }
 .monthly-cop-combined { background: #566a87; }
+
+.bill-breakdown:has(> ul:empty) { display: none; }
