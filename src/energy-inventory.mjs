@@ -26,6 +26,12 @@ export const deviceInventory = [
   { id: "robot-vacuum", name: "Robot vacuum", dailyKwh: 0.04, usage: "20 min/day; charging energy estimated" },
   { id: "dyson-vacuum", name: "Rechargeable Dyson vacuum", dailyKwh: 0.06, usage: "10 min/day; charging energy estimated" },
   time("kitchen-radio", "Kitchen radio", 8, 4),
+  time("pc-one-screen", "PC with one screen", 9, 75, "9 h/day at 75 W for PC and screen"),
+  time("wifi-extender", "Wi-Fi and extender", 24, 15, "24 h/day at 15 W combined"),
+  time("outdoor-light-all-day", "Outdoor light · 1 light", 24, 8, "1 light for 24 h/day at 8 W, assuming LED"),
+  time("outdoor-lights-evening", "Outdoor lights · 5 lights", 6, 5 * 8, "5 lights for 6 h/day at 8 W each, assuming LED"),
+  time("indoor-lamps", "Indoor lamps · 14 lamps", 6, 14 * 8, "14 lamps for 6 h/day at 8 W each, assuming LED"),
+  time("indoor-light-bulbs", "Indoor light bulbs · 20 bulbs", 3, 20 * 8, "20 bulbs at 8 W each, assuming LED; 3 h/day midpoint of 2–4 h"),
   time("google-home", "Google Home", 24, 3)
 ];
 
