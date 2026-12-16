@@ -132,3 +132,10 @@ export function renderBillInsights(root, bills) {
     charges.textContent = `Usage-based charges accounted for about ${percent.format(usageCharges / increase)} of the bill increase.`;
   }
 }
+
+export function renderVillaComparison(root, comparison) {
+  if (!root || !comparison) return;
+  for (const field of ["status", "result", "basis"]) {
+    root.querySelector(`[data-villa-${field}]`).textContent = comparison[field];
+  }
+}

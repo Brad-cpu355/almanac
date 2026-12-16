@@ -1,5 +1,5 @@
 import { insightsMarkup } from "../public/home-energy/energy-insights.mjs";
-import { villaEstimateMarkup } from "./home-energy-villa-estimate.mjs";
+import { villaComparisonText, villaEstimateMarkup } from "./home-energy-villa-estimate.mjs";
 import { vaultAccess } from "./vault.js";
 import { readDashboardDetails } from "./energy-dashboard-records.js";
 
@@ -12,7 +12,7 @@ const page = `<!doctype html>
   <title>Usage analysis · Home Energy</title>
   <link rel="stylesheet" href="/home-energy/analysis.css?v=9">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=6"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=7"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -138,6 +138,7 @@ export async function homeEnergyAnalysis(request, env) {
   }
   if (request.method === "HEAD") return new Response(null, { headers });
   const snapshot = await readDashboardDetails(env.DB, owner);
+  snapshot.villaComparison = villaComparisonText(snapshot.heating, snapshot.bills);
   if (new URL(request.url).searchParams.get("details") === "1") {
     return Response.json(snapshot, { headers: { "Cache-Control": "private, no-store" } });
   }

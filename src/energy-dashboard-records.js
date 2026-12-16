@@ -25,12 +25,12 @@ export async function saveDashboardRecord(db, owner, input) {
     category = "bill";
     record = { month, kwh, bill, fixed, variable, rounding, ratePerKwh: kwh ? bill / kwh : null };
   } else {
-    const { kind, heating, hotWater } = input;
-    if (!["heat", "electricity"].includes(kind) ||
+    const { kind, heating, hotWater, complete } = input;
+    if (!["heat", "electricity"].includes(kind) || (complete !== undefined && typeof complete !== "boolean") ||
         ![heating, hotWater].every(kwh => Number.isFinite(kwh) && kwh >= 0) ||
         !Number.isFinite(heating + hotWater)) return null;
     category = kind;
-    record = { month, kind, heating, hotWater };
+    record = { month, kind, heating, hotWater, ...(complete === undefined ? {} : { complete }) };
   }
   await ensureDashboardRecords(db);
   const result = await db.prepare(`
