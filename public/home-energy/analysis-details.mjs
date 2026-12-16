@@ -1,4 +1,4 @@
-import { renderMonthlyCop } from "./monthly-cop.mjs?v=1";
+import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";
 import { renderBillInsights, renderVillaComparison } from "./energy-insights.mjs?v=2";
 import { renderBillOverlay } from "./monthly-usage.mjs?v=12";
 
@@ -143,14 +143,16 @@ const section = document.getElementById("analysis-heating-usage");
 const kind = document.getElementById("analysis-heating-kind");
 const summary = section.querySelector(".analysis-heating-ytd");
 const note = section.querySelector(".analysis-heating-note");
-const list = section.querySelector("ul");
+const chartTitle = section.querySelector(".heating-breakdown-title");
+const list = section.querySelector(".heating-breakdown ul");
 
 function updateHeating() {
   const selected = snapshot.heating.filter(reading => reading.kind === kind.value);
   showSyncTime('analysis-heating-sync', snapshot.syncTimes?.[kind.value]);
   summary.hidden = !selected.length;
   if (selected.length) renderYearToDate(summary, selected);
-  note.textContent = selected.length ? kind.options[kind.selectedIndex].text + " (kWh)" : "No readings for this measurement type yet.";
+  chartTitle.textContent = `${kind.options[kind.selectedIndex].text} (kWh)`;
+  note.hidden = selected.length > 0;
   renderChart(list, selected);
 }
 function renderDetails() {
@@ -164,7 +166,7 @@ function renderDetails() {
   renderMonthlyCop(document.getElementById("monthly-cop"), snapshot.heating);
   updateHeating();
 }
-if (snapshot.heating.length) kind.value = snapshot.heating[0].kind;
+kind.value = snapshot.heating.find(reading => reading.kind === "electricity")?.kind ?? snapshot.heating[0]?.kind ?? "electricity";
 kind.addEventListener("change", updateHeating);
 renderDetails();
 

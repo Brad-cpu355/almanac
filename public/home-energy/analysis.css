@@ -193,9 +193,6 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .analysis-heating-ytd{margin:18px 0;padding:12px;background:#f2f5ec;border-radius:10px;font-variant-numeric:tabular-nums}
 .analysis-heating-ytd h3{margin:0;font-size:1rem}
 .analysis-heating-ytd-total{font-size:1.15rem}
-.analysis-heating-chart{margin:18px 0 0}
-.analysis-heating-chart figcaption{font-size:.875rem;font-weight:650;margin-bottom:8px}
-.analysis-heating-chart h3{margin:0 0 6px;font-size:.927rem}
 .analysis-heating,.analysis-key-heating::before{background:#286d53}
 .analysis-hot-water,.analysis-key-hot-water::before{background:#cf834a}
 .analysis-key-heating::before,.analysis-key-hot-water::before{display:inline-block;width:.65em;height:.65em;margin-right:.35em;border-radius:2px;content:""}
@@ -291,3 +288,10 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .monthly-cop-heating { background: #22604b; }
 .monthly-cop-water { background: #b8672c; }
 .monthly-cop-unavailable { grid-column: 1 / -1; color: var(--ink-muted); }
+
+.analysis-disclosure > summary { cursor: pointer; font-weight: 650; }
+.analysis-disclosure > summary > :is(h2, h3) { display: inline; }
+.analysis-disclosure > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.analysis-disclosure[open] > summary { margin-bottom: 10px; }
+.heating-breakdown { margin-top: 16px; }
+.monthly-cop-combined { background: #566a87; }

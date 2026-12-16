@@ -5,8 +5,8 @@ const percent = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFracti
 const shortMonth = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
 
 export const insightsMarkup = (villaEstimateMarkup) => `
-<section class="energy-insights" aria-labelledby="insights-title">
-  <h2 id="insights-title">Energy insights</h2>
+<details class="energy-insights analysis-disclosure">
+  <summary><h2>Energy insights</h2></summary>
   <div class="energy-insight-cards">
     <article>
       <h3>Swedish villa benchmark</h3>
@@ -27,7 +27,7 @@ export const insightsMarkup = (villaEstimateMarkup) => `
       <p class="insight-bill-charges" hidden></p>
     </article>
   </div>
-</section>`;
+</details>`;
 
 function shortLabel(month) {
   return shortMonth.format(new Date(`${month}-01T00:00:00Z`));

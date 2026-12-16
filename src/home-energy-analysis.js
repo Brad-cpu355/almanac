@@ -11,9 +11,9 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=10">
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=11">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=8"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=9"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -84,14 +84,14 @@ const page = `<!doctype html>
       </table>
     </section>
     ${insightsMarkup(villaEstimateMarkup)}
-    <section id="analysis-monthly-costs" class="analysis-year-over-year" aria-labelledby="analysis-monthly-costs-title">
-      <h2 id="analysis-monthly-costs-title">Monthly electricity costs</h2>
+    <details id="analysis-monthly-costs" class="analysis-year-over-year analysis-disclosure">
+      <summary><h2>Monthly electricity costs</h2></summary>
       <p id="analysis-bills-sync" class="analysis-sync-stamp" hidden></p>
       <p>Including VAT. All-in cost per kWh uses the total bill, including fixed charges.</p>
       <p class="analysis-bills-empty" hidden>No bill totals have been added.</p>
       <div id="bill-overlay" class="usage-panel bill-overlay" hidden></div>
       <ul class="analysis-bills"></ul>
-    </section>
+    </details>
     <section id="analysis-heating-usage" class="analysis-year-over-year" aria-labelledby="analysis-heating-title">
       <h2 id="analysis-heating-title">Space heating vs hot water</h2>
       <p id="analysis-heating-sync" class="analysis-sync-stamp" hidden></p>
@@ -108,10 +108,11 @@ const page = `<!doctype html>
         <strong class="analysis-heating-ytd-total"></strong>
         <div class="analysis-bill-portions"></div>
       </section>
-      <figure class="analysis-heating-chart">
-        <figcaption class="analysis-heating-note"></figcaption>
+      <details class="analysis-disclosure heating-breakdown">
+        <summary class="heating-breakdown-title">Electricity consumed (kWh)</summary>
+        <p class="analysis-heating-note" hidden>No readings for this measurement type yet.</p>
         <ul class="analysis-bills"></ul>
-      </figure>
+      </details>
       ${copChartMarkup}
     </section>
 </main>

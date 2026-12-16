@@ -4,15 +4,17 @@ const monthLabel = new Intl.DateTimeFormat("en-GB", { month: "long", year: "nume
 const ratio = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const copChartMarkup = `
-      <section id="monthly-cop" class="monthly-cop" aria-labelledby="monthly-cop-title">
-        <h3 id="monthly-cop-title">Monthly COP</h3>
-        <p>Heat delivered ÷ electricity consumed. Higher means more heat per kWh of electricity.</p>
+      <details id="monthly-cop" class="monthly-cop analysis-disclosure">
+        <summary>Monthly COP</summary>
+        <p>Heat delivered ÷ electricity consumed. Higher means more heat per kWh of electricity. Combined COP uses the totals for space heating and hot water.</p>
         <p class="monthly-cop-empty">Add heat delivered and electricity consumed for the same month to compare COP.</p>
         <ol class="monthly-cop-months"></ol>
-      </section>`;
+      </details>`;
+
+const validEnergy = value => Number.isFinite(value) && value >= 0;
 
 function calculateCop(delivered, consumed) {
-  if (!Number.isFinite(delivered) || delivered < 0 || !Number.isFinite(consumed) || consumed <= 0) return null;
+  if (!validEnergy(delivered) || !validEnergy(consumed) || consumed === 0) return null;
   const cop = delivered / consumed;
   return Number.isFinite(cop) ? cop : null;
 }
@@ -34,7 +36,10 @@ export function summarizeMonthlyCop(readings, now = new Date()) {
       month,
       provisional: month === currentMonth || heat.complete === false || electricity.complete === false,
       heating: calculateCop(heat.heating, electricity.heating),
-      hotWater: calculateCop(heat.hotWater, electricity.hotWater)
+      hotWater: calculateCop(heat.hotWater, electricity.hotWater),
+      combined: [heat.heating, heat.hotWater, electricity.heating, electricity.hotWater].every(validEnergy)
+        ? calculateCop(heat.heating + heat.hotWater, electricity.heating + electricity.hotWater)
+        : null
     }));
 }
 
@@ -64,13 +69,17 @@ function seriesRow(term, key, value, scale) {
 export function renderMonthlyCop(section, readings) {
   const months = summarizeMonthlyCop(readings);
   section.querySelector(".monthly-cop-empty").hidden = months.length > 0;
-  const max = months.reduce((scale, { heating, hotWater }) => Math.max(scale, heating ?? 0, hotWater ?? 0), 1);
-  section.querySelector(".monthly-cop-months").replaceChildren(...months.map(({ month, provisional, heating, hotWater }) => {
+  const max = months.reduce((scale, { heating, hotWater, combined }) => Math.max(scale, heating ?? 0, hotWater ?? 0, combined ?? 0), 1);
+  section.querySelector(".monthly-cop-months").replaceChildren(...months.map(({ month, provisional, heating, hotWater, combined }) => {
     const row = element("li");
     const heading = element("h4", "", monthLabel.format(new Date(`${month}-01T00:00:00Z`)));
     if (provisional) heading.append(element("small", "", "Provisional"));
     const values = element("dl");
-    values.append(...seriesRow("Space heating", "heating", heating, max), ...seriesRow("Hot water", "water", hotWater, max));
+    values.append(
+      ...seriesRow("Space heating", "heating", heating, max),
+      ...seriesRow("Hot water", "water", hotWater, max),
+      ...seriesRow("Combined", "combined", combined, max)
+    );
     row.append(heading, values);
     return row;
   }));
