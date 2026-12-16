@@ -64,7 +64,7 @@ test("More closes on selection and combines family and finance badges",()=>{
  element("schoolTabBadge").hidden=true;context.updateNavigationBadges();
  assert.equal(element("moreCount").textContent,"3");
 });
-test("Finances respects access and shares the original panels with Home and Agenda",()=>{
+test("Finances respects access and keeps the original panels on Home when leaving Finances",()=>{
  const {context,element,view,section,UI}=setup();
  const bills=element("budgetBills");bills.hidden=true;context.syncFinanceAccess();
  assert.equal(view("bills").hidden,true);
@@ -72,7 +72,8 @@ test("Finances respects access and shares the original panels with Home and Agen
  assert.equal(bills.parentElement,element("view-finance-details"));assert.equal(bills.open,true);
  view("home").click();assert.equal(bills.parentElement,element("home-finance"));assert.equal(bills.open,false);
  bills.open=true;
- view("agenda").click();assert.equal(bills.parentElement,element("agenda-finance"));assert.equal(bills.open,true);
+ view("agenda").click();assert.equal(bills.parentElement,element("home-finance"));assert.equal(bills.open,true);
+ assert.doesNotMatch(html,/id="agenda-finance"/);
  view("bills").click();view("home").click();
  assert.equal(bills.parentElement,element("home-finance"));assert.equal(bills.open,true);
  bills.hidden=true;section("finances").click();assert.equal(UI.view,"renewals");

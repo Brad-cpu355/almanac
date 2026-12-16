@@ -634,16 +634,16 @@
   </style>
 <link rel="stylesheet" href="/budget-bills.css">
 <link rel="stylesheet" href="/renewals.css?v=3">
-<link rel="stylesheet" href="/personal-allowance.css">
+<link rel="stylesheet" href="/personal-allowance.css?v=2">
 <link rel="stylesheet" href="./vault.css?v=simple-vault-1">
-<link rel="stylesheet" href="./home.css?v=5">
+<link rel="stylesheet" href="./home.css?v=6">
 <link rel="manifest" href="./almanac.webmanifest">
 <link rel="stylesheet" href="./household.css?v=1">
 <link rel="stylesheet" href="./global-search.css?v=1">
 <link rel="stylesheet" href="./navigation.css?v=1">
 <link rel="stylesheet" href="./inbox.css?v=1">
 <script type="module" src="/budget-bills.js"></script>
-<script type="module" src="/personal-allowance.js"></script>
+<script type="module" src="/personal-allowance.js?v=2"></script>
 <style>
 .vault-answer-panel{background:var(--surface-2);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:16px;margin:16px 0 12px;color:var(--ink);overflow-wrap:anywhere}
 .vault-answer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;color:var(--accent-strong)}
@@ -790,7 +790,6 @@
       <section class="school-card" id="agendaWeek" aria-labelledby="weekHeading">
         <h2 id="weekHeading">This week</h2>
         <p class="hint" id="weekDates"></p>
-        <div id="agenda-finance"></div>
         <details id="weekRenewals" hidden><summary><strong>Renewals &amp; reminders</strong> <span id="weekRenewalCount"></span></summary><div id="weekRenewalList"></div></details>
         <div id="weekItems"></div>
       </section>
@@ -1557,7 +1556,7 @@
   const navLast={calendar:"agenda",family:"school",finances:"renewals"};
   const financeRoot=document.getElementById("view-finance-details");
   const financePanels={bills:document.getElementById("budgetBills"),allowance:document.getElementById("personalAllowance")};
-  const homeFinance=document.getElementById("home-finance"),agendaFinance=document.getElementById("agenda-finance");
+  const homeFinance=document.getElementById("home-finance");
   function syncFinanceAccess(){
     for(const [key,panel] of Object.entries(financePanels)){
       document.querySelector('[data-view="'+key+'"]').hidden=panel.hidden;
@@ -1585,15 +1584,14 @@
     }
     document.querySelectorAll(".section-nav").forEach(nav=>nav.hidden=nav.dataset.group!==group);
     financeRoot.classList.toggle("active",!!financePanels[view]);
-    const sharedFinance=view==="agenda"?agendaFinance:homeFinance;
     for(const [key,panel] of Object.entries(financePanels)){
       if(view===key){
         if(panel.parentElement!==financeRoot)panel.dataset.wasOpen=String(panel.open);
         financeRoot.append(panel);panel.open=true;
-      }else if(panel.parentElement!==sharedFinance){
-        if(panel.parentElement===financeRoot)panel.open=panel.dataset.wasOpen==="true";
-        if(key==="allowance")sharedFinance.prepend(panel);
-        else sharedFinance.append(panel);
+      }else if(panel.parentElement===financeRoot){
+        panel.open=panel.dataset.wasOpen==="true";
+        if(key==="allowance")homeFinance.prepend(panel);
+        else homeFinance.append(panel);
       }
     }
     syncFinanceAccess();
@@ -3964,7 +3962,7 @@
       notices:schoolNotices,tasks:generalTasks,lists:checklists,school:gmailSuggestions,personal:searchPersonal,
       bills:bills.hidden?[]:Array.from(bills.querySelectorAll(".budget-bill"),row=>({
         title:row.firstElementChild.textContent,context:Array.from(row.children).slice(1).map(c=>c.textContent).join(" · "),
-        open:()=>{setView("agenda");revealSearchResult(row);}
+        open:()=>{setView("bills");revealSearchResult(row);}
       })),
       openEvent:event=>openEventModal({mode:"edit",event}),openNotice,openTask:focusGeneralTask,
       openEmail:(type,item)=>{

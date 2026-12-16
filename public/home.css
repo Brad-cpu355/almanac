@@ -1,9 +1,10 @@
 .home-heading,.home-head,.home-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .home-heading{margin:8px 0 10px}
 .home-toolbar{display:grid;gap:8px;margin-bottom:20px;align-items:start}
-.home-finance{display:grid;gap:8px;min-width:0}
+.home-finance{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}
 .home-finance:not(:has(> details:not([hidden]))){display:none}
-.home-finance > :is(#personalAllowance,#budgetBills){margin:0;min-width:0;background:var(--surface);overflow-wrap:anywhere}
+.home-finance > :is(#personalAllowance,#budgetBills){margin:0;min-width:0;max-width:100%;background:var(--surface);overflow-wrap:anywhere}
+.home-finance > details:not([open]) > :not(summary){display:none}
 .home-finance summary{min-height:44px;align-content:center}
 .home-finance summary > :empty{display:none}
 .home-welcome{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
@@ -50,8 +51,7 @@
 @media(min-width:1120px){
  .home-toolbar{grid-template-columns:auto minmax(0,1fr);justify-content:space-between}
  .home-toolbar .home-actions{justify-content:flex-start;align-self:start;min-height:46px}
- .home-finance{display:flex;align-items:start;justify-content:flex-end}
- .home-finance > details{flex:0 1 321px}
+ .home-finance{flex-direction:row;flex-wrap:wrap;justify-content:flex-end}
 }
 @media(min-width:1200px){
  .home-grid :is(.home-attention,.home-schedule){align-self:stretch}

@@ -132,8 +132,8 @@ async function refresh(reload = false) {
     if (ore !== null) {
       const remaining = headerBalance ?? document.createElement("strong");
       remaining.className = "allowance-balance";
-      remaining.dataset.balance = ore < 0 ? "over" : ore <= 50_000 ? "near" : "under";
-      remaining.textContent = amount(Math.abs(ore)) + (ore < 0 ? " over allowance" : " remaining");
+      remaining.dataset.balance = ore < 0 ? "over" : "under";
+      remaining.textContent = amount(Math.abs(ore)) + (ore < 0 ? " over" : " remaining");
       if (headerBalance) headerBalance.hidden = false;
       else totals.append(" · ", remaining);
     } else if (headerBalance) {
