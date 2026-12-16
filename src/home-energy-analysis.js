@@ -1,4 +1,5 @@
 import { vaultAccess } from "./vault.js";
+import { readDashboardDetails } from "./energy-dashboard-records.js";
 
 const page = `<!doctype html>
 <html lang="en">
@@ -8,8 +9,8 @@ const page = `<!doctype html>
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
   <link rel="stylesheet" href="/home-energy/analysis.css?v=3">
-  <script type="module" src="/home-energy/monthly-usage.mjs?v=6"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs"></script>
+  <script type="module" src="/home-energy/monthly-usage.mjs?v=7"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=2"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -124,8 +125,10 @@ export async function homeEnergyAnalysis(request, env) {
     return new Response(null, { status: 405, headers: { ...headers, Allow: "GET, HEAD" } });
   }
   if (request.method === "HEAD") return new Response(null, { headers });
-  const row = await env.DB.prepare("SELECT snapshot FROM energy_dashboard_details WHERE owner = ?").bind(owner).first();
-  const snapshot = row ? JSON.parse(row.snapshot) : { bills: [], heating: [] };
+  const snapshot = await readDashboardDetails(env.DB, owner);
+  if (new URL(request.url).searchParams.get("details") === "1") {
+    return Response.json(snapshot, { headers: { "Cache-Control": "private, no-store" } });
+  }
   const safeJson = JSON.stringify(snapshot).replaceAll("<", "\\u003c");
   const html = page.replace("<!-- analysis-details -->", () =>
     `<script id="analysis-saved-details" type="application/json">${safeJson}</script>`);

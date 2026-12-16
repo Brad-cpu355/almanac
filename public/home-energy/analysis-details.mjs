@@ -115,10 +115,8 @@ function renderChart(list, readings) {
 
 
 const data = document.getElementById("analysis-saved-details");
-const { bills, heating } = JSON.parse(data.textContent);
+let snapshot = JSON.parse(data.textContent);
 const billing = document.getElementById("analysis-monthly-costs");
-billing.querySelector(".analysis-bills-empty").hidden = bills.length > 0;
-renderBills(billing.querySelector("ul"), bills);
 
 const section = document.getElementById("analysis-heating-usage");
 const kind = document.getElementById("analysis-heating-kind");
@@ -127,12 +125,40 @@ const note = section.querySelector(".analysis-heating-note");
 const list = section.querySelector("ul");
 
 function updateHeating() {
-  const selected = heating.filter(reading => reading.kind === kind.value);
+  const selected = snapshot.heating.filter(reading => reading.kind === kind.value);
   summary.hidden = !selected.length;
   if (selected.length) renderYearToDate(summary, selected);
   note.textContent = selected.length ? kind.options[kind.selectedIndex].text + " (kWh)" : "No readings for this measurement type yet.";
   renderChart(list, selected);
 }
-if (heating.length) kind.value = heating[0].kind;
+function renderDetails() {
+  billing.querySelector(".analysis-bills-empty").hidden = snapshot.bills.length > 0;
+  renderBills(billing.querySelector("ul"), snapshot.bills);
+  updateHeating();
+}
+if (snapshot.heating.length) kind.value = snapshot.heating[0].kind;
 kind.addEventListener("change", updateHeating);
-updateHeating();
+renderDetails();
+
+let loading = false;
+async function refreshDetails() {
+  if (loading) return;
+  loading = true;
+  try {
+    const response = await fetch("/home-energy/analysis/?details=1", { cache: "no-store" });
+    if (!response.ok) return;
+    const updated = await response.json();
+    if (JSON.stringify(updated) !== JSON.stringify(snapshot)) {
+      snapshot = updated;
+      renderDetails();
+    }
+  } catch {
+    // Keep the last known totals if the connection briefly drops.
+  } finally {
+    loading = false;
+  }
+}
+window.addEventListener("focus", refreshDetails);
+window.addEventListener("pageshow", refreshDetails);
+window.setInterval(() => { if (!document.hidden) void refreshDetails(); }, 20000);
+

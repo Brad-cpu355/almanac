@@ -243,18 +243,17 @@ if (section) {
 
   function updateYears() {
     const years = [...new Set(Object.keys(readings).map(month => Number(month.slice(0, 4))))].sort((a, b) => b - a);
-    const [latest, ...earlierYears] = years;
-    const historical = earlierYears.filter(year => years.includes(year - 1));
+    const [latest] = years;
     const options = [['', latest ? 'Latest (' + latest + ' vs ' + (latest - 1) + ')' : 'No readings']];
-    for (const year of historical) options.push([String(year), year + ' vs ' + (year - 1)]);
+    for (const year of years) options.push([String(year), year + ' vs ' + (year - 1)]);
     selector.replaceChildren(...options.map(([value, label]) => {
       const option = document.createElement('option');
       option.value = value;
       option.textContent = label;
       return option;
     }));
-    selector.value = historical.includes(Number(preferredYear)) ? preferredYear : '';
-    selector.disabled = !historical.length;
+    selector.value = years.includes(Number(preferredYear)) ? preferredYear : '';
+    selector.disabled = !years.length;
   }
 
   async function refresh() {
@@ -290,5 +289,6 @@ if (section) {
   });
   window.addEventListener('focus', refresh);
   window.addEventListener('pageshow', refresh);
+  window.setInterval(() => { if (!document.hidden) void refresh(); }, 20000);
   void refresh();
 }
