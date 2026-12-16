@@ -234,11 +234,11 @@ function renderChart(section, readings, comparison, allYears) {
   section.querySelector('.usage-axis-note').textContent = allYears
     ? 'kWh · One line per recorded year'
     : 'kWh · Change from the same month last year shown under each month';
-  renderMonthlySeries(section, years, months, !allYears, number);
+  renderMonthlySeries(section, years, months, { showChange: !allYears });
   section.hidden = false;
 }
 
-function renderMonthlySeries(section, years, months, showChange, formatter) {
+function renderMonthlySeries(section, years, months, { showChange = false, formatter = number, axisIncrement = 100 }) {
   const series = years.map((year, index) => ({
     year, color: colors[index % colors.length], pattern: patterns[Math.floor(index / colors.length + index) % patterns.length]
   }));
@@ -254,7 +254,7 @@ function renderMonthlySeries(section, years, months, showChange, formatter) {
   const columns = ['Month', ...years, ...(showChange ? ['Change'] : [])];
   section.querySelector('thead tr').replaceChildren(...columns.map(column => headingCell(column, 'col')));
   const maxValue = Math.max(...months.flatMap(({ values }) => values.map(value => value ?? 0)));
-  const step = Math.max(100, Math.ceil(maxValue / 400) * 100);
+  const step = Math.max(axisIncrement, Math.ceil(maxValue / (4 * axisIncrement)) * axisIncrement);
   const plots = section.querySelectorAll('.usage-chart');
   [months, months.slice(0, 6), months.slice(6)].forEach((group, i) => renderPlot(plots[i], group, step, series));
 
@@ -277,25 +277,48 @@ export function renderBillOverlay(panel, bills) {
     const plot = '<div class="usage-chart"><div class="usage-scale"></div>' +
       '<svg preserveAspectRatio="none"></svg><div class="usage-months"></div></div>';
     panel.innerHTML = `
-      <h3>Bill totals across years</h3>
+      <h3>Monthly costs across years</h3>
+      <fieldset class="bill-overlay-measure">
+        <legend>Cost measure</legend>
+        <label><input type="radio" name="bill-overlay-measure" value="total" checked> Total bill</label>
+        <label><input type="radio" name="bill-overlay-measure" value="rate"> Cost per kWh</label>
+      </fieldset>
       <ul class="usage-legend" aria-label="Billing years"></ul>
-      <p class="usage-axis-note">kr · Total per billing month, including VAT</p>
+      <p class="usage-axis-note"></p>
       <div class="usage-desktop-plots" aria-hidden="true">${plot}</div>
       <div class="usage-mobile-plots" aria-hidden="true">${plot}${plot}</div>
       <details class="usage-values">
-        <summary>Compare exact bill totals</summary>
-        <div class="usage-table-scroll" tabindex="0" role="region" aria-label="Monthly bill totals by year">
+        <summary>Compare monthly values</summary>
+        <div class="usage-table-scroll" tabindex="0" role="region" aria-label="Monthly costs by year">
           <table>
-            <caption>Bill totals in Swedish kronor</caption>
+            <caption></caption>
             <thead><tr></tr></thead>
             <tbody></tbody>
           </table>
         </div>
       </details>`;
   }
-  const totals = Object.fromEntries(bills.map(({ month, bill }) => [month, bill / 100]));
-  const years = recordedYears(totals);
-  renderMonthlySeries(panel, years, monthlySeries(totals, years), false, billCurrency);
+  const control = panel.querySelector('.bill-overlay-measure');
+  function draw() {
+    const showRate = control.querySelector('input:checked').value === 'rate';
+    const values = Object.fromEntries(bills.map(({ month, bill, ratePerKwh }) => {
+      const amountInOre = showRate ? ratePerKwh : bill;
+      return [month, amountInOre == null ? null : amountInOre / 100];
+    }));
+    const years = recordedYears(values);
+    panel.querySelector('.usage-axis-note').textContent = showRate
+      ? 'kr/kWh · Total bill including VAT divided by billed usage'
+      : 'kr · Total per billing month, including VAT';
+    panel.querySelector('caption').textContent = showRate
+      ? 'All-in cost per kWh (kr/kWh)'
+      : 'Total bill (kr)';
+    renderMonthlySeries(panel, years, monthlySeries(values, years), {
+      formatter: billCurrency,
+      axisIncrement: showRate ? 0.1 : 100
+    });
+  }
+  control.onchange = draw;
+  draw();
 }
 
 const section = globalThis.document?.getElementById('monthly-usage');

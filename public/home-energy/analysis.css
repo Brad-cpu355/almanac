@@ -215,3 +215,22 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 @media (min-width: 681px) {
   .bill-overlay .usage-desktop-plots svg { height: 190px; }
 }
+
+.bill-overlay-measure {
+  min-inline-size: 0;
+  margin: 12px 0 0;
+  padding: 0;
+  border: 0;
+  font-size: .875rem;
+}
+.bill-overlay-measure legend { padding: 0; font-weight: 650; }
+.bill-overlay-measure label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  margin-inline-end: 14px;
+  cursor: pointer;
+}
+.bill-overlay-measure input { margin: 0; accent-color: var(--usage-current); }
+.bill-overlay-measure input:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

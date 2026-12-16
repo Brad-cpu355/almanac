@@ -1,4 +1,4 @@
-import { renderBillOverlay } from "./monthly-usage.mjs?v=10";
+import { renderBillOverlay } from "./monthly-usage.mjs?v=11";
 
 const currency = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 const quantity = new Intl.NumberFormat("en-GB");

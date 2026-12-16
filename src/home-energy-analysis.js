@@ -8,9 +8,9 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=6">
-  <script type="module" src="/home-energy/monthly-usage.mjs?v=10"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=4"></script>
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=7">
+  <script type="module" src="/home-energy/monthly-usage.mjs?v=11"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=5"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
