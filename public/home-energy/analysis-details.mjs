@@ -1,3 +1,4 @@
+import { renderMonthlyCop } from "./monthly-cop.mjs?v=1";
 import { renderBillInsights, renderVillaComparison } from "./energy-insights.mjs?v=2";
 import { renderBillOverlay } from "./monthly-usage.mjs?v=12";
 
@@ -160,6 +161,7 @@ function renderDetails() {
   renderBillOverlay(document.getElementById("bill-overlay"), snapshot.bills);
   renderBillInsights(document.querySelector(".energy-insights"), snapshot.bills);
   renderVillaComparison(document.querySelector(".energy-insights"), snapshot.villaComparison);
+  renderMonthlyCop(document.getElementById("monthly-cop"), snapshot.heating);
   updateHeating();
 }
 if (snapshot.heating.length) kind.value = snapshot.heating[0].kind;

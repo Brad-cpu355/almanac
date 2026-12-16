@@ -264,3 +264,30 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .energy-insight-cards details { margin-top: 7px; font-size: .875rem; line-height: 1.45; }
 .energy-insight-cards details summary { cursor: pointer; font-weight: 650; }
 .energy-insight-cards details p { margin-top: 5px; }
+
+.monthly-cop { margin-top: 20px; padding-top: 14px; border-top: 1px solid #dce6db; }
+.monthly-cop h3, .monthly-cop h4 { margin: 0; font-size: .95rem; }
+.monthly-cop-months { margin: 0; padding: 0; list-style: none; }
+.monthly-cop-months li { padding: 10px 0; border-top: 1px solid #dce6db; }
+.monthly-cop-months small { display: inline; margin-inline-start: 8px; color: var(--ink-muted); font-weight: normal; }
+.monthly-cop dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 6px;
+  font-size: .85rem;
+}
+.monthly-cop-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4ch;
+  align-items: center;
+  gap: 8px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.monthly-cop-track { height: 8px; background: #e4ede6; border-radius: 2px; overflow: hidden; }
+.monthly-cop-bar { display: block; height: 100%; }
+.monthly-cop-heating { background: #22604b; }
+.monthly-cop-water { background: #b8672c; }
+.monthly-cop-unavailable { grid-column: 1 / -1; color: var(--ink-muted); }

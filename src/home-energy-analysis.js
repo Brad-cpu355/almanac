@@ -1,3 +1,4 @@
+import { copChartMarkup } from "../public/home-energy/monthly-cop.mjs";
 import { insightsMarkup } from "../public/home-energy/energy-insights.mjs";
 import { villaComparisonText, villaEstimateMarkup } from "./home-energy-villa-estimate.mjs";
 import { vaultAccess } from "./vault.js";
@@ -10,9 +11,9 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=9">
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=10">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=7"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=8"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -111,6 +112,7 @@ const page = `<!doctype html>
         <figcaption class="analysis-heating-note"></figcaption>
         <ul class="analysis-bills"></ul>
       </figure>
+      ${copChartMarkup}
     </section>
 </main>
 <!-- analysis-details -->
