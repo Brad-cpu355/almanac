@@ -22,16 +22,31 @@ export function compareMonthlyUsage(readings) {
   const coverage = through && months.indexOf(matched.at(-1)) + 1 === matched.length
     ? (through === 'Jan' ? 'Jan' : `Jan–${through}`)
     : `${matched.length} matched months through ${through}`;
-  return { years, months, coverage, matched: matched.length, ytdChange: prior ? (current - prior) / prior : null };
+  const biggestIncrease = matched.filter(month => month.change > 0).sort((a, b) => b.change - a.change)[0] ?? null;
+  const biggestDecrease = matched.filter(month => month.change < 0).sort((a, b) => a.change - b.change)[0] ?? null;
+  return { years, months, coverage, matched: matched.length, current, prior,
+    biggestIncrease, biggestDecrease, ytdChange: prior ? (current - prior) / prior : null };
 }
 
-function summaryText({ years: [year, lastYear], coverage, matched, ytdChange }) {
-  if (!matched) return `Year to date · No matching months in ${lastYear}`;
-  const period = `${coverage} ${year} vs ${lastYear}`;
-  if (ytdChange === null) return `Year to date · ${period} · Prior-year usage was zero`;
-  const magnitude = percent.format(Math.abs(ytdChange));
-  const direction = ytdChange === 0 ? '0% change' : `${magnitude} ${ytdChange < 0 ? 'lower' : 'higher'}`;
-  return `Year to date · ${direction} · ${period}`;
+function renderMetrics(section, comparison) {
+  const { years: [year, lastYear], coverage, matched, current, prior, ytdChange, biggestIncrease, biggestDecrease } = comparison;
+  const show = (metric, value, context) => {
+    section.querySelector(`.usage-${metric}-value`).textContent = value;
+    section.querySelector(`.usage-${metric}-context`).textContent = context;
+  };
+  if (!matched) show('ytd', 'No comparison yet', `No matching months in ${lastYear}.`);
+  else {
+    let value = 'Prior year: 0 kWh';
+    if (ytdChange !== null) {
+      const magnitude = percent.format(Math.abs(ytdChange));
+      value = ytdChange === 0 ? '0% change' : `${magnitude} ${ytdChange < 0 ? 'lower' : 'higher'}`;
+    }
+    show('ytd', value, `${coverage} · ${number.format(current)} kWh in ${year} vs ${number.format(prior)} kWh in ${lastYear}`);
+  }
+  for (const [metric, month] of [['increase', biggestIncrease], ['decrease', biggestDecrease]]) {
+    if (month) show(metric, `${difference.format(month.change)} kWh`, `${month.name} ${year} vs ${month.name} ${lastYear}`);
+    else show(metric, 'None', matched ? 'Across the matched months.' : 'No matched months yet.');
+  }
 }
 
 function renderPlot(plot, months, step) {
@@ -71,8 +86,9 @@ function renderPlot(plot, months, step) {
   }));
 }
 
-function renderChart(section, { years, months, ...summary }) {
-  section.querySelector('.usage-ytd').textContent = summaryText({ years, ...summary });
+function renderChart(section, comparison) {
+  const { years, months } = comparison;
+  renderMetrics(section, comparison);
   const legend = section.querySelectorAll('.usage-key');
   const headings = section.querySelectorAll('thead th');
   years.forEach((year, index) => {
@@ -96,12 +112,12 @@ function renderChart(section, { years, months, ...summary }) {
     row.insertCell().textContent = prior === null ? '–' : number.format(prior);
     row.insertCell().textContent = change === null ? '–' : difference.format(change);
   });
-  section.querySelector('.usage-results').hidden = false;
+  section.hidden = false;
 }
 
 const section = globalThis.document?.getElementById('monthly-usage');
 if (section) {
-  const status = section.querySelector('[role="status"]');
+  const status = document.querySelector('.usage-status');
   let loading = false;
   async function refresh() {
     if (loading) return;
@@ -123,3 +139,4 @@ if (section) {
   window.addEventListener('pageshow', refresh);
   void refresh();
 }
+

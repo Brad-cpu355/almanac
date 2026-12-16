@@ -13,6 +13,7 @@ import { previewWeeklyRoundup, runWeeklyRoundup } from "./weekly-roundup.js";
 import { rankWashOptions, washPushDue, washSpotRange } from "./wash-options.js";
 import { energySettings } from "./energy-settings.js";
 import { deviceEnergyUsage, energyUsage } from "./energy-usage.js";
+import { homeEnergyAnalysis } from "./home-energy-analysis.js";
 
 /**
  * Almanac worker.
@@ -80,6 +81,7 @@ export default {
       if(typeof owner!=="string")return owner;
       return rota(request,env);
     }
+    if (url.pathname === "/home-energy/analysis" || url.pathname === "/home-energy/analysis/") return homeEnergyAnalysis(request, env);
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
       try {
