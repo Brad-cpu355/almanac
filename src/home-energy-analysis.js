@@ -8,9 +8,9 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=5">
-  <script type="module" src="/home-energy/monthly-usage.mjs?v=9"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=3"></script>
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=6">
+  <script type="module" src="/home-energy/monthly-usage.mjs?v=10"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=4"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -85,6 +85,7 @@ const page = `<!doctype html>
       <p id="analysis-bills-sync" class="analysis-sync-stamp" hidden></p>
       <p>Including VAT. All-in cost per kWh uses the total bill, including fixed charges.</p>
       <p class="analysis-bills-empty" hidden>No bill totals have been added.</p>
+      <div id="bill-overlay" class="usage-panel bill-overlay" hidden></div>
       <ul class="analysis-bills"></ul>
     </section>
     <section id="analysis-heating-usage" class="analysis-year-over-year" aria-labelledby="analysis-heating-title">

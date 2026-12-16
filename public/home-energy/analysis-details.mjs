@@ -1,3 +1,5 @@
+import { renderBillOverlay } from "./monthly-usage.mjs?v=10";
+
 const currency = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 const quantity = new Intl.NumberFormat("en-GB");
 const monthLabel = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -153,7 +155,8 @@ function renderDetails() {
   showSyncTime("analysis-last-sync", snapshot.syncTimes?.latest);
   showSyncTime("analysis-bills-sync", snapshot.syncTimes?.bill);
   billing.querySelector(".analysis-bills-empty").hidden = snapshot.bills.length > 0;
-  renderBills(billing.querySelector("ul"), snapshot.bills);
+  renderBills(billing.querySelector(".analysis-bills"), snapshot.bills);
+  renderBillOverlay(document.getElementById("bill-overlay"), snapshot.bills);
   updateHeating();
 }
 if (snapshot.heating.length) kind.value = snapshot.heating[0].kind;

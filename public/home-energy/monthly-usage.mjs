@@ -166,18 +166,18 @@ const patterns = ['', '5 4', '10 4 2 4', '2 5', '12 5', '7 3 2 3'];
 
 export function buildUsageChart(readings, comparison, allYears = false) {
   const years = allYears ? recordedYears(readings) : comparison.years;
-  return {
-    years,
-    months: comparison.months.map(({ name, change }, index) => {
-      const key = String(index + 1).padStart(2, '0');
-      return {
-        name,
-        values: years.map(year => readings[year + '-' + key] ?? null),
-        change: allYears ? undefined : change
-      };
-    }),
-    allYears
-  };
+  return { years, months: monthlySeries(readings, years, allYears ? undefined : comparison.months), allYears };
+}
+
+function monthlySeries(readings, years, comparisonMonths) {
+  return monthNames.map((name, index) => {
+    const key = String(index + 1).padStart(2, '0');
+    return {
+      name,
+      values: years.map(year => readings[year + '-' + key] ?? null),
+      change: comparisonMonths?.[index].change
+    };
+  });
 }
 
 function renderPlot(plot, months, step, series) {
@@ -231,6 +231,14 @@ function headingCell(text, scope) {
 function renderChart(section, readings, comparison, allYears) {
   const { years, months } = buildUsageChart(readings, comparison, allYears);
   renderMetrics(section, comparison);
+  section.querySelector('.usage-axis-note').textContent = allYears
+    ? 'kWh · One line per recorded year'
+    : 'kWh · Change from the same month last year shown under each month';
+  renderMonthlySeries(section, years, months, !allYears, number);
+  section.hidden = false;
+}
+
+function renderMonthlySeries(section, years, months, showChange, formatter) {
   const series = years.map((year, index) => ({
     year, color: colors[index % colors.length], pattern: patterns[Math.floor(index / colors.length + index) % patterns.length]
   }));
@@ -243,13 +251,10 @@ function renderChart(section, readings, comparison, allYears) {
     key.textContent = year;
     return key;
   }));
-  section.querySelector('.usage-axis-note').textContent = allYears
-    ? 'kWh · One line per recorded year'
-    : 'kWh · Change from the same month last year shown under each month';
-  const columns = ['Month', ...years, ...(!allYears ? ['Change'] : [])];
+  const columns = ['Month', ...years, ...(showChange ? ['Change'] : [])];
   section.querySelector('thead tr').replaceChildren(...columns.map(column => headingCell(column, 'col')));
-  const maxKwh = Math.max(...months.flatMap(({ values }) => values.map(value => value ?? 0)));
-  const step = Math.max(100, Math.ceil(maxKwh / 400) * 100);
+  const maxValue = Math.max(...months.flatMap(({ values }) => values.map(value => value ?? 0)));
+  const step = Math.max(100, Math.ceil(maxValue / 400) * 100);
   const plots = section.querySelectorAll('.usage-chart');
   [months, months.slice(0, 6), months.slice(6)].forEach((group, i) => renderPlot(plots[i], group, step, series));
 
@@ -258,10 +263,39 @@ function renderChart(section, readings, comparison, allYears) {
   months.forEach(({ name, values, change }) => {
     const row = table.insertRow();
     row.append(headingCell(name, 'row'));
-    for (const value of values) row.insertCell().textContent = value === null ? '–' : number.format(value);
-    if (!allYears) row.insertCell().textContent = change === null ? '–' : difference.format(change);
+    for (const value of values) row.insertCell().textContent = value === null ? '–' : formatter.format(value);
+    if (showChange) row.insertCell().textContent = change === null ? '–' : difference.format(change);
   });
-  section.hidden = false;
+}
+
+const billCurrency = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+export function renderBillOverlay(panel, bills) {
+  panel.hidden = !bills.length;
+  if (panel.hidden) return;
+  if (!panel.firstElementChild) {
+    const plot = '<div class="usage-chart"><div class="usage-scale"></div>' +
+      '<svg preserveAspectRatio="none"></svg><div class="usage-months"></div></div>';
+    panel.innerHTML = `
+      <h3>Bill totals across years</h3>
+      <ul class="usage-legend" aria-label="Billing years"></ul>
+      <p class="usage-axis-note">kr · Total per billing month, including VAT</p>
+      <div class="usage-desktop-plots" aria-hidden="true">${plot}</div>
+      <div class="usage-mobile-plots" aria-hidden="true">${plot}${plot}</div>
+      <details class="usage-values">
+        <summary>Compare exact bill totals</summary>
+        <div class="usage-table-scroll" tabindex="0" role="region" aria-label="Monthly bill totals by year">
+          <table>
+            <caption>Bill totals in Swedish kronor</caption>
+            <thead><tr></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>`;
+  }
+  const totals = Object.fromEntries(bills.map(({ month, bill }) => [month, bill / 100]));
+  const years = recordedYears(totals);
+  renderMonthlySeries(panel, years, monthlySeries(totals, years), false, billCurrency);
 }
 
 const section = globalThis.document?.getElementById('monthly-usage');

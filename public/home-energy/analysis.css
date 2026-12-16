@@ -207,3 +207,11 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .usage-table-scroll { overflow-x: auto; }
 .usage-table-scroll:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .usage-table-scroll th, .usage-table-scroll td { white-space: nowrap; }
+
+.usage-panel.bill-overlay { margin: 14px 0 16px; }
+.bill-overlay h3 { margin: 0; font-size: 1rem; }
+.bill-overlay .usage-axis-note { color: #d4eadb; }
+.bill-overlay .usage-values :is(td, th) { border-bottom-color: #ffffff36; }
+@media (min-width: 681px) {
+  .bill-overlay .usage-desktop-plots svg { height: 190px; }
+}
