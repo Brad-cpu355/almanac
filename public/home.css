@@ -59,6 +59,9 @@
  .home-schedule-rows .home-row{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:auto auto;align-content:center;gap:3px 8px;padding:7px 0}
  .home-schedule-rows .home-row > :last-child{grid-column:2;grid-row:1 / span 2}
 }
+@media(max-width:760px){
+ .home-finance{align-items:stretch}
+}
 
 .home-grid .wash-panel{container-type:inline-size;max-height:none;overflow:visible}
 .wash-panel .wash-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;cursor:pointer;font-weight:700}
