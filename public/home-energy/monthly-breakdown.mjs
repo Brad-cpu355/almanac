@@ -13,8 +13,8 @@ const validKwh = value => Number.isFinite(value) && value >= 0;
 
 export function monthlyBreakdownMarkup(formMarkup = "") {
   return `
-    <section id="monthly-energy-breakdown" class="energy-breakdown" aria-labelledby="breakdown-title">
-      <h2 id="breakdown-title">Monthly energy breakdown</h2>
+    <details id="monthly-energy-breakdown" class="energy-breakdown analysis-disclosure">
+      <summary><h2>Monthly energy breakdown</h2></summary>
       <div class="energy-breakdown-month">
         <label for="breakdown-month">Month</label>
         <select id="breakdown-month" disabled></select>
@@ -24,10 +24,10 @@ export function monthlyBreakdownMarkup(formMarkup = "") {
       <dl class="energy-breakdown-values"></dl>
       <p class="energy-breakdown-note"></p>
       ${formMarkup}
-    </section>`;
+    </details>`;
 }
 
-export function summarizeMonthlyBreakdown({ bills = [], heating = [], allocations = [] }) {
+export function summarizeMonthlyBreakdown({ bills = [], heating = [], allocations = [], deviceReadings = [] }) {
   const byMonth = new Map();
   function monthData(month) {
     if (!byMonth.has(month)) byMonth.set(month, { month });
@@ -49,7 +49,15 @@ export function summarizeMonthlyBreakdown({ bills = [], heating = [], allocation
     month.pool = reading.pool;
     month.devices = reading.devices;
   }
+  for (const reading of deviceReadings) {
+    if (!monthPattern.test(reading.month) || !validKwh(reading.kwh)) continue;
+    const month = monthData(reading.month);
+    if (reading.device === "pool") month.measuredPool = reading.kwh;
+    else month.measuredDevices = (month.measuredDevices ?? 0) + reading.kwh;
+  }
   return [...byMonth.values()].sort((a, b) => b.month.localeCompare(a.month)).map(month => {
+    month.pool ??= month.measuredPool;
+    month.devices ??= month.measuredDevices;
     const slices = Object.entries(sliceLabels).slice(0, -1).map(([key, label]) => ({
       key, label, value: validKwh(month[key]) ? month[key] : null
     }));

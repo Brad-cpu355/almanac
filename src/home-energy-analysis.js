@@ -1,3 +1,5 @@
+import { deviceInventoryMarkup } from "../public/home-energy/device-inventory.mjs";
+import { deviceInventory } from "./energy-inventory.mjs";
 import { monthlyBreakdownMarkup } from "../public/home-energy/monthly-breakdown.mjs";
 import { copChartMarkup } from "../public/home-energy/monthly-cop.mjs";
 import { insightsMarkup } from "../public/home-energy/energy-insights.mjs";
@@ -12,9 +14,9 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=13">
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=14">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=10"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=11"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -85,6 +87,7 @@ const page = `<!doctype html>
       </table>
     </section>
     ${monthlyBreakdownMarkup()}
+    ${deviceInventoryMarkup()}
     ${insightsMarkup(villaEstimateMarkup)}
     <section id="analysis-monthly-costs" class="analysis-year-over-year" aria-labelledby="analysis-monthly-costs-title">
       <h2 id="analysis-monthly-costs-title">Monthly electricity costs</h2>
@@ -147,6 +150,7 @@ export async function homeEnergyAnalysis(request, env) {
   if (request.method === "HEAD") return new Response(null, { headers });
   const snapshot = await readDashboardDetails(env.DB, owner);
   snapshot.villaComparison = villaComparisonText(snapshot.heating, snapshot.bills);
+  snapshot.deviceInventory = deviceInventory;
   if (new URL(request.url).searchParams.get("details") === "1") {
     return Response.json(snapshot, { headers: { "Cache-Control": "private, no-store" } });
   }

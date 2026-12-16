@@ -348,3 +348,13 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .energy-breakdown-form label { display: grid; gap: 4px; }
 .energy-breakdown-form button { padding: 6px 10px; font: inherit; }
 @media (max-width: 680px) { .energy-breakdown { padding: 14px 12px; } }
+
+.device-inventory-total { margin: 8px 0; font-weight: 650; }
+.device-inventory-table { margin-top: 12px; }
+.device-inventory-table table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.device-inventory-caption { text-align: left; padding-block: 4px; color: var(--ink-muted); }
+.device-inventory-table :is(th, td) { padding: 7px 4px; border-bottom: 1px solid #dce6db; text-align: left; vertical-align: top; }
+.device-inventory-table :is(th, td):last-child { text-align: right; }
+.device-inventory-table td { font-variant-numeric: tabular-nums; }
+.device-inventory-table small { display: block; color: var(--ink-muted); font-weight: 400; }
+.device-inventory-table .device-inventory-measured { color: var(--green); font-weight: 650; }

@@ -1,3 +1,4 @@
+import { deviceReading } from "./energy-inventory.mjs";
 import { allocationReading } from "./energy-allocations.mjs";
 
 const monthPattern = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/;
@@ -30,6 +31,10 @@ export async function saveDashboardRecord(db, owner, input) {
     record = allocationReading(input);
     if (!record) return null;
     category = "allocation";
+  } else if (operation === "device") {
+    record = deviceReading(input);
+    if (!record) return null;
+    category = `device:${record.device}`;
   } else {
     const { kind, heating, hotWater, complete } = input;
     if (!["heat", "electricity"].includes(kind) || (complete !== undefined && typeof complete !== "boolean") ||
@@ -54,19 +59,22 @@ export async function readDashboardDetails(db, owner) {
   const billsByMonth = new Map(bills.map(bill => [bill.month, bill]));
   const heatingByKind = new Map(heating.map(reading => [`${reading.month}/${reading.kind}`, reading]));
   const allocations = new Map();
+  const deviceReadings = [];
   const { results } = await db.prepare("SELECT category,body,issued_at FROM energy_dashboard_records WHERE owner=?").bind(owner).all();
   const syncTimes = { latest: null, bill: null, heat: null, electricity: null };
   for (const { category, body, issued_at } of results) {
     if (Number.isSafeInteger(issued_at)) {
-      syncTimes[category] = Math.max(syncTimes[category] ?? 0, issued_at);
+      const syncKind = category.startsWith("device:") ? "device" : category;
+      syncTimes[syncKind] = Math.max(syncTimes[syncKind] ?? 0, issued_at);
       syncTimes.latest = Math.max(syncTimes.latest ?? 0, issued_at);
     }
     const reading = JSON.parse(body);
     if (category === "bill") billsByMonth.set(reading.month, reading);
     else if (category === "allocation") allocations.set(reading.month, reading);
+    else if (category.startsWith("device:")) deviceReadings.push(reading);
     else heatingByKind.set(`${reading.month}/${reading.kind}`, reading);
   }
   const newestFirst = (a, b) => b.month.localeCompare(a.month);
   return { bills: [...billsByMonth.values()].sort(newestFirst), heating: [...heatingByKind.values()].sort(newestFirst),
-    allocations: [...allocations.values()].sort(newestFirst), syncTimes };
+    allocations: [...allocations.values()].sort(newestFirst), deviceReadings: deviceReadings.sort(newestFirst), syncTimes };
 }

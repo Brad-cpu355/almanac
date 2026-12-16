@@ -67,7 +67,7 @@ export async function deviceEnergyUsage(request, db, owners, expectedKey = publi
   if (accounts.size !== 1) return respond({ error: "The Home Energy account is unavailable." }, 503);
   if (operation === "check") return respond({ ready: true });
   const [owner] = accounts;
-  if (operation === "bill" || operation === "heating" || operation === "allocation") {
+  if (operation === "bill" || operation === "heating" || operation === "allocation" || operation === "device") {
     const record = await saveDashboardRecord(db, owner, reading);
     if (!record) return respond({ error: "Invalid monthly dashboard record." }, 400);
     if (!record.saved) return respond({ error: "A newer record is already saved." }, 409);

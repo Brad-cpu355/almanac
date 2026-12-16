@@ -1,0 +1,39 @@
+const time = (id, name, hours, watts, usage = `${hours} h/day at ${watts} W`) =>
+  ({ id, name, dailyKwh: hours * watts / 1000, usage });
+const cold = (id, name, annualKwh) => ({ id, name, dailyKwh: annualKwh / 365, usage: `${annualKwh} kWh/year assumed` });
+const cycle = (id, name, perWeek, kwh) => ({ id, name, dailyKwh: perWeek * kwh / 7, usage: `${perWeek}/week at ${kwh} kWh/cycle` });
+
+export const deviceInventory = [
+  time("pc-screens", "PC with two screens", 24, 90, "24 h/day at 90 W average, including idle"),
+  { ...time("pool", "Pool circulation pump", 24, 400, "400 W assumed, 24 h/day June–October"), months: [6, 7, 8, 9, 10] },
+  cold("kitchen-fridge", "Kitchen fridge", 190),
+  cold("basement-fridge", "Basement fridge", 260),
+  cold("freezer", "Freezer", 250),
+  time("kettle", "Kettle", 6 / 60, 2400, "6 min/day at 2,400 W"),
+  time("coffee-maker", "Coffee maker", 6 / 60, 1100, "6 min/day at 1,100 W"),
+  time("oven-stove", "Oven and stove", 1.5, 1200, "1.5 h/day at 1,200 W average while cooking"),
+  time("living-tv", "Living room TV", 2, 100),
+  time("guest-tv", "Guest room TV", 0, 0, "No active use; standby excluded"),
+  time("dehumidifier", "Dehumidifier", 24, 75, "24 h/day at 75 W average, including cycling"),
+  cycle("dryer", "Tumble dryer", 4, 1.8),
+  cycle("washer", "Washing machine", 5, 0.65),
+  time("xbox", "Xbox (Series S assumed)", 6, 61),
+  time("kitchen-extractor", "Kitchen extractor fan", 5 / 60, 100, "5 min/day at 100 W"),
+  ...[8, 3, 0.5, 3, 1, 1].map((hours, i) => time(`laptop-${i + 1}`, `Laptop ${i + 1}`, hours, 35)),
+  { id: "phones", name: "Five iPhones", dailyKwh: 0.06, usage: "One charge per phone per day assumed" },
+  time("apple-tv", "Apple TV", 2, 4, "2 h/day assumed"),
+  cold("mini-fridge", "Mini fridge", 120),
+  { id: "robot-vacuum", name: "Robot vacuum", dailyKwh: 0.04, usage: "20 min/day; charging energy estimated" },
+  { id: "dyson-vacuum", name: "Rechargeable Dyson vacuum", dailyKwh: 0.06, usage: "10 min/day; charging energy estimated" },
+  time("kitchen-radio", "Kitchen radio", 8, 4),
+  time("google-home", "Google Home", 24, 3)
+];
+
+const deviceIds = new Set(deviceInventory.map(({ id }) => id));
+const monthPattern = /^[1-9]\d{3}-(0[1-9]|1[0-2])$/;
+export function deviceReading(input) {
+  const { month, device, kwh } = input ?? {};
+  if (typeof month !== "string" || !monthPattern.test(month) || !deviceIds.has(device) ||
+      (kwh !== null && (!Number.isFinite(kwh) || kwh < 0))) return null;
+  return { month, device, kwh };
+}
