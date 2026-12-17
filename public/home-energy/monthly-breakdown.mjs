@@ -27,6 +27,12 @@ export function monthlyBreakdownMarkup(formMarkup = "") {
     </details>`;
 }
 
+export const pcSetupParts = new Set(["main-pc", "main-pc-screen-1", "main-pc-screen-2"]);
+
+export function combinedPcReadingMonths(readings) {
+  return new Set(readings.filter(reading => reading.device === "pc-screens" && validKwh(reading.kwh)).map(reading => reading.month));
+}
+
 export function summarizeMonthlyBreakdown({ bills = [], heating = [], allocations = [], deviceReadings = [] }) {
   const byMonth = new Map();
   function monthData(month) {
@@ -49,7 +55,9 @@ export function summarizeMonthlyBreakdown({ bills = [], heating = [], allocation
     month.pool = reading.pool;
     month.devices = reading.devices;
   }
+  const combinedMonths = combinedPcReadingMonths(deviceReadings);
   for (const reading of deviceReadings) {
+    if (combinedMonths.has(reading.month) && pcSetupParts.has(reading.device)) continue;
     if (!monthPattern.test(reading.month) || !validKwh(reading.kwh)) continue;
     const month = monthData(reading.month);
     if (reading.device === "pool") month.measuredPool = reading.kwh;

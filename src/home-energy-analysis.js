@@ -16,7 +16,7 @@ const page = `<!doctype html>
   <title>Usage analysis · Home Energy</title>
   <link rel="stylesheet" href="/home-energy/analysis.css?v=15">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=13"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=14"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">

@@ -4,7 +4,10 @@ const cold = (id, name, annualKwh) => ({ id, name, dailyKwh: annualKwh / 365, us
 const cycle = (id, name, perWeek, kwh) => ({ id, name, dailyKwh: perWeek * kwh / 7, usage: `${perWeek}/week at ${kwh} kWh/cycle` });
 
 export const deviceInventory = [
-  time("pc-screens", "PC with two screens", 24, 90, "24 h/day at 90 W average, including idle"),
+  { ...time("pc-screens", "PC with two screens (combined history)", 0, 0), measurementOnly: true },
+  time("main-pc", "Main PC", 24, 60, "24 h/day at 60 W average, including idle"),
+  time("main-pc-screen-1", "Main PC screen 1", 24, 15, "24 h/day at 15 W average, including sleep"),
+  time("main-pc-screen-2", "Main PC screen 2", 24, 15, "24 h/day at 15 W average, including sleep"),
   { ...time("pool", "Pool circulation pump", 24, 400, "400 W assumed, 24 h/day June–October"), months: [6, 7, 8, 9, 10] },
   cold("kitchen-fridge", "Kitchen fridge", 190),
   cold("basement-fridge", "Basement fridge", 260),

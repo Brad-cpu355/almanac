@@ -1,5 +1,5 @@
-import { createDeviceInventory } from "./device-inventory.mjs?v=3";
-import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=2";
+import { createDeviceInventory } from "./device-inventory.mjs?v=4";
+import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=3";
 import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";
 import { renderBillInsights, renderVillaComparison } from "./energy-insights.mjs?v=2";
 import { renderBillOverlay } from "./monthly-usage.mjs?v=12";

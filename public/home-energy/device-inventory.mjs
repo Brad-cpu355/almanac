@@ -1,3 +1,5 @@
+import { combinedPcReadingMonths, pcSetupParts } from "./monthly-breakdown.mjs?v=3";
+
 const monthPattern = /^[1-9]\d{3}-(0[1-9]|1[0-2])$/;
 const monthLabel = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const stockholmMonth = new Intl.DateTimeFormat("sv-SE", { month: "2-digit", year: "numeric", timeZone: "Europe/Stockholm" });
@@ -36,13 +38,14 @@ export function estimateDeviceMonth(inventory, readings, month) {
   const [year, monthNumber] = month.split("-").map(Number);
   const days = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
   const measured = new Map(readings.filter(reading => reading.month === month).map(reading => [reading.device, reading.kwh]));
-  return inventory.map(device => {
+  const useCombinedReading = combinedPcReadingMonths(readings).has(month);
+  return inventory.filter(device => !useCombinedReading || !pcSetupParts.has(device.id)).map(device => {
     const active = !device.months || device.months.includes(monthNumber);
     const estimated = Math.round((active ? device.dailyKwh * days : 0) * 100) / 100;
     const value = measured.get(device.id);
     return { ...device, active, estimated, archived: deviceArchivedInMonth(device, month),
       measured: Number.isFinite(value) && value >= 0 ? value : null };
-  }).filter(device => !device.archived || device.measured !== null);
+  }).filter(device => (!device.archived && !device.measurementOnly) || device.measured !== null);
 }
 
 export function deviceMonthCosts(inventory, readings, bills, month) {
