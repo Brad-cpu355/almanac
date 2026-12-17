@@ -1,5 +1,5 @@
 const time = (id, name, hours, watts, usage = `${hours} h/day at ${watts} W`) =>
-  ({ id, name, dailyKwh: hours * watts / 1000, usage });
+  ({ id, name, watts, hoursPerDay: hours, dailyKwh: hours * watts / 1000, usage });
 const cold = (id, name, annualKwh) => ({ id, name, dailyKwh: annualKwh / 365, usage: `${annualKwh} kWh/year assumed` });
 const cycle = (id, name, perWeek, kwh) => ({ id, name, dailyKwh: perWeek * kwh / 7, usage: `${perWeek}/week at ${kwh} kWh/cycle` });
 
@@ -39,7 +39,30 @@ const deviceIds = new Set(deviceInventory.map(({ id }) => id));
 const monthPattern = /^[1-9]\d{3}-(0[1-9]|1[0-2])$/;
 export function deviceReading(input) {
   const { month, device, kwh } = input ?? {};
-  if (typeof month !== "string" || !monthPattern.test(month) || !deviceIds.has(device) ||
+  if (typeof month !== "string" || !monthPattern.test(month) || !validDeviceId(device) ||
       (kwh !== null && (!Number.isFinite(kwh) || kwh < 0))) return null;
   return { month, device, kwh };
+}
+
+const customDeviceId = /^custom-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const validDeviceId = id => typeof id === "string" && (deviceIds.has(id) || customDeviceId.test(id));
+
+export const deviceProfileMonth = "2000-01";
+
+export function deviceProfile(input) {
+  const { id, name, watts, hoursPerDay } = input ?? {};
+  if (!validDeviceId(id) || typeof name !== "string" || !name.trim() || name.trim().length > 80 ||
+      !Number.isFinite(watts) || watts < 0 ||
+      !Number.isFinite(hoursPerDay) || hoursPerDay < 0 || hoursPerDay > 24 ||
+      !Number.isFinite(watts * hoursPerDay * 31)) return null;
+  return { id, name: name.trim(), watts, hoursPerDay };
+}
+
+export function configuredDeviceInventory(profiles = []) {
+  const inventory = new Map(deviceInventory.map(device => [device.id, device]));
+  for (const profile of profiles) {
+    const baseline = inventory.get(profile.id);
+    inventory.set(profile.id, { ...baseline, ...time(profile.id, profile.name, profile.hoursPerDay, profile.watts) });
+  }
+  return [...inventory.values()];
 }

@@ -1,5 +1,5 @@
 import { deviceInventoryMarkup } from "../public/home-energy/device-inventory.mjs";
-import { deviceInventory } from "./energy-inventory.mjs";
+import { configuredDeviceInventory } from "./energy-inventory.mjs";
 import { monthlyBreakdownMarkup } from "../public/home-energy/monthly-breakdown.mjs";
 import { copChartMarkup } from "../public/home-energy/monthly-cop.mjs";
 import { insightsMarkup } from "../public/home-energy/energy-insights.mjs";
@@ -148,9 +148,9 @@ export async function homeEnergyAnalysis(request, env) {
     return new Response(null, { status: 405, headers: { ...headers, Allow: "GET, HEAD" } });
   }
   if (request.method === "HEAD") return new Response(null, { headers });
-  const snapshot = await readDashboardDetails(env.DB, owner);
+  const { deviceProfiles, ...snapshot } = await readDashboardDetails(env.DB, owner);
   snapshot.villaComparison = villaComparisonText(snapshot.heating, snapshot.bills);
-  snapshot.deviceInventory = deviceInventory;
+  snapshot.deviceInventory = configuredDeviceInventory(deviceProfiles);
   if (new URL(request.url).searchParams.get("details") === "1") {
     return Response.json(snapshot, { headers: { "Cache-Control": "private, no-store" } });
   }
