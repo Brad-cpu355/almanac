@@ -28,6 +28,10 @@ export function deviceInventoryMarkup(formMarkup = "") {
     </details>`;
 }
 
+export function deviceArchivedInMonth(device, month) {
+  return device?.archiveHistory?.find(event => event.month <= month)?.archived === true;
+}
+
 export function estimateDeviceMonth(inventory, readings, month) {
   const [year, monthNumber] = month.split("-").map(Number);
   const days = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
@@ -36,8 +40,9 @@ export function estimateDeviceMonth(inventory, readings, month) {
     const active = !device.months || device.months.includes(monthNumber);
     const estimated = Math.round((active ? device.dailyKwh * days : 0) * 100) / 100;
     const value = measured.get(device.id);
-    return { ...device, active, estimated, measured: Number.isFinite(value) && value >= 0 ? value : null };
-  });
+    return { ...device, active, estimated, archived: deviceArchivedInMonth(device, month),
+      measured: Number.isFinite(value) && value >= 0 ? value : null };
+  }).filter(device => !device.archived || device.measured !== null);
 }
 
 export function deviceMonthCosts(inventory, readings, bills, month) {
@@ -85,7 +90,8 @@ export function createDeviceInventory(section) {
       heading.scope = "row";
       heading.append(element("small", device.active ? device.usage : "Pool season assumed June–October"));
       const value = element("td", quantity.format(device.kwh));
-      value.append(element("small", device.measured === null ? "Estimate" : "Measured", device.measured === null ? "" : "device-inventory-measured"));
+      const readingLabel = device.measured === null ? "Estimate" : (device.archived ? "Measured · Archived" : "Measured");
+      value.append(element("small", readingLabel, device.measured === null ? "" : "device-inventory-measured"));
       const cost = element("td", device.cost === null ? "—" : costLabel(device.cost), "device-inventory-cost");
       row.append(heading, value, cost);
       return row;

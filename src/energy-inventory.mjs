@@ -58,11 +58,26 @@ export function deviceProfile(input) {
   return { id, name: name.trim(), watts, hoursPerDay };
 }
 
-export function configuredDeviceInventory(profiles = []) {
+export function deviceArchive(input) {
+  const { device, month, archived } = input ?? {};
+  if (!validDeviceId(device) || typeof month !== "string" || !monthPattern.test(month) || typeof archived !== "boolean") return null;
+  return { device, month, archived };
+}
+
+export function configuredDeviceInventory(profiles = [], archives = []) {
   const inventory = new Map(deviceInventory.map(device => [device.id, device]));
   for (const profile of profiles) {
     const baseline = inventory.get(profile.id);
     inventory.set(profile.id, { ...baseline, ...time(profile.id, profile.name, profile.hoursPerDay, profile.watts) });
+  }
+  const historyByDevice = new Map();
+  for (const { device, month, archived } of archives) {
+    if (!historyByDevice.has(device)) historyByDevice.set(device, []);
+    historyByDevice.get(device).push({ month, archived });
+  }
+  for (const [id, history] of historyByDevice) {
+    const device = inventory.get(id);
+    if (device) inventory.set(id, { ...device, archiveHistory: history.sort((a, b) => b.month.localeCompare(a.month)) });
   }
   return [...inventory.values()];
 }

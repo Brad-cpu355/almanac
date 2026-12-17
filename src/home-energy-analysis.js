@@ -16,7 +16,7 @@ const page = `<!doctype html>
   <title>Usage analysis · Home Energy</title>
   <link rel="stylesheet" href="/home-energy/analysis.css?v=15">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=12"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=13"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -148,9 +148,9 @@ export async function homeEnergyAnalysis(request, env) {
     return new Response(null, { status: 405, headers: { ...headers, Allow: "GET, HEAD" } });
   }
   if (request.method === "HEAD") return new Response(null, { headers });
-  const { deviceProfiles, ...snapshot } = await readDashboardDetails(env.DB, owner);
+  const { deviceProfiles, deviceArchives, ...snapshot } = await readDashboardDetails(env.DB, owner);
   snapshot.villaComparison = villaComparisonText(snapshot.heating, snapshot.bills);
-  snapshot.deviceInventory = configuredDeviceInventory(deviceProfiles);
+  snapshot.deviceInventory = configuredDeviceInventory(deviceProfiles, deviceArchives);
   if (new URL(request.url).searchParams.get("details") === "1") {
     return Response.json(snapshot, { headers: { "Cache-Control": "private, no-store" } });
   }
