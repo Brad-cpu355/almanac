@@ -153,12 +153,12 @@ async function refresh(reload = false) {
       amount(summary.spentOre) + " net spending";
     if (summary.budgetSource === "planner") totals.append(" · " + amount(summary.monthlyOre) + " planner budget");
     else if (summary.budgetSource === "planner-unavailable") totals.append(" · Planner unavailable");
-    const ore = summary.remainingOre;
-    if (ore !== null) {
+    const ore = summary.grossRemainingOre;
+    if (Number.isSafeInteger(ore)) {
       const remaining = headerBalance ?? document.createElement("strong");
       remaining.className = "allowance-balance";
       remaining.dataset.balance = ore < 0 ? "over" : "under";
-      remaining.textContent = amount(Math.abs(ore)) + (ore < 0 ? " over" : " remaining");
+      remaining.textContent = amount(Math.abs(ore)) + (ore < 0 ? " gross spending over allowance" : " remaining before reimbursements");
       if (headerBalance) headerBalance.hidden = false;
       else totals.append(" · ", remaining);
     } else if (headerBalance) {

@@ -164,7 +164,12 @@ function summaryQuery(query, period) {
 }
 
 function balance(period, row) {
-  return { ...period, ...row, remainingOre: row.monthlyOre === null ? null : row.monthlyOre - row.spentOre };
+  return {
+    ...period,
+    ...row,
+    remainingOre: row.monthlyOre === null ? null : row.monthlyOre - row.spentOre,
+    grossRemainingOre: row.monthlyOre === null ? null : row.monthlyOre - row.grossSpentOre,
+  };
 }
 
 async function withPlannerBudget(summary, env, owner, enabled) {
@@ -178,7 +183,13 @@ async function withPlannerBudget(summary, env, owner, enabled) {
     } else budget = await env.BUDGET_BILLS.bradAllowanceBudget(summary.cycleStart);
     if (budget?.cycleStart === summary.cycleStart && budget.cycleEnd === summary.cycleEnd &&
         Number.isSafeInteger(budget.budgetOre) && budget.budgetOre >= 0) {
-      return { ...summary, monthlyOre: budget.budgetOre, remainingOre: budget.budgetOre - summary.spentOre, budgetSource: "planner" };
+      return {
+        ...summary,
+        monthlyOre: budget.budgetOre,
+        remainingOre: budget.budgetOre - summary.spentOre,
+        grossRemainingOre: budget.budgetOre - summary.grossSpentOre,
+        budgetSource: "planner",
+      };
     }
   } catch { /* The local setting remains available while the planner is offline. */ }
   return { ...summary, budgetSource: "planner-unavailable" };

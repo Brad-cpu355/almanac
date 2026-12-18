@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import allowanceWorker from "../src/allowance-worker.js";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { runInNewContext } from "node:vm";
 import { allowancePeriod, handlePersonalAllowance, bradAllowanceSpending, householdSpending, plannerTransactions } from "../src/personal-allowance.js";
 
 test("switches allowance cycles at midnight on the 25th in Stockholm", () => {
@@ -17,6 +18,36 @@ test("switches allowance cycles at midnight on the 25th in Stockholm", () => {
     const period = allowancePeriod(new Date(instant));
     assert.deepEqual([period.cycleStart, period.cycleEnd], [cycleStart, cycleEnd]);
   }
+});
+
+test("the Almanac allowance header displays gross overspending for either account", async () => {
+  const script = readFileSync(new URL("../public/personal-allowance.js", import.meta.url), "utf8")
+    .replace(/^import .*;\r?\n/, "").replace(/refresh\(\);\s*$/, "");
+  const header = { hidden: true, textContent: "", dataset: {} };
+  const totals = { textContent: "", append(...values) { this.textContent += values.join(""); } };
+  const panel = { hidden: true };
+  let summary = { identity: "brad", cycleStart: "2026-11-25", cycleEnd: "2026-12-24",
+    monthlyOre: 400000, grossSpentOre: 495284, reimbursementsOre: 136995, spentOre: 358289,
+    remainingOre: 41711, grossRemainingOre: -95284, budgetSource: "planner" };
+  const context = {
+    document: {
+      hidden: false, addEventListener() {},
+      getElementById(id) { return { allowanceHeaderBalance: header, allowanceTotals: totals, personalAllowance: panel }[id] ?? null; },
+    },
+    window: { addEventListener() {} },
+    setInterval() {},
+    fetch: async () => ({ ok: true, json: async () => summary }),
+  };
+  runInNewContext(script,context);
+  await runInNewContext("refresh()",context);
+  assert.equal(header.dataset.balance,"over");
+  assert.match(header.textContent,/952,84\s*kr gross spending over allowance/);
+  assert.match(totals.textContent,/3\s*582,89\s*kr net spending/);
+  summary = { ...summary, identity:"lotta", monthlyOre:350000, grossSpentOre:400000, reimbursementsOre:100000,
+    spentOre:300000, remainingOre:50000, grossRemainingOre:-50000 };
+  await runInNewContext("refresh()",context);
+  assert.equal(header.dataset.balance,"over");
+  assert.match(header.textContent,/500,00\s*kr gross spending over allowance/);
 });
 
 const origin = "https://almanac.test";
@@ -190,6 +221,7 @@ test("isolates accounts, transactions, import history, rules and totals in both 
     await reconcile(41, 517861);
     const grossOnly = await call(brad);
     assert.equal(grossOnly.grossSpentOre, 517861);
+    assert.equal(grossOnly.grossRemainingOre, -117861);
     assert.equal(grossOnly.reimbursementsOre, 0);
     for (const credit of rows.filter(row => row.amountOre > 0)) {
       assert.equal((await call(brad, "/transactions/category", { accountId: bradAccount, sourceId: credit.sourceId, category: "allowance" }, "brad")).status, 200);
@@ -198,6 +230,7 @@ test("isolates accounts, transactions, import history, rules and totals in both 
     const reimbursed = await call(brad);
     assert.equal(reimbursed.grossSpentOre, 517861);
     assert.equal(reimbursed.reimbursementsOre, 11695);
+    assert.equal(reimbursed.grossRemainingOre, -117861);
     const history = await call(brad, "/manage?all=1");
     assert.equal(history.transactions.length, 46);
     assert.deepEqual(history.transactions.filter(row => row.description === "Outside the cycle").map(row => row.counted), [0, 0]);
@@ -257,13 +290,18 @@ test("Brad uses the current planner budget and exports only his cycle spending; 
   assert.equal(summary.monthlyOre, 400000);
   assert.equal(summary.spentOre, 449669);
   assert.equal(summary.remainingOre, -49669);
+  assert.equal(summary.grossRemainingOre, -50000);
   assert.deepEqual(await bradAllowanceSpending(db, period.cycleStart), {
     cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, spentOre: 449669, transactionCount: 2,
   });
   assert.equal(await bradAllowanceSpending(db, "2026-02-24"), null);
   budgetOre = 450000;
-  assert.equal((await call("brad", "/manage")).summary.remainingOre, 331);
-  assert.equal((await call("lotta")).monthlyOre, 300000);
+  const updatedBrad = (await call("brad", "/manage")).summary;
+  assert.equal(updatedBrad.remainingOre, 331);
+  assert.equal(updatedBrad.grossRemainingOre, 0);
+  const lottaSummary = await call("lotta");
+  assert.equal(lottaSummary.monthlyOre, 300000);
+  assert.equal(lottaSummary.grossRemainingOre, -150000);
   await call("brad", "/rules", { pattern: "Purchase", include: false });
   assert.equal((await bradAllowanceSpending(db, period.cycleStart)).spentOre, -331);
   unavailable = true;
@@ -340,6 +378,7 @@ test("planner classifies both owners' existing records once, preserves privacy a
   assert.equal(ownData.identity, "lotta");
   assert.equal(ownData.summary.monthlyOre, 350000);
   assert.equal(ownData.summary.budgetSource, "planner");
+  assert.equal(ownData.summary.grossRemainingOre, 330000);
   assert.equal(ownData.transactions.length, 4);
   assert.ok(ownData.transactions.every(row => row.accountId === accounts.lotta));
   const categoryChange = { accountId: accounts.lotta, sourceId: "fuel", category: "groceries" };

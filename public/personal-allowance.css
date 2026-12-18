@@ -53,3 +53,8 @@
   margin-inline-start: .65rem;
   font-size: .85rem;
 }
+#allowanceManager #allowanceHeaderBalance {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-block: .4rem;
+}
