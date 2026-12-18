@@ -77,6 +77,12 @@ jobs:
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/allowance/0001_personal_allowance.sql
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --command 'SELECT count(*) FROM allowance_settings; SELECT count(*) FROM allowance_transactions;'
       - run: npx wrangler deploy --config wrangler.toml
+      - name: Deploy Lotta's dedicated allowance summary
+        if: contains(github.event.head_commit.message, '[deploy-allowance]')
+        run: |
+          npx wrangler secret list --config wrangler.allowance.toml | jq -e 'any(.[]; .name == "VAULT_ACCESS_AUDIENCE") and any(.[]; .name == "ALLOWANCE_BRAD_EMAIL") and any(.[]; .name == "ALLOWANCE_LOTTA_EMAIL")' >/dev/null
+          npx wrangler deploy --dry-run --config wrangler.allowance.toml
+          npx wrangler deploy --config wrangler.allowance.toml
       - name: Verify Vault ledger continuity
         run: |
           npx wrangler d1 execute AI_BUDGET --remote --config wrangler.toml --json \

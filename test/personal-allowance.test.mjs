@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import allowanceWorker from "../src/allowance-worker.js";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { allowancePeriod, handlePersonalAllowance, bradAllowanceSpending } from "../src/personal-allowance.js";
+import { allowancePeriod, handlePersonalAllowance, bradAllowanceSpending, householdSpending, plannerTransactions } from "../src/personal-allowance.js";
 
 test("switches allowance cycles at midnight on the 25th in Stockholm", () => {
   for (const [instant, cycleStart, cycleEnd] of [
@@ -254,4 +254,55 @@ test("Brad uses the current planner budget and exports only his cycle spending; 
   unavailable = true;
   assert.equal((await call("brad")).budgetSource, "planner-unavailable");
   assert.equal((await call("lotta")).spentOre, 449669);
+});
+
+test("planner classifies both owners' existing records once, preserves privacy and updates allowance summaries", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ keys: [jwk] }));
+  const db = database(), period = allowancePeriod();
+  const env = { DB: db, VAULT_ACCESS_ISSUER: issuer, VAULT_ACCESS_AUDIENCE: "dev", PLANNER_ACCESS_AUDIENCE: "planner",
+    ALLOWANCE_BRAD_EMAIL: "brad@example.test", ALLOWANCE_LOTTA_EMAIL: "lotta@example.test", PLANNER_TRANSACTIONS: "true",
+    BUDGET_BILLS: { allowanceBudget: async (owner, cycleStart) => ({ cycleStart, cycleEnd: period.cycleEnd, budgetOre: owner === "brad" ? 400000 : 350000 }) } };
+  const brad = await token("brad@example.test", { aud: ["planner"] }), lotta = await token("lotta@example.test", { aud: ["planner"] });
+  const call = (assertion, identity, route, body, extra = {}) => plannerTransactions(env, { assertion, identity, route,
+    method: body === undefined ? "GET" : "POST", cycleStart: period.cycleStart, body, ...extra });
+  assert.equal((await call(await token("brad@example.test"), "brad")).status, 401);
+  assert.equal((await call(brad, "lotta", "/accounts", { name: "bad" })).status, 409);
+  const accounts = {};
+  for (const [owner, jwt] of [["brad", brad], ["lotta", lotta]]) {
+    assert.equal((await call(jwt, owner, "/accounts", { name: owner })).status, 200);
+    const data = (await call(jwt, owner)).data;
+    accounts[owner] = data.accounts[0].id;
+    assert.equal(data.identity, owner);
+    const transactions = [
+      { sourceId: "grocery", bookedOn: period.cycleStart, description: "ICA", amountOre: -120000 },
+      { sourceId: "refund", bookedOn: period.cycleEnd, description: "ICA refund", amountOre: 10000 },
+      { sourceId: "fuel", bookedOn: period.cycleStart, description: "Circle K", amountOre: -30000 },
+      { sourceId: "personal", bookedOn: period.cycleStart, description: "Personal purchase", amountOre: -20000 },
+    ];
+    assert.equal((await call(jwt, owner, "/imports", { accountId: accounts[owner], transactions })).data.imported, 4);
+    assert.equal((await call(jwt, owner, "/imports", { accountId: accounts[owner], transactions })).data.imported, 0);
+    assert.equal((await call(jwt, owner)).data.summary.spentOre, 160000);
+  }
+  assert.deepEqual((await call(brad, "lotta")).data.accounts.map(account => account.name), ["brad"]);
+  assert.equal((await call(brad, "brad", "/transactions/category", { accountId: accounts.lotta, sourceId: "grocery", category: "groceries" })).status, 404);
+  for (const [owner, jwt] of [["brad", brad], ["lotta", lotta]]) {
+    await call(jwt, owner, "/category-rules", { pattern: "ICA", category: "groceries" });
+    await call(jwt, owner, "/transactions/category", { accountId: accounts[owner], sourceId: "fuel", category: "fuel" });
+  }
+  const aggregate = await householdSpending(db, period.cycleStart);
+  assert.deepEqual(aggregate.allowances, { brad: { spentOre: 20000, transactionCount: 4 }, lotta: { spentOre: 20000, transactionCount: 4 } });
+  assert.deepEqual(aggregate.categories.groceries, { spentOre: 220000, transactionCount: 4 });
+  assert.deepEqual(aggregate.categories.fuel, { spentOre: 60000, transactionCount: 2 });
+  assert.equal(JSON.stringify(aggregate).includes("Circle K"), false);
+  await call(brad, "brad", "/transactions/category", { accountId: accounts.brad, sourceId: "grocery", category: "restaurants" });
+  assert.equal((await householdSpending(db, period.cycleStart)).categories.restaurants.spentOre, 120000);
+  await call(brad, "brad", "/transactions/category", { accountId: accounts.brad, sourceId: "grocery", category: null });
+  assert.equal((await householdSpending(db, period.cycleStart)).categories.groceries.spentOre, 220000);
+  const almanac = async owner => {
+    const url = new URL(pathname, origin);
+    return (await handlePersonalAllowance(new Request(url, { headers: { "Cf-Access-Jwt-Assertion": await token(owner + "@example.test") } }), env, url)).json();
+  };
+  assert.equal((await almanac("brad")).remainingOre, 380000);
+  assert.equal((await almanac("lotta")).remainingOre, 330000);
+  assert.equal((await almanac("lotta")).transactionsManagedInPlanner, true);
 });

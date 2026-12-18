@@ -3,6 +3,7 @@ main = "src/allowance-worker.js"
 compatibility_date = "2024-09-23"
 workers_dev = true
 preview_urls = false
+keep_vars = true
 
 [assets]
 directory = "./public"
@@ -14,6 +15,12 @@ binding = "DB"
 database_name = "almanac-db"
 database_id = "0ccee185-278b-482c-a17b-5e53f8735a30"
 
+[[services]]
+binding = "BUDGET_BILLS"
+service = "family-budget-planner"
+entrypoint = "AlmanacBills"
+
 [vars]
 VAULT_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"
+PLANNER_TRANSACTIONS = "true"
 # VAULT_ACCESS_AUDIENCE and both identity mappings are Worker secrets.

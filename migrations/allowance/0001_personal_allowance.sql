@@ -46,3 +46,20 @@ CREATE INDEX IF NOT EXISTS allowance_transactions_month
   ON allowance_transactions (owner, removed, booked_on);
 CREATE INDEX IF NOT EXISTS allowance_transactions_import
   ON allowance_transactions (owner, account_id, import_id);
+
+-- Separate classifications preserve all existing transaction rows and import IDs.
+CREATE TABLE IF NOT EXISTS allowance_transaction_categories (
+  owner TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('allowance','groceries','restaurants','fuel','work-travel','excluded')),
+  PRIMARY KEY (owner, account_id, source_id),
+  FOREIGN KEY (owner, account_id, source_id) REFERENCES allowance_transactions (owner, account_id, source_id)
+);
+
+CREATE TABLE IF NOT EXISTS allowance_category_rules (
+  owner TEXT NOT NULL,
+  pattern TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('allowance','groceries','restaurants','fuel','work-travel','excluded')),
+  PRIMARY KEY (owner, pattern)
+);

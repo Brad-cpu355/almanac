@@ -4,6 +4,7 @@ export const allowancePath = "/api/personal-allowance";
 const stockholm = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Europe/Stockholm", year: "numeric", month: "2-digit", day: "2-digit",
 });
+const budgetCategories = new Set(["allowance", "groceries", "restaurants", "fuel", "work-travel", "excluded"]);
 
 function reply(data, status = 200) {
   return Response.json(data, { status, headers: {
@@ -39,17 +40,25 @@ function bookedDate(value) {
   return date;
 }
 
-export async function handlePersonalAllowance(request, env, url, allowedOwner) {
+function category(value) {
+  if (!budgetCategories.has(value)) throw new InputError("Choose a valid budget category.");
+  return value;
+}
+
+async function allowanceOwner(request, env, audience) {
   const brad = env.ALLOWANCE_BRAD_EMAIL?.trim().toLowerCase();
   const lotta = env.ALLOWANCE_LOTTA_EMAIL?.trim().toLowerCase();
-  if (!brad || !lotta || brad === lotta || !env.VAULT_ACCESS_ISSUER || !env.VAULT_ACCESS_AUDIENCE) {
-    return reply({ error: "Personal allowance is unavailable." }, 503);
-  }
-
-  const email = (await verifiedAccessEmail(request, env.VAULT_ACCESS_ISSUER,
-    env.VAULT_ACCESS_AUDIENCE))?.trim().toLowerCase();
-  if (!email) return reply({ error: "Sign in to view your allowance." }, 401);
+  if (!brad || !lotta || brad === lotta || !env.VAULT_ACCESS_ISSUER || !audience) return { status: 503 };
+  const email = (await verifiedAccessEmail(request, env.VAULT_ACCESS_ISSUER, audience))?.trim().toLowerCase();
+  if (!email) return { status: 401 };
   const owner = email === brad ? "brad" : email === lotta ? "lotta" : null;
+  return owner ? { owner } : { status: 403 };
+}
+
+export async function handlePersonalAllowance(request, env, url, allowedOwner) {
+  const auth = await allowanceOwner(request, env, env.VAULT_ACCESS_AUDIENCE);
+  if (auth.status) return reply({ error: auth.status === 401 ? "Sign in to view your allowance." : "Personal allowance is unavailable." }, auth.status);
+  const owner = auth.owner;
   if (!owner || (allowedOwner && owner !== allowedOwner)) return reply({ error: "Personal allowance is unavailable for this login." }, 403);
 
   // The client may use this marker to reject a stale view or mutation after a login switch.
@@ -57,16 +66,17 @@ export async function handlePersonalAllowance(request, env, url, allowedOwner) {
   const identity = owner;
   const query = (sql, ...args) => env.DB.prepare(sql).bind(owner, ...args);
   const route = url.pathname.slice(allowancePath.length);
-  const plannerBudget = owner === "brad" && env.BRAD_ALLOWANCE_INTEGRATION === "true";
+  const moved = env.PLANNER_TRANSACTIONS === "true";
+  const plannerBudget = moved || (owner === "brad" && env.BRAD_ALLOWANCE_INTEGRATION === "true");
   try {
     if (request.method === "GET") {
-      if (route === "") return reply({ identity, ...await withPlannerBudget(await summary(query), env, plannerBudget) });
+      if (route === "") return reply({ identity, ...await withPlannerBudget(await summary(query), env, owner, plannerBudget), ...(moved ? { transactionsManagedInPlanner: true } : {}) });
       if (route === "/manage") {
         const offset = Number(url.searchParams.get("offset") ?? 0);
         if (!Number.isSafeInteger(offset) || offset < 0) throw new InputError("Invalid page offset.");
         const data = await listData(env.DB, query, offset, url.searchParams.get("all") === "1");
-        data.summary = await withPlannerBudget(data.summary, env, plannerBudget);
-        return reply({ identity, ...data });
+        data.summary = await withPlannerBudget(data.summary, env, owner, plannerBudget);
+        return reply({ identity, ...data, ...(moved ? { transactionsManagedInPlanner: true } : {}) });
       }
       return reply({ error: "Unknown allowance route." }, 404);
     }
@@ -78,8 +88,8 @@ export async function handlePersonalAllowance(request, env, url, allowedOwner) {
     if (request.headers.get("X-Allowance-Identity") !== identity) {
       return reply({ error: "Reload your allowance before saving." }, 409);
     }
-    if (plannerBudget && route === "/settings") {
-      return reply({ error: "Brad's allowance is managed in the Financial Planner." }, 409);
+    if (moved || (plannerBudget && route === "/settings")) {
+      return reply({ error: "Manage your allowance and transactions in the Financial Planner." }, 409);
     }
     const raw = await request.text();
     if (new TextEncoder().encode(raw).length > 1_000_000) {
@@ -97,13 +107,23 @@ export async function handlePersonalAllowance(request, env, url, allowedOwner) {
 
 const allowanceRows = `
   WITH viewer(owner, cycle_start, cycle_end) AS (VALUES (?, ?, ?)),
-  transactions AS (
-    SELECT t.*, (t.booked_on BETWEEN viewer.cycle_start AND viewer.cycle_end
-      AND (t.amount_ore >= 0 OR COALESCE((SELECT r.include FROM allowance_rules r
+  matched AS (
+    SELECT t.*, (t.booked_on BETWEEN viewer.cycle_start AND viewer.cycle_end) AS in_cycle,
+      (SELECT c.category FROM allowance_transaction_categories c WHERE c.owner=t.owner AND c.account_id=t.account_id AND c.source_id=t.source_id) AS manual_category,
+      (SELECT r.category FROM allowance_category_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
+        ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1) AS rule_category,
+      (SELECT r.include FROM allowance_rules r
         WHERE r.owner = t.owner AND instr(t.search_text, r.pattern) > 0
-        ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1), 1) = 1)) AS counted
+        ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1) AS legacy_include
     FROM allowance_transactions t JOIN viewer ON t.owner = viewer.owner
     WHERE t.removed = 0
+  ), classified AS (
+    SELECT *, COALESCE(manual_category, rule_category, CASE WHEN amount_ore>=0 OR COALESCE(legacy_include,1)=1 THEN 'allowance' ELSE 'excluded' END) AS budget_category,
+      CASE WHEN manual_category IS NOT NULL THEN 'manual' WHEN rule_category IS NOT NULL THEN 'rule'
+        WHEN legacy_include IS NOT NULL AND amount_ore<0 THEN 'allowance-rule' ELSE 'default' END AS category_source
+    FROM matched
+  ), transactions AS (
+    SELECT *, (in_cycle AND budget_category='allowance') AS counted FROM classified
   )`;
 
 export function allowancePeriod(now = new Date()) {
@@ -130,10 +150,15 @@ function balance(period, row) {
   return { ...period, ...row, remainingOre: row.monthlyOre === null ? null : row.monthlyOre - row.spentOre };
 }
 
-async function withPlannerBudget(summary, env, enabled) {
+async function withPlannerBudget(summary, env, owner, enabled) {
   if (!enabled) return summary;
   try {
-    const budget = await env.BUDGET_BILLS.bradAllowanceBudget(summary.cycleStart);
+    let budget;
+    if (env.PLANNER_TRANSACTIONS === "true") {
+      try { budget = await env.BUDGET_BILLS.allowanceBudget(owner, summary.cycleStart); } catch {
+        if (owner === "brad") budget = await env.BUDGET_BILLS.bradAllowanceBudget(summary.cycleStart);
+      }
+    } else budget = await env.BUDGET_BILLS.bradAllowanceBudget(summary.cycleStart);
     if (budget?.cycleStart === summary.cycleStart && budget.cycleEnd === summary.cycleEnd &&
         Number.isSafeInteger(budget.budgetOre) && budget.budgetOre >= 0) {
       return { ...summary, monthlyOre: budget.budgetOre, remainingOre: budget.budgetOre - summary.spentOre, budgetSource: "planner" };
@@ -144,12 +169,17 @@ async function withPlannerBudget(summary, env, enabled) {
 
 // Private service-binding summary. The identity is fixed to Brad, and the
 // result contains no transaction records, descriptions, or account details.
-export async function bradAllowanceSpending(db, cycleStart) {
+function periodFromStart(cycleStart) {
   if (typeof cycleStart !== "string" || !/^\d{4}-\d{2}-25$/.test(cycleStart)) return null;
   const date = new Date(cycleStart + "T12:00:00Z");
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== cycleStart) return null;
   const period = allowancePeriod(date);
-  if (period.cycleStart !== cycleStart) return null;
+  return period.cycleStart === cycleStart ? period : null;
+}
+
+export async function bradAllowanceSpending(db, cycleStart) {
+  const period = periodFromStart(cycleStart);
+  if (!period) return null;
   const row = await db.prepare(`${allowanceRows}
     SELECT COALESCE(SUM(CASE WHEN counted = 1 THEN -amount_ore ELSE 0 END), 0) AS spentOre,
       COUNT(CASE WHEN booked_on BETWEEN ? AND ? THEN 1 END) AS transactionCount
@@ -157,26 +187,78 @@ export async function bradAllowanceSpending(db, cycleStart) {
   return { cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, spentOre: row.spentOre, transactionCount: row.transactionCount };
 }
 
+export async function householdSpending(db, cycleStart) {
+  const period = periodFromStart(cycleStart);
+  if (!period) return null;
+  const owners = ["brad", "lotta"];
+  const results = await db.batch(owners.map(owner => db.prepare(`${allowanceRows}
+    SELECT budget_category AS category, SUM(-amount_ore) AS spentOre, COUNT(*) AS transactionCount
+    FROM transactions WHERE in_cycle=1 GROUP BY budget_category`).bind(owner, period.cycleStart, period.cycleEnd)));
+  const allowances = {};
+  const categories = Object.fromEntries([...budgetCategories].filter(key => key !== "allowance" && key !== "excluded").map(key => [key, { spentOre: 0, transactionCount: 0 }]));
+  for (const [index, owner] of owners.entries()) {
+    const groups = results[index].results;
+    allowances[owner] = { spentOre: groups.find(row => row.category === "allowance")?.spentOre ?? 0,
+      transactionCount: groups.reduce((sum, row) => sum + row.transactionCount, 0) };
+    for (const row of groups) {
+      if (!Object.hasOwn(categories, row.category)) continue;
+      categories[row.category].spentOre += row.spentOre;
+      categories[row.category].transactionCount += row.transactionCount;
+    }
+  }
+  return { cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, allowances, categories };
+}
+
+// The planner forwards the signed assertion over its private service binding.
+// The owner is derived here from that token, never from a browser-supplied owner.
+export async function plannerTransactions(env, input) {
+  const fail = (status, error) => ({ status, data: { error } });
+  if (env.PLANNER_TRANSACTIONS !== "true" || typeof input?.assertion !== "string") return fail(401, "Sign in to manage transactions.");
+  const request = new Request("https://planner.invalid", { headers: { "Cf-Access-Jwt-Assertion": input.assertion } });
+  const auth = await allowanceOwner(request, env, env.PLANNER_ACCESS_AUDIENCE);
+  if (auth.status) return fail(auth.status, "Sign in with your Brad or Lotta account to manage transactions.");
+  const owner = auth.owner;
+  const query = (sql, ...args) => env.DB.prepare(sql).bind(owner, ...args);
+  try {
+    if (input.method === "GET") {
+      const offset = Number(input.offset ?? 0);
+      const period = input.cycleStart ? periodFromStart(input.cycleStart) : allowancePeriod();
+      if (!Number.isSafeInteger(offset) || offset < 0 || !period) throw new InputError("Invalid transaction period or page.");
+      return { status: 200, data: { identity: owner, ...await listData(env.DB, query, offset, input.all === true, period, true) } };
+    }
+    if (input.method !== "POST") return fail(405, "Method not allowed.");
+    if (input.identity !== owner) return fail(409, "Reload your transactions before saving.");
+    const routes = new Set(["/accounts", "/imports", "/transactions/category", "/transactions/remove", "/category-rules", "/rules"]);
+    if (!routes.has(input.route)) return fail(404, "Unknown transaction route.");
+    if (!input.body || typeof input.body !== "object" || Array.isArray(input.body)) throw new InputError("Invalid request.");
+    const response = await mutate(env.DB, query, input.route, input.body);
+    return { status: response.status, data: await response.json() };
+  } catch (error) {
+    if (error instanceof InputError) return fail(400, error.message);
+    return fail(503, "Transactions are temporarily unavailable.");
+  }
+}
+
 async function summary(query) {
   const period = allowancePeriod();
   return balance(period, await summaryQuery(query, period).first());
 }
 
-async function listData(db, query, offset, all) {
-  const period = allowancePeriod();
-  const [current, accounts, rules, transactions, imports] = await db.batch([
+async function listData(db, query, offset, all, period = allowancePeriod(), planner = false) {
+  const [current, accounts, rules, transactions, imports, categoryRules] = await db.batch([
     summaryQuery(query, period),
     query("SELECT id, name FROM allowance_accounts WHERE owner = ? ORDER BY name, id"),
     query("SELECT pattern, include FROM allowance_rules WHERE owner = ? ORDER BY pattern"),
     query(`${allowanceRows} SELECT account_id AS accountId, source_id AS sourceId, booked_on AS bookedOn,
-      description, amount_ore AS amountOre, counted FROM transactions WHERE counted = 1 OR ?
+      description, amount_ore AS amountOre, counted, budget_category AS budgetCategory, category_source AS categorySource FROM transactions WHERE ${planner ? "in_cycle" : "counted"} = 1 OR ?
       ORDER BY booked_on DESC, account_id, source_id LIMIT 200 OFFSET ?`,
       period.cycleStart, period.cycleEnd, Number(all), offset),
     query(`SELECT id, account_id AS accountId, imported_at AS importedAt, submitted, inserted
       FROM allowance_imports WHERE owner = ? ORDER BY imported_at DESC, id LIMIT 50`),
+    query("SELECT pattern, category FROM allowance_category_rules WHERE owner = ? ORDER BY pattern"),
   ]);
   return { summary: balance(period, current.results[0]), accounts: accounts.results,
-    rules: rules.results, transactions: transactions.results, imports: imports.results };
+    rules: rules.results, transactions: transactions.results, imports: imports.results, ...(planner ? { categoryRules: categoryRules.results } : {}) };
 }
 
 async function mutate(db, query, route, body) {
@@ -205,6 +287,23 @@ async function mutate(db, query, route, body) {
         WHERE owner = ? AND account_id = ? AND source_id = ? AND removed = 0`,
         field(body.accountId, 120), field(body.sourceId, 200)).run();
       if (!result.meta.changes) return reply({ error: "Transaction not found." }, 404);
+      break;
+    }
+    case "/transactions/category": {
+      const accountId = field(body.accountId, 120), sourceId = field(body.sourceId, 200);
+      if (!await query("SELECT 1 FROM allowance_transactions WHERE owner=? AND account_id=? AND source_id=? AND removed=0", accountId, sourceId).first()) {
+        return reply({ error: "Transaction not found." }, 404);
+      }
+      if (body.category === null) await query("DELETE FROM allowance_transaction_categories WHERE owner=? AND account_id=? AND source_id=?", accountId, sourceId).run();
+      else await query(`INSERT INTO allowance_transaction_categories (owner,account_id,source_id,category) VALUES (?,?,?,?)
+        ON CONFLICT (owner,account_id,source_id) DO UPDATE SET category=excluded.category`, accountId, sourceId, category(body.category)).run();
+      break;
+    }
+    case "/category-rules": {
+      const pattern = field(body.pattern, 160).toLowerCase();
+      if (body.remove === true) await query("DELETE FROM allowance_category_rules WHERE owner=? AND pattern=?", pattern).run();
+      else await query(`INSERT INTO allowance_category_rules (owner,pattern,category) VALUES (?,?,?)
+        ON CONFLICT (owner,pattern) DO UPDATE SET category=excluded.category`, pattern, category(body.category)).run();
       break;
     }
     case "/imports":

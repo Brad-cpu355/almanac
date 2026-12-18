@@ -13,6 +13,7 @@ const updates = typeof BroadcastChannel === "function" ? new BroadcastChannel("p
 const money = new Intl.NumberFormat("sv-SE", { style: "currency", currency: "SEK" });
 const amount = ore => money.format(ore / 100);
 const pageSize = 200;
+const plannerTransactionsUrl = "https://family-budget-planner.brad11man.workers.dev/#transactions";
 
 let identity;
 let revision = 0;
@@ -39,6 +40,7 @@ function clear() {
   content.hidden = true;
   if (find("allowancePlanner")) find("allowancePlanner").hidden = true;
   find("allowanceSettings").hidden = false;
+  if (find("allowanceManagementControls")) find("allowanceManagementControls").hidden = false;
   manager.querySelectorAll("form").forEach(form => form.reset());
   find("allowanceImport").elements.accountId.replaceChildren();
   for (const id of ["allowanceRules", "allowanceTransactions", "allowanceImports"]) {
@@ -88,10 +90,17 @@ function showManagement(summary, data) {
   const planner = find("allowancePlanner");
   if (planner) {
     planner.hidden = !summary.budgetSource;
-    find("allowancePlannerStatus").textContent = summary.budgetSource === "planner" ?
+    find("allowancePlannerStatus").textContent = data.transactionsManagedInPlanner ? "Import and categorise transactions in the Financial Planner." : summary.budgetSource === "planner" ?
       "Your allowance is linked to the Financial Planner for this pay cycle." :
       "The Financial Planner is unavailable. Showing your previous standalone allowance.";
+    const link = find("allowancePlannerLink");
+    if (link) {
+      link.href = data.transactionsManagedInPlanner ? plannerTransactionsUrl : "https://family-budget-planner.brad11man.workers.dev/";
+      link.textContent = data.transactionsManagedInPlanner ? "Open Transactions" : "Manage budget in the Financial Planner";
+    }
   }
+  const controls = find("allowanceManagementControls");
+  if (controls) controls.hidden = !!data.transactionsManagedInPlanner;
   const names = new Map(data.accounts.map(account => [account.id, account.name]));
   const select = find("allowanceImport").elements.accountId;
   const previousAccount = select.value;
@@ -154,6 +163,11 @@ async function refresh(reload = false) {
       delete headerBalance.dataset.balance;
     }
     if (panel) panel.hidden = false;
+    const manageLink = find("allowanceManageLink");
+    if (manageLink) {
+      manageLink.href = summary.transactionsManagedInPlanner ? plannerTransactionsUrl : "/personal-allowance.html";
+      manageLink.textContent = summary.transactionsManagedInPlanner ? "Manage transactions in Financial Planner" : "Manage personal allowance";
+    }
   } catch {
     if (version !== revision) return;
     clear();

@@ -4,14 +4,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Personal allowance · Almanac</title>
 <link rel="stylesheet" href="/personal-allowance.css?v=2">
-<script type="module" src="/personal-allowance.js?v=3"></script>
+<script type="module" src="/personal-allowance.js?v=4"></script>
 <main id="allowanceManager">
   <p><a href="/">Almanac</a></p>
   <h1>Personal allowance</h1>
   <p id="allowanceStatus" role="status"></p>
   <div id="allowancePrivate" hidden>
     <p id="allowanceTotals"></p>
-    <p id="allowancePlanner" hidden><span id="allowancePlannerStatus"></span> <a href="https://family-budget-planner.brad11man.workers.dev/">Manage budget in the Financial Planner</a>.</p>
+    <p id="allowancePlanner" hidden><span id="allowancePlannerStatus"></span> <a id="allowancePlannerLink" href="https://family-budget-planner.brad11man.workers.dev/">Manage budget in the Financial Planner</a>.</p>
+    <section id="allowanceManagementControls">
     <form id="allowanceSettings">
       <label>Monthly allowance (SEK) <input name="monthly" type="number" step="0.01" min="0" max="10000000" required autocomplete="off"></label>
       <button>Save allowance</button>
@@ -54,6 +55,7 @@
     </nav>
     <h2>Recent import history</h2>
     <ul id="allowanceImports"></ul>
+    </section>
   </div>
 </main>
 </html>
