@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Transactions · Personal allowance</title>
   <link rel="stylesheet" href="/transactions.css">
-  <script type="module" src="/lotta-transactions.js?v=3"></script>
+  <script type="module" src="/lotta-transactions.js?v=4"></script>
 </head>
 <body>
   <main id="page-transactions">
@@ -16,6 +16,7 @@
       <p id="transaction-identity" style="font-weight:600"></p>
       <div id="transactions-private" hidden>
         <div id="transaction-summary" class="metric-grid"></div>
+        <p class="simple-banner">Incoming credits are excluded by default. Assign genuine refunds or reimbursements to the original budget to offset that spending.</p>
         <form id="transaction-import" class="transaction-fields">
           <label>Bank account<select name="accountId" required></select></label>
           <label>CSV or JSON file<input name="file" type="file" accept=".csv,.tsv,.json,text/csv,text/tab-separated-values,application/json" required></label>
@@ -44,10 +45,12 @@
           <div id="transaction-list" class="transaction-list"></div>
           <div class="simple-actions"><button id="transaction-prev" class="btn-secondary" type="button">Previous</button><button id="transaction-next" class="btn-secondary" type="button">Next</button></div>
         </section>
-        <details><summary>Automatic category rules</summary>
-          <p class="simple-banner">Rules match descriptions for transactions without a manual category. The longest matching rule wins.</p>
+        <details id="transaction-rule-panel"><summary>Automatic category rules</summary>
+          <p class="simple-banner">Rules apply to transactions without a manual category. Exact-amount rules take priority, then the longest matching description.</p>
           <form id="transaction-rule" class="transaction-fields">
             <label>Description contains<input name="pattern" maxlength="160" required autocomplete="off"></label>
+            <label>Transaction type<select name="direction"><option value="debit">Purchase / debit</option><option value="credit">Credit / reimbursement</option></select></label>
+            <label>Exact amount (SEK, optional)<input name="amount" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="Any amount"></label>
             <label>Budget category<select name="category" required></select></label>
             <button type="submit" class="btn-secondary">Save rule</button>
           </form>

@@ -63,3 +63,14 @@ CREATE TABLE IF NOT EXISTS allowance_category_rules (
   category TEXT NOT NULL CHECK (category IN ('allowance','groceries','restaurants','fuel','work-travel','excluded')),
   PRIMARY KEY (owner, pattern)
 );
+
+-- Generic debit rules retain their existing table. Explicit credit rules and
+-- exact-amount rules live here; -1 is the any-amount sentinel for credit rules.
+CREATE TABLE IF NOT EXISTS allowance_category_specific_rules (
+  owner TEXT NOT NULL,
+  pattern TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('debit','credit')),
+  amount_ore INTEGER NOT NULL CHECK (amount_ore > 0 OR (amount_ore = -1 AND direction = 'credit')),
+  category TEXT NOT NULL CHECK (category IN ('allowance','groceries','restaurants','fuel','work-travel','excluded')),
+  PRIMARY KEY (owner, pattern, direction, amount_ore)
+);

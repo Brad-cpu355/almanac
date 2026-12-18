@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Personal allowance · Almanac</title>
 <link rel="stylesheet" href="/personal-allowance.css?v=2">
-<script type="module" src="/personal-allowance.js?v=5"></script>
+<script type="module" src="/personal-allowance.js?v=6"></script>
 <main id="allowanceManager">
   <p><a href="/">Almanac</a></p>
   <h1>Personal allowance</h1>
@@ -38,7 +38,7 @@
   "description":"Groceries","amountOre":-12345}]</pre>
     </details>
     <h2>Classification rules</h2>
-    <p>Debits count toward spending by default. Rules match part of the description, ignoring case. The longest match wins. Equal-length matches are applied in alphabetical order.</p>
+    <p>Debits count toward spending by default. Credits are excluded unless explicitly categorised as refunds or reimbursements. Rules match part of the description, ignoring case.</p>
     <form id="allowanceRule">
       <label>Description contains <input name="pattern" maxlength="160" required autocomplete="off"></label>
       <label>Action <select name="include"><option value="false">Exclude debit</option><option value="true">Include debit</option></select></label>
@@ -46,7 +46,7 @@
     </form>
     <ul id="allowanceRules"></ul>
     <h2>Transactions</h2>
-    <p>By default, this list shows the transactions in the current pay cycle, from the 25th through the 24th. Credits reduce net spending.</p>
+    <p>By default, this list shows the allowance transactions in the current pay cycle, from the 25th through the 24th. Only categorised reimbursements reduce net spending.</p>
     <label><input id="allowanceAllTransactions" type="checkbox"> Show past and excluded transactions</label>
     <ul id="allowanceTransactions"></ul>
     <nav aria-label="Transactions">

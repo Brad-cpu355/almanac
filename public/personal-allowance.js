@@ -148,6 +148,8 @@ async function refresh(reload = false) {
     }
     identity = currentIdentity;
     totals.textContent = summary.cycleStart + " to " + summary.cycleEnd + " · " +
+      (Number.isSafeInteger(summary.grossSpentOre) && Number.isSafeInteger(summary.reimbursementsOre) ?
+        amount(summary.grossSpentOre) + " gross spending · " + amount(summary.reimbursementsOre) + " reimbursements · " : "") +
       amount(summary.spentOre) + " net spending";
     if (summary.budgetSource === "planner") totals.append(" · " + amount(summary.monthlyOre) + " planner budget");
     else if (summary.budgetSource === "planner-unavailable") totals.append(" · Planner unavailable");

@@ -110,15 +110,19 @@ const allowanceRows = `
   matched AS (
     SELECT t.*, (t.booked_on BETWEEN viewer.cycle_start AND viewer.cycle_end) AS in_cycle,
       (SELECT c.category FROM allowance_transaction_categories c WHERE c.owner=t.owner AND c.account_id=t.account_id AND c.source_id=t.source_id) AS manual_category,
-      (SELECT r.category FROM allowance_category_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
-        ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1) AS rule_category,
+      COALESCE((SELECT r.category FROM allowance_category_specific_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
+        AND ((r.direction='debit' AND t.amount_ore<0) OR (r.direction='credit' AND t.amount_ore>0))
+        AND (r.amount_ore=-1 OR r.amount_ore=abs(t.amount_ore))
+        ORDER BY (r.amount_ore>0) DESC, length(r.pattern) DESC, r.pattern ASC LIMIT 1),
+        CASE WHEN t.amount_ore<0 THEN (SELECT r.category FROM allowance_category_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
+          ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1) END) AS rule_category,
       (SELECT r.include FROM allowance_rules r
         WHERE r.owner = t.owner AND instr(t.search_text, r.pattern) > 0
         ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1) AS legacy_include
     FROM allowance_transactions t JOIN viewer ON t.owner = viewer.owner
     WHERE t.removed = 0
   ), classified AS (
-    SELECT *, COALESCE(manual_category, rule_category, CASE WHEN amount_ore>=0 OR COALESCE(legacy_include,1)=1 THEN 'allowance' ELSE 'excluded' END) AS budget_category,
+    SELECT *, COALESCE(manual_category, rule_category, CASE WHEN amount_ore<0 AND COALESCE(legacy_include,1)=1 THEN 'allowance' ELSE 'excluded' END) AS budget_category,
       CASE WHEN manual_category IS NOT NULL THEN 'manual' WHEN rule_category IS NOT NULL THEN 'rule'
         WHEN legacy_include IS NOT NULL AND amount_ore<0 THEN 'allowance-rule' ELSE 'default' END AS category_source
     FROM matched
@@ -142,7 +146,9 @@ function summaryQuery(query, period) {
   return query(`${allowanceRows}
     SELECT
       (SELECT monthly_ore FROM allowance_settings WHERE owner = viewer.owner) AS monthlyOre,
-      COALESCE((SELECT SUM(-amount_ore) FROM transactions WHERE counted = 1), 0) AS spentOre
+      COALESCE((SELECT SUM(-amount_ore) FROM transactions WHERE counted = 1), 0) AS spentOre,
+      COALESCE((SELECT SUM(-amount_ore) FROM transactions WHERE counted=1 AND amount_ore<0), 0) AS grossSpentOre,
+      COALESCE((SELECT SUM(amount_ore) FROM transactions WHERE counted=1 AND amount_ore>0), 0) AS reimbursementsOre
     FROM viewer`, period.cycleStart, period.cycleEnd);
 }
 
@@ -192,17 +198,22 @@ export async function householdSpending(db, cycleStart) {
   if (!period) return null;
   const owners = ["brad", "lotta"];
   const results = await db.batch(owners.map(owner => db.prepare(`${allowanceRows}
-    SELECT budget_category AS category, SUM(-amount_ore) AS spentOre, COUNT(*) AS transactionCount
+    SELECT budget_category AS category, SUM(-amount_ore) AS spentOre,
+      SUM(CASE WHEN amount_ore<0 THEN -amount_ore ELSE 0 END) AS grossSpentOre,
+      SUM(CASE WHEN amount_ore>0 THEN amount_ore ELSE 0 END) AS reimbursementsOre, COUNT(*) AS transactionCount
     FROM transactions WHERE in_cycle=1 GROUP BY budget_category`).bind(owner, period.cycleStart, period.cycleEnd)));
   const allowances = {};
-  const categories = Object.fromEntries([...budgetCategories].filter(key => key !== "allowance" && key !== "excluded").map(key => [key, { spentOre: 0, transactionCount: 0 }]));
+  const categories = Object.fromEntries([...budgetCategories].filter(key => key !== "allowance" && key !== "excluded").map(key => [key, { spentOre: 0, grossSpentOre: 0, reimbursementsOre: 0, transactionCount: 0 }]));
   for (const [index, owner] of owners.entries()) {
     const groups = results[index].results;
-    allowances[owner] = { spentOre: groups.find(row => row.category === "allowance")?.spentOre ?? 0,
+    const allowance = groups.find(row => row.category === "allowance");
+    allowances[owner] = { spentOre: allowance?.spentOre ?? 0, grossSpentOre: allowance?.grossSpentOre ?? 0, reimbursementsOre: allowance?.reimbursementsOre ?? 0,
       transactionCount: groups.reduce((sum, row) => sum + row.transactionCount, 0) };
     for (const row of groups) {
       if (!Object.hasOwn(categories, row.category)) continue;
       categories[row.category].spentOre += row.spentOre;
+      categories[row.category].grossSpentOre += row.grossSpentOre;
+      categories[row.category].reimbursementsOre += row.reimbursementsOre;
       categories[row.category].transactionCount += row.transactionCount;
     }
   }
@@ -284,7 +295,10 @@ async function listData(db, query, offset, all, period = allowancePeriod(), plan
       period.cycleStart, period.cycleEnd, Number(all), offset),
     query(`SELECT id, account_id AS accountId, imported_at AS importedAt, submitted, inserted
       FROM allowance_imports WHERE owner = ? ORDER BY imported_at DESC, id LIMIT 50`),
-    query("SELECT pattern, category FROM allowance_category_rules WHERE owner = ? ORDER BY pattern"),
+    query(`WITH viewer(owner) AS (VALUES (?))
+      SELECT pattern, category, 'debit' AS direction, NULL AS amountOre FROM allowance_category_rules JOIN viewer USING(owner)
+      UNION ALL SELECT pattern, category, direction, NULLIF(amount_ore,-1) AS amountOre FROM allowance_category_specific_rules JOIN viewer USING(owner)
+      ORDER BY pattern,direction,amountOre`),
   ]);
   return { summary: balance(period, current.results[0]), accounts: accounts.results,
     rules: rules.results, transactions: transactions.results, imports: imports.results, ...(planner ? { categoryRules: categoryRules.results } : {}) };
@@ -330,9 +344,19 @@ async function mutate(db, query, route, body) {
     }
     case "/category-rules": {
       const pattern = field(body.pattern, 160).toLowerCase();
-      if (body.remove === true) await query("DELETE FROM allowance_category_rules WHERE owner=? AND pattern=?", pattern).run();
-      else await query(`INSERT INTO allowance_category_rules (owner,pattern,category) VALUES (?,?,?)
-        ON CONFLICT (owner,pattern) DO UPDATE SET category=excluded.category`, pattern, category(body.category)).run();
+      const direction = body.direction ?? "debit";
+      if (direction !== "debit" && direction !== "credit") throw new InputError("Choose a purchase or credit rule.");
+      const amountOre = body.amountOre == null ? null : money(body.amountOre, 1);
+      if (direction === "debit" && amountOre === null) {
+        if (body.remove === true) await query("DELETE FROM allowance_category_rules WHERE owner=? AND pattern=?", pattern).run();
+        else await query(`INSERT INTO allowance_category_rules (owner,pattern,category) VALUES (?,?,?)
+          ON CONFLICT (owner,pattern) DO UPDATE SET category=excluded.category`, pattern, category(body.category)).run();
+      } else {
+        const amount = amountOre ?? -1;
+        if (body.remove === true) await query("DELETE FROM allowance_category_specific_rules WHERE owner=? AND pattern=? AND direction=? AND amount_ore=?", pattern, direction, amount).run();
+        else await query(`INSERT INTO allowance_category_specific_rules (owner,pattern,direction,amount_ore,category) VALUES (?,?,?,?,?)
+          ON CONFLICT (owner,pattern,direction,amount_ore) DO UPDATE SET category=excluded.category`, pattern, direction, amount, category(body.category)).run();
+      }
       break;
     }
     case "/imports":
