@@ -32,6 +32,12 @@ button:disabled { opacity: .5; cursor: default; }
 .btn-primary { background: var(--accent); color: light-dark(#fff, #10243d); border-color: var(--accent); font-weight: 600; }
 .btn-secondary { color: var(--accent); }
 .transaction-list { display: grid; gap: 1px; margin: 12px 0; }
+.transaction-import-feedback { display: grid; gap: 6px; margin: 10px 0 14px; }
+.transaction-last-import { margin: 0; color: var(--muted); font-size: .85rem; }
+.transaction-import-notice { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-size: .85rem; font-weight: 600; }
+.transaction-import-notice[data-tone="success"] { background: light-dark(#eaf7ed, #18372a); border-color: light-dark(#a9d8b7, #477b5c); color: light-dark(#175b32, #a0e0b3); }
+.transaction-import-notice[data-tone="error"] { background: light-dark(#fceeee, #432931); border-color: light-dark(#e8b6b6, #885253); color: light-dark(#982929, #ffb8b8); }
+.transaction-import-notice[hidden] { display: none; }
 .transaction-row { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1.5fr) auto minmax(130px,1fr) auto; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .transaction-row small { display: block; }
 .transaction-amount { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }

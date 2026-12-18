@@ -358,9 +358,10 @@ async function importTransactions(db, query, body) {
   if (!account) return reply({ error: "Account not found." }, 404);
 
   const id = crypto.randomUUID();
+  const importedAt = new Date().toISOString();
   const [, , result] = await db.batch([
     query(`INSERT INTO allowance_imports (owner, account_id, id, imported_at, submitted)
-      VALUES (?, ?, ?, ?, ?)`, accountId, id, new Date().toISOString(), transactions.length),
+      VALUES (?, ?, ?, ?, ?)`, accountId, id, importedAt, transactions.length),
     query(`INSERT INTO allowance_transactions
         (owner, account_id, import_id, source_id, booked_on, description, search_text, amount_ore)
       SELECT ?, ?, ?, json_extract(value, '$[0]'), json_extract(value, '$[1]'),
@@ -371,5 +372,5 @@ async function importTransactions(db, query, body) {
         WHERE t.owner = i.owner AND t.account_id = i.account_id AND t.import_id = i.id)
       WHERE i.owner = ? AND i.account_id = ? AND i.id = ? RETURNING inserted`, accountId, id),
   ]);
-  return reply({ imported: result.results[0].inserted, submitted: transactions.length }, 201);
+  return reply({ imported: result.results[0].inserted, submitted: transactions.length, importedAt, accountId }, 201);
 }

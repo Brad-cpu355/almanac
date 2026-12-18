@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Transactions · Personal allowance</title>
   <link rel="stylesheet" href="/transactions.css">
-  <script type="module" src="/lotta-transactions.js"></script>
+  <script type="module" src="/lotta-transactions.js?v=2"></script>
 </head>
 <body>
   <main id="page-transactions">
@@ -21,6 +21,10 @@
           <label>CSV or JSON file<input name="file" type="file" accept=".csv,.tsv,.json,text/csv,text/tab-separated-values,application/json" required></label>
           <button type="submit" class="btn-primary">Import transactions</button>
         </form>
+        <div class="transaction-import-feedback">
+          <p id="transaction-import-notice" class="transaction-import-notice" role="status" aria-live="polite" hidden></p>
+          <p id="transaction-last-import" class="transaction-last-import">Loading last import…</p>
+        </div>
         <p class="simple-banner">Previously imported entries are retained and duplicate rows are skipped.</p>
         <details><summary>Manage bank accounts</summary>
           <form id="transaction-account" class="transaction-fields">

@@ -7,6 +7,20 @@ const categories = {
 const currency = new Intl.NumberFormat('sv-SE', { style: 'currency', currency: 'SEK' });
 const money = ore => currency.format(ore / 100);
 const pageSize = 200;
+const importDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Stockholm' });
+
+export function importConfirmation({ imported, submitted }) {
+  const skipped = submitted - imported;
+  if (imported === 0) return `Import complete. ${submitted === 1 ? 'The transaction was' : `All ${submitted} transactions were`} already recorded. No new transactions.`;
+  const added = `${imported} new transaction${imported === 1 ? '' : 's'} imported.`;
+  return `Import complete. ${added}${skipped ? ` ${skipped} already recorded and skipped.` : ''}`;
+}
+
+export function lastImportText(entry, accountName) {
+  if (!entry || !Number.isFinite(Date.parse(entry.importedAt))) return 'Last import: No imports yet.';
+  const skipped = entry.submitted - entry.inserted;
+  return `Last import: ${importDate.format(new Date(entry.importedAt))} (Stockholm time)${accountName ? ` · ${accountName}` : ''} · ${entry.inserted} new${skipped ? `, ${skipped} skipped` : ''}`;
+}
 
 export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
   const find = id => document.getElementById(id);
@@ -17,6 +31,8 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
   const filter = find('transaction-filter');
   const search = find('transaction-search');
   const formImport = find('transaction-import');
+  const importNotice = find('transaction-import-notice');
+  const lastImport = find('transaction-last-import');
   const formAccount = find('transaction-account');
   const formRule = find('transaction-rule');
   let active = false, identity, data, offset = 0, generation = 0, busy = false, selectedKey;
@@ -44,6 +60,20 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
     for (const id of ['transaction-summary','transaction-list','transaction-rules','transaction-legacy-rules','transaction-imports']) find(id).replaceChildren();
     for (const form of [formImport, formAccount, formRule]) form.reset();
     formImport.elements.accountId.replaceChildren();
+    importNotice.hidden = true;
+    importNotice.textContent = '';
+    lastImport.textContent = '';
+  }
+
+  function showImportNotice(message, tone) {
+    importNotice.textContent = message;
+    importNotice.dataset.tone = tone;
+    importNotice.hidden = false;
+  }
+
+  function renderLatestImport(entry = data?.imports?.[0]) {
+    const accountName = data?.accounts?.find(account => account.id === entry?.accountId)?.name;
+    lastImport.textContent = lastImportText(entry, accountName);
   }
 
   function updatePeriods(key) {
@@ -143,6 +173,7 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
     renderRules('transaction-rules', data.categoryRules || [], '/category-rules');
     renderRules('transaction-legacy-rules', data.rules || [], '/rules');
     const names = new Map(data.accounts.map(account => [account.id, account.name]));
+    renderLatestImport();
     find('transaction-imports').replaceChildren(...data.imports.map(entry => element('p',
       `${new Date(entry.importedAt).toLocaleString()} · ${names.get(entry.accountId) || 'Account'} · ${entry.inserted} of ${entry.submitted} imported`, 'simple-banner')));
     privatePanel.hidden = false;
@@ -177,23 +208,34 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
     if (busy || !identity || !active) return;
     busy = true;
     const revision = ++generation;
-    status.textContent = 'Saving…';
+    const importing = route === '/imports';
+    status.textContent = importing ? '' : 'Saving…';
+    if (importing) showImportNotice('Importing and checking for duplicates…', 'progress');
     privatePanel.querySelectorAll('button,select').forEach(control => { control.disabled = true; });
     try {
       const payload = typeof body === 'function' ? await body() : body;
       if (revision !== generation || !active) return;
       const result = await api(route, payload);
       if (revision !== generation || !active) return;
-      if (route === '/imports') { formImport.elements.file.value = ''; offset = 0; }
+      if (importing) {
+        formImport.elements.file.value = '';
+        offset = 0;
+        showImportNotice(importConfirmation(result), 'success');
+        if (result.importedAt) renderLatestImport({ importedAt: result.importedAt, accountId: result.accountId || payload.accountId, inserted: result.imported, submitted: result.submitted });
+      }
       if (route === '/accounts') formAccount.reset();
       if (route === '/category-rules') formRule.reset();
-      const message = result.submitted === undefined ? 'Saved.' : `${result.imported} of ${result.submitted} imported.`;
-      await onChanged(selectedKey);
+      let message = importing ? '' : 'Saved.';
+      try { await onChanged(selectedKey); } catch {
+        message = 'Saved. Budget totals will refresh automatically.';
+      }
       if (revision === generation) await refresh(message);
     } catch (error) {
       if (revision !== generation) return;
       if (error.session) clearPrivate();
-      await refresh(error.message || 'Could not save.');
+      const message = error.message || 'Could not save.';
+      if (importing && !error.session) showImportNotice(message, 'error');
+      await refresh(importing && !error.session ? '' : message);
     } finally {
       busy = false;
       if (active && data) {
