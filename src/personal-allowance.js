@@ -45,6 +45,12 @@ function category(value) {
   return value;
 }
 
+function sharedCategory(value, owner) {
+  const allowed = owner === "joint" ? ["groceries","restaurants","fuel","other","one-off","excluded"] : ["planned","excluded"];
+  if (allowed.includes(value) || (typeof value === "string" && /^bill:[\w.-]{1,100}$/.test(value))) return value;
+  throw new InputError("Choose a valid account budget category.");
+}
+
 async function allowanceOwner(request, env, audience) {
   const brad = env.ALLOWANCE_BRAD_EMAIL?.trim().toLowerCase();
   const lotta = env.ALLOWANCE_LOTTA_EMAIL?.trim().toLowerCase();
@@ -109,8 +115,13 @@ const allowanceRows = `
   WITH viewer(owner, cycle_start, cycle_end) AS (VALUES (?, ?, ?)),
   matched AS (
     SELECT t.*, (t.booked_on BETWEEN viewer.cycle_start AND viewer.cycle_end) AS in_cycle,
-      (SELECT c.category FROM allowance_transaction_categories c WHERE c.owner=t.owner AND c.account_id=t.account_id AND c.source_id=t.source_id) AS manual_category,
-      COALESCE((SELECT r.category FROM allowance_category_specific_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
+      COALESCE((SELECT c.category FROM shared_transaction_categories c WHERE c.owner=t.owner AND c.account_id=t.account_id AND c.source_id=t.source_id),
+        (SELECT c.category FROM allowance_transaction_categories c WHERE c.owner=t.owner AND c.account_id=t.account_id AND c.source_id=t.source_id)) AS manual_category,
+      COALESCE((SELECT r.category FROM shared_category_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
+        AND ((r.direction='debit' AND t.amount_ore<0) OR (r.direction='credit' AND t.amount_ore>0))
+        AND (r.amount_ore=-1 OR r.amount_ore=abs(t.amount_ore))
+        ORDER BY (r.amount_ore>0) DESC, length(r.pattern) DESC, r.pattern ASC LIMIT 1),
+        (SELECT r.category FROM allowance_category_specific_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
         AND ((r.direction='debit' AND t.amount_ore<0) OR (r.direction='credit' AND t.amount_ore>0))
         AND (r.amount_ore=-1 OR r.amount_ore=abs(t.amount_ore))
         ORDER BY (r.amount_ore>0) DESC, length(r.pattern) DESC, r.pattern ASC LIMIT 1),
@@ -122,12 +133,12 @@ const allowanceRows = `
     FROM allowance_transactions t JOIN viewer ON t.owner = viewer.owner
     WHERE t.removed = 0
   ), classified AS (
-    SELECT *, COALESCE(manual_category, rule_category, CASE WHEN amount_ore<0 AND COALESCE(legacy_include,1)=1 THEN 'allowance' ELSE 'excluded' END) AS budget_category,
+    SELECT *, COALESCE(manual_category, rule_category, CASE WHEN amount_ore<0 AND owner IN ('joint','loan') THEN 'unallocated' WHEN amount_ore<0 AND COALESCE(legacy_include,1)=1 THEN 'allowance' ELSE 'excluded' END) AS budget_category,
       CASE WHEN manual_category IS NOT NULL THEN 'manual' WHEN rule_category IS NOT NULL THEN 'rule'
         WHEN legacy_include IS NOT NULL AND amount_ore<0 THEN 'allowance-rule' ELSE 'default' END AS category_source
     FROM matched
   ), transactions AS (
-    SELECT *, (in_cycle AND budget_category='allowance') AS counted FROM classified
+    SELECT *, (in_cycle AND (budget_category='allowance' OR (owner IN ('joint','loan') AND budget_category!='excluded'))) AS counted FROM classified
   )`;
 
 export function allowancePeriod(now = new Date()) {
@@ -196,28 +207,44 @@ export async function bradAllowanceSpending(db, cycleStart) {
 export async function householdSpending(db, cycleStart) {
   const period = periodFromStart(cycleStart);
   if (!period) return null;
-  const owners = ["brad", "lotta"];
+  const owners = ["brad", "lotta", "joint", "loan"];
   const results = await db.batch(owners.map(owner => db.prepare(`${allowanceRows}
     SELECT budget_category AS category, SUM(-amount_ore) AS spentOre,
       SUM(CASE WHEN amount_ore<0 THEN -amount_ore ELSE 0 END) AS grossSpentOre,
-      SUM(CASE WHEN amount_ore>0 THEN amount_ore ELSE 0 END) AS reimbursementsOre, COUNT(*) AS transactionCount
+      SUM(CASE WHEN amount_ore>0 THEN amount_ore ELSE 0 END) AS reimbursementsOre, COUNT(*) AS transactionCount,
+      SUM(CASE WHEN category_source='default' AND amount_ore<0 THEN 1 ELSE 0 END) AS unallocatedCount
     FROM transactions WHERE in_cycle=1 GROUP BY budget_category`).bind(owner, period.cycleStart, period.cycleEnd)));
   const allowances = {};
+  const accounts = {};
+  const bills = { joint: {}, loan: {} };
+  let personalJointSpentOre = 0;
   const categories = Object.fromEntries([...budgetCategories].filter(key => key !== "allowance" && key !== "excluded").map(key => [key, { spentOre: 0, grossSpentOre: 0, reimbursementsOre: 0, transactionCount: 0 }]));
   for (const [index, owner] of owners.entries()) {
     const groups = results[index].results;
+    if (owner === "joint" || owner === "loan") {
+      const record = { spentOre: 0, grossSpentOre: 0, reimbursementsOre: 0, transactionCount: 0, unallocatedCount: 0 };
+      for (const row of groups) {
+        if (row.category === "excluded") continue;
+        for (const key of ["spentOre","grossSpentOre","reimbursementsOre","transactionCount","unallocatedCount"]) record[key] += row[key];
+        if (row.category.startsWith("bill:")) bills[owner][row.category] = { spentOre: row.spentOre, grossSpentOre: row.grossSpentOre, reimbursementsOre: row.reimbursementsOre, transactionCount: row.transactionCount };
+      }
+      const lastImport = await db.prepare("SELECT MAX(imported_at) AS importedAt FROM allowance_imports WHERE owner=?").bind(owner).first();
+      accounts[owner] = { ...record, lastImport: lastImport?.importedAt ?? null };
+    } else {
     const allowance = groups.find(row => row.category === "allowance");
     allowances[owner] = { spentOre: allowance?.spentOre ?? 0, grossSpentOre: allowance?.grossSpentOre ?? 0, reimbursementsOre: allowance?.reimbursementsOre ?? 0,
       transactionCount: groups.reduce((sum, row) => sum + row.transactionCount, 0) };
+      personalJointSpentOre += groups.filter(row => ["groceries","restaurants","fuel"].includes(row.category)).reduce((sum,row) => sum + row.spentOre, 0);
+    }
     for (const row of groups) {
-      if (!Object.hasOwn(categories, row.category)) continue;
+      if (owner === "loan" || !Object.hasOwn(categories, row.category)) continue;
       categories[row.category].spentOre += row.spentOre;
       categories[row.category].grossSpentOre += row.grossSpentOre;
       categories[row.category].reimbursementsOre += row.reimbursementsOre;
       categories[row.category].transactionCount += row.transactionCount;
     }
   }
-  return { cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, allowances, categories };
+  return { cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, allowances, categories, accounts, bills, personalJointSpentOre };
 }
 
 // The planner forwards the signed assertion over its private service binding.
@@ -239,7 +266,7 @@ export async function handleLottaTransactions(request, env, url) {
   if (auth.status) return reply({ error: "Sign in with your allowance account." }, auth.status);
   if (auth.owner !== "lotta") return reply({ error: "Transactions are unavailable for this login." }, 403);
   const input = { method: request.method, route: url.pathname.slice("/api/transactions".length),
-    cycleStart: url.searchParams.get("cycleStart"), offset: url.searchParams.get("offset"), all: url.searchParams.get("all") === "1" };
+    cycleStart: url.searchParams.get("cycleStart"), scope: url.searchParams.get("scope"), offset: url.searchParams.get("offset"), all: url.searchParams.get("all") === "1" };
   if (request.method === "POST") {
     if (request.headers.get("Origin") !== url.origin || request.headers.get("Content-Type")?.split(";", 1)[0].trim() !== "application/json") {
       return reply({ error: "Expected a same-origin JSON request." }, 403);
@@ -251,27 +278,40 @@ export async function handleLottaTransactions(request, env, url) {
   } else if (request.method !== "GET" || input.route) return reply({ error: "Method not allowed." }, 405);
   const result = await executeTransactionRequest(env, input, "lotta");
   if (result.status === 200 && result.data.summary) {
-    result.data.summary = await withPlannerBudget(result.data.summary, env, "lotta", true);
+    if (["joint","loan"].includes(input.scope)) {
+      try {
+        const accountBudget = await env.BUDGET_BILLS.accountBudget(input.scope, result.data.summary.cycleStart);
+        if (accountBudget) {
+          result.data.accountBudget = accountBudget;
+          result.data.summary = { ...result.data.summary, monthlyOre: accountBudget.budgetOre, budgetSource: "planner" };
+        }
+      } catch { /* The ledger is still available while budget service is offline. */ }
+    } else result.data.summary = await withPlannerBudget(result.data.summary, env, "lotta", true);
   }
   return reply(result.data, result.status);
 }
 
-async function executeTransactionRequest(env, input, owner) {
+async function executeTransactionRequest(env, input, viewer) {
   const fail = (status, error) => ({ status, data: { error } });
+  const scope = input.scope || "personal";
+  if (!["personal","joint","loan"].includes(scope)) return fail(400, "Invalid transaction account.");
+  const owner = scope === "personal" ? viewer : scope;
+  const shared = scope !== "personal";
   const query = (sql, ...args) => env.DB.prepare(sql).bind(owner, ...args);
   try {
     if (input.method === "GET") {
       const offset = Number(input.offset ?? 0);
       const period = input.cycleStart ? periodFromStart(input.cycleStart) : allowancePeriod();
       if (!Number.isSafeInteger(offset) || offset < 0 || !period) throw new InputError("Invalid transaction period or page.");
-      return { status: 200, data: { identity: owner, ...await listData(env.DB, query, offset, input.all === true, period, true) } };
+      return { status: 200, data: { identity: viewer, scope, ...await listData(env.DB, query, offset, input.all === true, period, true) } };
     }
     if (input.method !== "POST") return fail(405, "Method not allowed.");
-    if (input.identity !== owner) return fail(409, "Reload your transactions before saving.");
+    if (input.identity !== viewer) return fail(409, "Reload your transactions before saving.");
     const routes = new Set(["/accounts", "/imports", "/transactions/category", "/transactions/remove", "/category-rules", "/rules"]);
     if (!routes.has(input.route)) return fail(404, "Unknown transaction route.");
     if (!input.body || typeof input.body !== "object" || Array.isArray(input.body)) throw new InputError("Invalid request.");
-    const response = await mutate(env.DB, query, input.route, input.body);
+    if (shared && ["/accounts","/rules"].includes(input.route)) return fail(400, "Choose an existing shared account.");
+    const response = await mutate(env.DB, query, input.route, input.body, shared ? owner : null);
     return { status: response.status, data: await response.json() };
   } catch (error) {
     if (error instanceof InputError) return fail(400, error.message);
@@ -298,13 +338,14 @@ async function listData(db, query, offset, all, period = allowancePeriod(), plan
     query(`WITH viewer(owner) AS (VALUES (?))
       SELECT pattern, category, 'debit' AS direction, NULL AS amountOre FROM allowance_category_rules JOIN viewer USING(owner)
       UNION ALL SELECT pattern, category, direction, NULLIF(amount_ore,-1) AS amountOre FROM allowance_category_specific_rules JOIN viewer USING(owner)
+      UNION ALL SELECT pattern, category, direction, NULLIF(amount_ore,-1) AS amountOre FROM shared_category_rules JOIN viewer USING(owner)
       ORDER BY pattern,direction,amountOre`),
   ]);
   return { summary: balance(period, current.results[0]), accounts: accounts.results,
     rules: rules.results, transactions: transactions.results, imports: imports.results, ...(planner ? { categoryRules: categoryRules.results } : {}) };
 }
 
-async function mutate(db, query, route, body) {
+async function mutate(db, query, route, body, shared = null) {
   switch (route) {
     case "/accounts":
       await query("INSERT INTO allowance_accounts (owner, id, name) VALUES (?, ?, ?)",
@@ -337,9 +378,10 @@ async function mutate(db, query, route, body) {
       if (!await query("SELECT 1 FROM allowance_transactions WHERE owner=? AND account_id=? AND source_id=? AND removed=0", accountId, sourceId).first()) {
         return reply({ error: "Transaction not found." }, 404);
       }
-      if (body.category === null) await query("DELETE FROM allowance_transaction_categories WHERE owner=? AND account_id=? AND source_id=?", accountId, sourceId).run();
-      else await query(`INSERT INTO allowance_transaction_categories (owner,account_id,source_id,category) VALUES (?,?,?,?)
-        ON CONFLICT (owner,account_id,source_id) DO UPDATE SET category=excluded.category`, accountId, sourceId, category(body.category)).run();
+      const table = shared ? "shared_transaction_categories" : "allowance_transaction_categories";
+      if (body.category === null) await query(`DELETE FROM ${table} WHERE owner=? AND account_id=? AND source_id=?`, accountId, sourceId).run();
+      else await query(`INSERT INTO ${table} (owner,account_id,source_id,category) VALUES (?,?,?,?)
+        ON CONFLICT (owner,account_id,source_id) DO UPDATE SET category=excluded.category`, accountId, sourceId, shared ? sharedCategory(body.category, shared) : category(body.category)).run();
       break;
     }
     case "/category-rules": {
@@ -347,7 +389,12 @@ async function mutate(db, query, route, body) {
       const direction = body.direction ?? "debit";
       if (direction !== "debit" && direction !== "credit") throw new InputError("Choose a purchase or credit rule.");
       const amountOre = body.amountOre == null ? null : money(body.amountOre, 1);
-      if (direction === "debit" && amountOre === null) {
+      if (shared) {
+        const amount = amountOre ?? -1;
+        if (body.remove === true) await query("DELETE FROM shared_category_rules WHERE owner=? AND pattern=? AND direction=? AND amount_ore=?", pattern, direction, amount).run();
+        else await query(`INSERT INTO shared_category_rules (owner,pattern,direction,amount_ore,category) VALUES (?,?,?,?,?)
+          ON CONFLICT (owner,pattern,direction,amount_ore) DO UPDATE SET category=excluded.category`, pattern, direction, amount, sharedCategory(body.category, shared)).run();
+      } else if (direction === "debit" && amountOre === null) {
         if (body.remove === true) await query("DELETE FROM allowance_category_rules WHERE owner=? AND pattern=?", pattern).run();
         else await query(`INSERT INTO allowance_category_rules (owner,pattern,category) VALUES (?,?,?)
           ON CONFLICT (owner,pattern) DO UPDATE SET category=excluded.category`, pattern, category(body.category)).run();

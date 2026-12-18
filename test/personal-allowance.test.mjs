@@ -429,3 +429,37 @@ test("exact purchase and explicit credit rules apply independently for both owne
   assert.equal((await byId("brad", "son")).budgetCategory, "excluded");
   assert.equal((await call("brad", "/category-rules", { ...snusRule, amountOre: -3700 })).status, 400);
 });
+
+test("Joint and Loan imports are shared and deduplicated without exposing either personal ledger", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ keys: [jwk] }));
+  const db = database(), period = allowancePeriod();
+  const env = { DB: db, VAULT_ACCESS_ISSUER: issuer, PLANNER_ACCESS_AUDIENCE: "planner", PLANNER_TRANSACTIONS: "true",
+    ALLOWANCE_BRAD_EMAIL: "brad@example.test", ALLOWANCE_LOTTA_EMAIL: "lotta@example.test" };
+  const assertions = Object.fromEntries(await Promise.all(["brad", "lotta"].map(async owner => [owner, await token(owner + "@example.test", { aud: ["planner"] })])));
+  const call = (owner, scope, route, body) => plannerTransactions(env, { assertion: assertions[owner], identity: owner, scope, route,
+    method: body === undefined ? "GET" : "POST", cycleStart: period.cycleStart, body });
+  const row = (sourceId, amountOre, description) => ({ sourceId, bookedOn: period.cycleStart, description, amountOre });
+  const transactions = [row("food", -10000, "ICA"), row("refund", 1000, "ICA refund"), row("transfer", 100000, "Transfer")];
+  assert.equal((await call("brad","joint","/imports",{ accountId:"joint", transactions })).data.imported,3);
+  assert.equal((await call("lotta","joint","/imports",{ accountId:"joint", transactions })).data.imported,0);
+  const joint = (await call("lotta","joint")).data;
+  assert.equal(joint.identity,"lotta");
+  assert.equal(joint.summary.spentOre,10000);
+  assert.equal(joint.transactions.length,3);
+  assert.equal((await call("lotta","personal")).data.transactions.length,0);
+  assert.equal((await call("lotta","brad")).status,400);
+  assert.equal((await call("lotta","loan","/imports",{ accountId:"joint",transactions })).status,404);
+  await call("lotta","joint","/category-rules",{pattern:"ICA",category:"groceries"});
+  await call("brad","joint","/category-rules",{pattern:"ICA refund",category:"groceries",direction:"credit",amountOre:1000});
+  await call("lotta","loan","/imports",{accountId:"loan",transactions:[row("mortgage",-350000,"Mortgage")]});
+  await call("brad","loan","/transactions/category",{accountId:"loan",sourceId:"mortgage",category:"bill:123"});
+  const result = await householdSpending(db,period.cycleStart);
+  assert.equal(result.accounts.joint.spentOre,9000);
+  assert.equal(result.accounts.joint.unallocatedCount,0);
+  assert.ok(result.accounts.joint.lastImport);
+  assert.equal(result.categories.groceries.spentOre,9000);
+  assert.equal(result.accounts.loan.spentOre,350000);
+  assert.equal(result.bills.loan["bill:123"].spentOre,350000);
+  assert.equal(result.allowances.brad.spentOre,0);
+  assert.equal(result.allowances.lotta.spentOre,0);
+});

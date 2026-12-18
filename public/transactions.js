@@ -36,12 +36,7 @@ export function ruleAmountOre(value) {
   return ore;
 }
 
-function categoryName(category, credit = false) {
-  const name = categories[category] || 'Personal allowance';
-  return credit && category !== 'excluded' ? 'Reimburse · ' + name : name;
-}
-
-export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
+export function createTransactionPage({ periods, allowanceBudget, accountBudget, onChanged }) {
   const find = id => document.getElementById(id);
   const privatePanel = find('transactions-private');
   const status = find('transaction-status');
@@ -54,7 +49,28 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
   const lastImport = find('transaction-last-import');
   const formAccount = find('transaction-account');
   const formRule = find('transaction-rule');
+  const scopePicker = find('transaction-scope');
+  let scope = 'personal';
+  let scopeCategories = categories;
   let active = false, identity, data, offset = 0, generation = 0, busy = false, selectedKey;
+
+  function categoryName(category, credit = false) {
+    const name = scopeCategories[category] || (category === 'unallocated' ? 'Unallocated' : 'Previously allocated budget');
+    return credit && category !== 'excluded' ? 'Reimburse · ' + name : name;
+  }
+
+  function updateScopeCategories() {
+    const budget = scope === 'personal' ? null : accountBudget?.(scope, selectedKey) || data?.accountBudget;
+    scopeCategories = scope === 'personal' ? categories : scope === 'joint'
+      ? { groceries: categories.groceries, restaurants: categories.restaurants, fuel: categories.fuel, 'one-off': 'One-off costs', other: 'Other joint spending', excluded: categories.excluded }
+      : { planned: 'Planned bills / savings', excluded: categories.excluded };
+    if (budget) for (const item of budget.items || []) scopeCategories[item.category] = item.name;
+    const previous = filter.value;
+    options(filter, 'All categories');
+    filter.append(new Option('Unallocated', 'unallocated'));
+    filter.value = previous === 'unallocated' || Object.hasOwn(scopeCategories, previous) ? previous : '';
+    updateRuleCategories();
+  }
 
   function element(tag, value, className) {
     const node = document.createElement(tag);
@@ -64,13 +80,13 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
   }
 
   function options(select, initial, credit = false) {
-    const values = Object.keys(categories).map(value => new Option(categoryName(value, credit), value));
+    const values = Object.keys(scopeCategories).map(value => new Option(categoryName(value, credit), value));
     select.replaceChildren(...(initial ? [new Option(initial, '')] : []), ...values);
   }
 
-  function updateRuleCategories(selected = formRule.elements.direction.value === 'credit' ? 'excluded' : 'allowance') {
+  function updateRuleCategories(selected = formRule.elements.direction.value === 'credit' ? 'excluded' : Object.keys(scopeCategories)[0]) {
     options(formRule.elements.category, null, formRule.elements.direction.value === 'credit');
-    formRule.elements.category.value = selected;
+    formRule.elements.category.value = Object.hasOwn(scopeCategories, selected) ? selected : Object.keys(scopeCategories)[0];
   }
 
   options(filter, 'All categories');
@@ -114,7 +130,8 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
 
   async function api(route = '', body) {
     const period = selectedPeriod();
-    const suffix = body === undefined ? `?cycleStart=${encodeURIComponent(period.cycleStart)}&offset=${offset}&all=${Number(allDates.checked)}` : '';
+    const parameters = body === undefined ? `?cycleStart=${encodeURIComponent(period.cycleStart)}&offset=${offset}&all=${Number(allDates.checked)}` : '';
+    const suffix = scope === 'personal' ? parameters : parameters + (parameters ? '&' : '?') + 'scope=' + scope;
     const response = await fetch('/api/transactions' + route + suffix, {
       method: body === undefined ? 'GET' : 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
       ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json', 'X-Transaction-Identity': identity }, body: JSON.stringify(body) }),
@@ -130,11 +147,12 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
   }
 
   function renderSummary() {
-    const budget = allowanceBudget(identity, selectedKey, data.summary);
+    const budget = scope === 'personal' ? allowanceBudget(identity, selectedKey, data.summary) : (accountBudget?.(scope, selectedKey) || data.accountBudget)?.budgetOre;
+    const label = scope === 'personal' ? 'allowance' : 'account';
     const metrics = Number.isSafeInteger(data.summary.grossSpentOre) && Number.isSafeInteger(data.summary.reimbursementsOre) ? [
-      ['Gross allowance spending', money(data.summary.grossSpentOre)], ['Refunds & reimbursements', money(data.summary.reimbursementsOre)], ['Net allowance spending', money(data.summary.spentOre)],
-    ] : [['Net allowance spending', money(data.summary.spentOre)]];
-    if (budget != null) metrics.push(['Allowance budget', money(budget)], ['Allowance remaining', money(budget - data.summary.spentOre)]);
+      [`Gross ${label} spending`, money(data.summary.grossSpentOre)], ['Refunds & reimbursements', money(data.summary.reimbursementsOre)], [`Net ${label} spending`, money(data.summary.spentOre)],
+    ] : [[`Net ${label} spending`, money(data.summary.spentOre)]];
+    if (budget != null) metrics.push([scope === 'personal' ? 'Allowance budget' : 'Payday funding', money(budget)], ['Budget remaining', money(budget - data.summary.spentOre)]);
     find('transaction-summary').replaceChildren(...metrics.map(([label, amount]) => {
       const card = element('div', undefined, 'metric');
       card.append(element('div', label, 'metric-label'), element('div', amount, 'metric-value'));
@@ -147,7 +165,7 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
     const names = new Map(data.accounts.map(account => [account.id, account.name]));
     const query = search.value.trim().toLowerCase();
     const unallocatedCount = data.transactions.filter(isUnallocated).length;
-    find('transaction-unallocated-count').textContent = unallocatedCount ? `${unallocatedCount} unallocated transaction${unallocatedCount === 1 ? '' : 's'} on this page. Default purchases count toward allowance. Default credits are excluded.` : 'No unallocated transactions on this page.';
+    find('transaction-unallocated-count').textContent = unallocatedCount ? `${unallocatedCount} unallocated transaction${unallocatedCount === 1 ? '' : 's'} on this page. Default purchases count toward ${scope === 'personal' ? 'allowance' : 'this account'}. Default credits are excluded.` : 'No unallocated transactions on this page.';
     const rows = data.transactions.filter(row => (!filter.value || (filter.value === 'unallocated' ? isUnallocated(row) : row.budgetCategory === filter.value)) &&
       (!query || `${row.description} ${names.get(row.accountId) || ''}`.toLowerCase().includes(query)));
     const entries = rows.map(row => {
@@ -208,7 +226,11 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
   }
 
   function render() {
-    find('transaction-identity').textContent = identity === 'brad' ? 'Brad’s transactions' : 'Lotta’s transactions';
+    find('transaction-identity').textContent = scope === 'personal' ? (identity === 'brad' ? 'Brad’s transactions' : 'Lotta’s transactions') : (scope === 'joint' ? 'Joint account transactions' : 'Loan account transactions');
+    formAccount.hidden = scope !== 'personal';
+    const accountDetails = formAccount.closest?.('details');
+    if (accountDetails) accountDetails.hidden = scope !== 'personal';
+    updateScopeCategories();
     const accountSelect = formImport.elements.accountId;
     const previous = accountSelect.value;
     accountSelect.replaceChildren(...data.accounts.map(account => new Option(account.name, account.id)));
@@ -315,6 +337,19 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
     });
   });
   periodPicker.addEventListener('change', () => { selectedKey = Number(periodPicker.value); offset = 0; refresh(); });
+  scopePicker?.addEventListener('change', () => {
+    if (busy) { scopePicker.value = scope; return; }
+    generation++;
+    clearPrivate();
+    scope = scopePicker.value;
+    offset = 0;
+    allDates.checked = false;
+    filter.value = '';
+    search.value = '';
+    updateScopeCategories();
+    status.textContent = 'Loading transactions…';
+    refresh();
+  });
   allDates.addEventListener('change', () => { offset = 0; refresh(); });
   search.addEventListener('input', renderRows);
   filter.addEventListener('change', renderRows);
@@ -329,13 +364,16 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
   window.addEventListener('pageshow', () => { if (active) refresh(); });
 
   return {
-    open(key) {
+    open(key, requestedScope = 'personal') {
       active = true;
+      scope = requestedScope;
+      if (scopePicker) scopePicker.value = scope;
       offset = 0;
       allDates.checked = false;
       filter.value = '';
       search.value = '';
       updatePeriods(key);
+      updateScopeCategories();
       status.textContent = 'Loading transactions…';
       refresh();
     },

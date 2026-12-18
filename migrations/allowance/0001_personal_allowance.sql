@@ -74,3 +74,23 @@ CREATE TABLE IF NOT EXISTS allowance_category_specific_rules (
   category TEXT NOT NULL CHECK (category IN ('allowance','groceries','restaurants','fuel','work-travel','excluded')),
   PRIMARY KEY (owner, pattern, direction, amount_ore)
 );
+
+INSERT OR IGNORE INTO allowance_accounts (owner,id,name) VALUES ('joint','joint','Joint account'), ('loan','loan','Loan account');
+
+CREATE TABLE IF NOT EXISTS shared_transaction_categories (
+  owner TEXT NOT NULL CHECK (owner IN ('joint','loan')),
+  account_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  category TEXT NOT NULL,
+  PRIMARY KEY (owner,account_id,source_id),
+  FOREIGN KEY (owner,account_id,source_id) REFERENCES allowance_transactions (owner,account_id,source_id)
+);
+
+CREATE TABLE IF NOT EXISTS shared_category_rules (
+  owner TEXT NOT NULL CHECK (owner IN ('joint','loan')),
+  pattern TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('debit','credit')),
+  amount_ore INTEGER NOT NULL CHECK (amount_ore=-1 OR amount_ore>0),
+  category TEXT NOT NULL,
+  PRIMARY KEY (owner,pattern,direction,amount_ore)
+);

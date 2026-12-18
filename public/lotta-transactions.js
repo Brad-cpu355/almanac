@@ -1,4 +1,4 @@
-import { createTransactionPage } from './transactions.js?v=4';
+import { createTransactionPage } from './transactions.js?v=5';
 
 const stockholm = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm', year: 'numeric', month: '2-digit', day: '2-digit' });
 const label = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
