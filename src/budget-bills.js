@@ -40,9 +40,9 @@ export async function handleBudgetBills(request, env, ctx) {
       const match = bill.reconciliation;
       if (!match) return true;
       const reconciliation = summaries.get(match.cycleStart);
-      if (reconciliation?.budgets?.[match.account]?.items?.filter(item=>item.category===match.category).length !== 1) return true;
-      const paid = reconciliation.summary?.bills?.[match.account]?.[match.category]?.spentOre;
-      return !Number.isSafeInteger(paid) || paid < Math.round(bill.amount * 100);
+      if (!["joint","loan"].some(owner=>reconciliation?.budgets?.[owner]?.items?.filter(item=>item.category===match.category).length === 1)) return true;
+      const payments = ["joint","loan"].map(owner=>reconciliation.summary?.bills?.[owner]?.[match.category]?.spentOre).filter(Number.isSafeInteger);
+      return !payments.length || payments.reduce((total,amount)=>total+amount,0) < Math.round(bill.amount * 100);
     }).map(({reconciliation,...bill})=>bill);
     return response({ bills: outstanding }, 200);
   } catch {

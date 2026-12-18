@@ -64,8 +64,13 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
     scopeCategories = scope === 'personal' ? categories : scope === 'joint'
       ? { groceries: categories.groceries, restaurants: categories.restaurants, fuel: categories.fuel, 'one-off': 'One-off costs', other: 'Other joint spending', excluded: categories.excluded }
       : { planned: 'Planned payment — needs matching', excluded: categories.excluded };
-    if (budget) for (const item of budget.items || []) scopeCategories[item.category] = item.name +
-      (item.paid && Number.isSafeInteger(item.recordedOre) ? ' · recorded ' + money(item.recordedOre) : '');
+    if (budget) {
+      const items = [...(budget.items || [])].sort((a,b)=>
+        Number(b.account===scope)-Number(a.account===scope) || a.name.localeCompare(b.name));
+      for (const item of items) scopeCategories[item.category] = item.name +
+        (item.account !== scope && item.accountName ? ' · planned from ' + item.accountName : '') +
+        (item.paid && Number.isSafeInteger(item.recordedOre) ? ' · recorded ' + money(item.recordedOre) : Number.isSafeInteger(item.plannedOre) ? ' · ' + money(item.plannedOre) : '');
+    }
     const previous = filter.value;
     options(filter, 'All categories');
     filter.append(new Option('Unallocated', 'unallocated'));

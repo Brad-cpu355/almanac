@@ -564,4 +564,23 @@ test("shared CSV payments reconcile once against each account's saved budget, wi
   const zeroBudget = (await call("joint")).data.transactions.find(row=>row.sourceId==="clothes");
   assert.equal(zeroBudget.reconciliationName,"Clothes");
   assert.equal(zeroBudget.needsReview,undefined);
+  budgets.joint.owner = "joint";
+  budgets.joint.items.push(
+    {category:"bill:amazon",name:"Amazon Prime",plannedOre:6900,paid:true,recordedOre:6900,account:"lotta",accountName:"Lotta personal"},
+    {category:"bill:chatgpt",name:"ChatGPT",plannedOre:24900,paid:true,recordedOre:24900,account:"brad",accountName:"Brad personal"},
+    {category:"bill:dn",name:"DN",plannedOre:24900,paid:true,recordedOre:24900,account:"lotta",accountName:"Lotta personal"},
+  );
+  await call("joint","/imports",{accountId:"joint",transactions:[row("amazon",-6900,"Amazon Prime"),row("apple",-24900,"APPLE.COM/BILL")]});
+  const acrossAccounts = (await call("joint")).data;
+  assert.equal(acrossAccounts.transactions.find(row=>row.sourceId==="amazon").budgetCategory,"unallocated");
+  assert.equal(acrossAccounts.transactions.find(row=>row.sourceId==="amazon").suggestedCategory,"bill:amazon");
+  assert.equal(acrossAccounts.transactions.find(row=>row.sourceId==="apple").suggestedCategory,undefined);
+  await call("joint","/transactions/category",{accountId:"joint",sourceId:"amazon",category:"bill:amazon"});
+  await call("joint","/transactions/category",{accountId:"joint",sourceId:"apple",category:"bill:chatgpt"});
+  const crossTotals = await householdSpending(db,period.cycleStart,budgets);
+  assert.equal(crossTotals.bills.joint["bill:amazon"].spentOre,6900);
+  assert.equal(crossTotals.bills.joint["bill:chatgpt"].spentOre,24900);
+  env.BUDGET_BILLS.unpaidBills = async () => [{name:"Amazon Prime",amount:69,reconciliation:{account:"lotta",category:"bill:amazon",cycleStart:period.cycleStart}}];
+  const crossReminders = await handleBudgetBills(new Request(origin+"/api/budget-bills"),env,{access:{getIdentity:async()=>({email:"brad@example.test"})}});
+  assert.deepEqual((await crossReminders.json()).bills,[]);
 });

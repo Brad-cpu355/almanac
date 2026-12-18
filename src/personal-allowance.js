@@ -170,7 +170,8 @@ export function reconcileSharedRows(rows, budget) {
   const available = unique.filter(item => !claimed.has(item.category));
   const open = rows.filter(row => row.amountOre < 0 && row.categorySource === "default");
   const amountMatches = (row,item) => -row.amountOre === (item.paid && Number.isSafeInteger(item.recordedOre) ? item.recordedOre : item.plannedOre);
-  const matches = new Map(open.map(row => [row, available.filter(item => amountMatches(row,item) && merchantMatches(row.description,item.name))]));
+  const sameAccount = item => !budget?.owner || item.account == null || item.account === budget.owner;
+  const matches = new Map(open.map(row => [row, available.filter(item => sameAccount(item) && amountMatches(row,item) && merchantMatches(row.description,item.name))]));
   const competing = new Map();
   for (const items of matches.values()) for (const item of items) competing.set(item.category,(competing.get(item.category) || 0) + 1);
   const resolved = new Map();
@@ -188,7 +189,9 @@ export function reconcileSharedRows(rows, budget) {
       if (!item && budget) return { ...row, needsReview:true };
     }
     if (!matches.has(row)) return row;
-    const suggestions = available.filter(item => !claimed.has(item.category) && (amountMatches(row,item) || merchantMatches(row.description,item.name)));
+    const remaining = available.filter(item => !claimed.has(item.category));
+    const strong = remaining.filter(item => amountMatches(row,item) && merchantMatches(row.description,item.name));
+    const suggestions = strong.length ? strong : remaining.filter(item => amountMatches(row,item) || merchantMatches(row.description,item.name));
     if (suggestions.length !== 1) return row;
     const item = suggestions[0];
     return { ...row, suggestedCategory:item.category, suggestedName:item.name, suggestedRecordedPayment:!!item.paid };
