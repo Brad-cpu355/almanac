@@ -1,4 +1,5 @@
 import { verifiedAccessEmail } from "./budget-access.js";
+import { allowancePeriod, householdSpending } from "./personal-allowance.js";
 
 function response(data, status) {
   return Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -24,7 +25,26 @@ export async function handleBudgetBills(request, env, ctx) {
     return response({ error: "Bills are only available to the planner owner." }, 404);
 
   try {
-    return response({ bills: await env.BUDGET_BILLS.unpaidBills() }, 200);
+    const bills = await env.BUDGET_BILLS.unpaidBills();
+    const current = allowancePeriod().cycleStart;
+    const cycles = [...new Set(bills.map(bill=>bill.reconciliation?.cycleStart).filter(cycle=>cycle && cycle<=current))];
+    const summaries = new Map(await Promise.all(cycles.map(async cycle => {
+      try {
+        const budgets = Object.fromEntries(await Promise.all(["joint","loan"].map(async owner=>[owner,await env.BUDGET_BILLS.accountBudget(owner,cycle)])));
+        return [cycle,{budgets,summary:await householdSpending(env.DB,cycle,budgets)}];
+      } catch {
+        return [cycle,null];
+      }
+    })));
+    const outstanding = bills.filter(bill => {
+      const match = bill.reconciliation;
+      if (!match) return true;
+      const reconciliation = summaries.get(match.cycleStart);
+      if (reconciliation?.budgets?.[match.account]?.items?.filter(item=>item.category===match.category).length !== 1) return true;
+      const paid = reconciliation.summary?.bills?.[match.account]?.[match.category]?.spentOre;
+      return !Number.isSafeInteger(paid) || paid < Math.round(bill.amount * 100);
+    }).map(({reconciliation,...bill})=>bill);
+    return response({ bills: outstanding }, 200);
   } catch {
     return response({ error: "Bills are temporarily unavailable." }, 503);
   }

@@ -141,6 +141,76 @@ const allowanceRows = `
     SELECT *, (in_cycle AND (budget_category='allowance' OR (owner IN ('joint','loan') AND budget_category!='excluded'))) AS counted FROM classified
   )`;
 
+const sharedCycleRows = `${allowanceRows}
+  SELECT account_id AS accountId, source_id AS sourceId, booked_on AS bookedOn,
+    description, amount_ore AS amountOre, counted, budget_category AS budgetCategory,
+    category_source AS categorySource FROM transactions WHERE in_cycle=1
+  ORDER BY booked_on DESC, account_id, source_id`;
+
+const genericMerchantWords = new Set(["bank","payment","transfer","internet","via","autogiro","bankgiro","plusgiro","betalning","overforing","monthly","account","konto","kort","kop","bill","insurance","savings","brad","lotta"]);
+const merchantWords = value => String(value || "").normalize("NFKD").replace(/\p{M}/gu,"").toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+
+function merchantMatches(description, name) {
+  const merchant = merchantWords(description);
+  const expense = merchantWords(String(name).split("(")[0]);
+  if (!expense.length || !merchant.length) return false;
+  if (expense.join(" ") === merchant.join(" ")) return true;
+  const distinctive = expense.filter(word => word.length >= 3 && !genericMerchantWords.has(word) && !/^\d+$/.test(word));
+  const overlap = distinctive.filter(word => merchant.includes(word)).length;
+  return distinctive.length === 1 ? overlap === 1 : overlap >= Math.max(2,Math.ceil(distinctive.length / 2));
+}
+
+// Automatic matches are one debit to one budget line. Explicit allocations
+// and rules take precedence; ambiguous amounts stay visible for review.
+export function reconcileSharedRows(rows, budget) {
+  const candidates = (budget?.items || []).filter(item =>
+    /^bill:[\w.-]{1,100}$/.test(item.category) && Number.isSafeInteger(item.plannedOre) && item.plannedOre > 0);
+  const unique = candidates.filter(item => candidates.filter(peer => peer.category === item.category).length === 1);
+  const claimed = new Set(rows.filter(row => row.amountOre < 0 && row.budgetCategory.startsWith("bill:")).map(row => row.budgetCategory));
+  const available = unique.filter(item => !claimed.has(item.category));
+  const open = rows.filter(row => row.amountOre < 0 && row.categorySource === "default");
+  const amountMatches = (row,item) => -row.amountOre === (item.paid && Number.isSafeInteger(item.recordedOre) ? item.recordedOre : item.plannedOre);
+  const matches = new Map(open.map(row => [row, available.filter(item => amountMatches(row,item) && merchantMatches(row.description,item.name))]));
+  const competing = new Map();
+  for (const items of matches.values()) for (const item of items) competing.set(item.category,(competing.get(item.category) || 0) + 1);
+  const resolved = new Map();
+  for (const [row,items] of matches) {
+    if (items.length !== 1 || competing.get(items[0].category) !== 1) continue;
+    const item = items[0];
+    claimed.add(item.category);
+    resolved.set(row,{ ...row, budgetCategory:item.category, categorySource:"reconciled", reconciliationName:item.name, recordedPayment:!!item.paid });
+  }
+  return rows.map(row => {
+    if (resolved.has(row)) return resolved.get(row);
+    if (row.amountOre < 0 && row.budgetCategory.startsWith("bill:")) {
+      const item = unique.find(candidate => candidate.category === row.budgetCategory);
+      if (item) return { ...row, reconciliationName:item.name, recordedPayment:!!item.paid };
+      if (budget) return { ...row, needsReview:true };
+    }
+    if (!matches.has(row)) return row;
+    const suggestions = available.filter(item => !claimed.has(item.category) && (amountMatches(row,item) || merchantMatches(row.description,item.name)));
+    if (suggestions.length !== 1) return row;
+    const item = suggestions[0];
+    return { ...row, suggestedCategory:item.category, suggestedName:item.name, suggestedRecordedPayment:!!item.paid };
+  });
+}
+
+function sharedGroups(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const category = row.budgetCategory;
+    if (!groups.has(category)) groups.set(category,{ category, spentOre:0, grossSpentOre:0, reimbursementsOre:0, transactionCount:0, unallocatedCount:0, reconciledCount:0 });
+    const group = groups.get(category);
+    group.spentOre -= row.amountOre;
+    if (row.amountOre < 0) group.grossSpentOre -= row.amountOre;
+    else group.reimbursementsOre += row.amountOre;
+    group.transactionCount++;
+    if (row.amountOre < 0 && (row.categorySource === "default" || row.needsReview)) group.unallocatedCount++;
+    if (row.categorySource === "reconciled" || row.reconciliationName) group.reconciledCount++;
+  }
+  return [...groups.values()];
+}
+
 export function allowancePeriod(now = new Date()) {
   const localDate = stockholm.format(now);
   const [year, month, day] = localDate.split("-").map(Number);
@@ -215,11 +285,11 @@ export async function bradAllowanceSpending(db, cycleStart) {
   return { cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, spentOre: row.spentOre, transactionCount: row.transactionCount };
 }
 
-export async function householdSpending(db, cycleStart) {
+export async function householdSpending(db, cycleStart, accountBudgets = {}) {
   const period = periodFromStart(cycleStart);
   if (!period) return null;
   const owners = ["brad", "lotta", "joint", "loan"];
-  const results = await db.batch(owners.map(owner => db.prepare(`${allowanceRows}
+  const results = await db.batch(owners.map(owner => db.prepare(owner === "joint" || owner === "loan" ? sharedCycleRows : `${allowanceRows}
     SELECT budget_category AS category, SUM(-amount_ore) AS spentOre,
       SUM(CASE WHEN amount_ore<0 THEN -amount_ore ELSE 0 END) AS grossSpentOre,
       SUM(CASE WHEN amount_ore>0 THEN amount_ore ELSE 0 END) AS reimbursementsOre, COUNT(*) AS transactionCount,
@@ -228,16 +298,20 @@ export async function householdSpending(db, cycleStart) {
   const allowances = {};
   const accounts = {};
   const bills = { joint: {}, loan: {} };
+  const sharedCategories = { joint: {}, loan: {} };
   let personalJointSpentOre = 0;
   const categories = Object.fromEntries([...budgetCategories].filter(key => key !== "allowance" && key !== "excluded").map(key => [key, { spentOre: 0, grossSpentOre: 0, reimbursementsOre: 0, transactionCount: 0 }]));
   for (const [index, owner] of owners.entries()) {
-    const groups = results[index].results;
-    if (owner === "joint" || owner === "loan") {
-      const record = { spentOre: 0, grossSpentOre: 0, reimbursementsOre: 0, transactionCount: 0, unallocatedCount: 0 };
+    const shared = owner === "joint" || owner === "loan";
+    const groups = shared ? sharedGroups(reconcileSharedRows(results[index].results, accountBudgets?.[owner])) : results[index].results;
+    if (shared) {
+      const record = { spentOre: 0, grossSpentOre: 0, reimbursementsOre: 0, transactionCount: 0, unallocatedCount: 0, reconciledCount:0 };
       for (const row of groups) {
         if (row.category === "excluded") continue;
-        for (const key of ["spentOre","grossSpentOre","reimbursementsOre","transactionCount","unallocatedCount"]) record[key] += row[key];
-        if (row.category.startsWith("bill:")) bills[owner][row.category] = { spentOre: row.spentOre, grossSpentOre: row.grossSpentOre, reimbursementsOre: row.reimbursementsOre, transactionCount: row.transactionCount };
+        for (const key of ["spentOre","grossSpentOre","reimbursementsOre","transactionCount","unallocatedCount","reconciledCount"]) record[key] += row[key];
+        const aggregate = { spentOre: row.spentOre, grossSpentOre: row.grossSpentOre, reimbursementsOre: row.reimbursementsOre, transactionCount: row.transactionCount };
+        sharedCategories[owner][row.category] = aggregate;
+        if (row.category.startsWith("bill:")) bills[owner][row.category] = aggregate;
       }
       const lastImport = await db.prepare("SELECT MAX(imported_at) AS importedAt FROM allowance_imports WHERE owner=?").bind(owner).first();
       accounts[owner] = { ...record, lastImport: lastImport?.importedAt ?? null };
@@ -255,7 +329,7 @@ export async function householdSpending(db, cycleStart) {
       categories[row.category].transactionCount += row.transactionCount;
     }
   }
-  return { cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, allowances, categories, accounts, bills, personalJointSpentOre };
+  return { cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, allowances, categories, accounts, bills, sharedCategories, personalJointSpentOre };
 }
 
 // The planner forwards the signed assertion over its private service binding.
@@ -287,16 +361,14 @@ export async function handleLottaTransactions(request, env, url) {
     if (new TextEncoder().encode(raw).length > 1_000_000) return reply({ error: "Request is too large." }, 413);
     try { input.body = JSON.parse(raw); } catch { return reply({ error: "Invalid JSON." }, 400); }
   } else if (request.method !== "GET" || input.route) return reply({ error: "Method not allowed." }, 405);
+  if (input.method === "GET" && ["joint","loan"].includes(input.scope)) {
+    const period = input.cycleStart ? periodFromStart(input.cycleStart) : allowancePeriod();
+    try { if (period) input.accountBudget = await env.BUDGET_BILLS.accountBudget(input.scope,period.cycleStart); } catch { /* Budget matching is optional while the planner is offline. */ }
+  }
   const result = await executeTransactionRequest(env, input, "lotta");
   if (result.status === 200 && result.data.summary) {
     if (["joint","loan"].includes(input.scope)) {
-      try {
-        const accountBudget = await env.BUDGET_BILLS.accountBudget(input.scope, result.data.summary.cycleStart);
-        if (accountBudget) {
-          result.data.accountBudget = accountBudget;
-          result.data.summary = { ...result.data.summary, monthlyOre: accountBudget.budgetOre, budgetSource: "planner" };
-        }
-      } catch { /* The ledger is still available while budget service is offline. */ }
+      if (input.accountBudget) result.data.summary = { ...result.data.summary, monthlyOre: input.accountBudget.budgetOre, budgetSource: "planner" };
     } else result.data.summary = await withPlannerBudget(result.data.summary, env, "lotta", true);
   }
   return reply(result.data, result.status);
@@ -314,7 +386,7 @@ async function executeTransactionRequest(env, input, viewer) {
       const offset = Number(input.offset ?? 0);
       const period = input.cycleStart ? periodFromStart(input.cycleStart) : allowancePeriod();
       if (!Number.isSafeInteger(offset) || offset < 0 || !period) throw new InputError("Invalid transaction period or page.");
-      return { status: 200, data: { identity: viewer, scope, ...await listData(env.DB, query, offset, input.all === true, period, true) } };
+      return { status: 200, data: { identity: viewer, scope, ...await listData(env.DB, query, offset, input.all === true, period, true, shared, input.accountBudget) } };
     }
     if (input.method !== "POST") return fail(405, "Method not allowed.");
     if (input.identity !== viewer) return fail(409, "Reload your transactions before saving.");
@@ -335,8 +407,8 @@ async function summary(query) {
   return balance(period, await summaryQuery(query, period).first());
 }
 
-async function listData(db, query, offset, all, period = allowancePeriod(), planner = false) {
-  const [current, accounts, rules, transactions, imports, categoryRules] = await db.batch([
+async function listData(db, query, offset, all, period = allowancePeriod(), planner = false, shared = false, accountBudget = null) {
+  const [current, accounts, rules, transactions, imports, categoryRules, cycleRows] = await db.batch([
     summaryQuery(query, period),
     query("SELECT id, name FROM allowance_accounts WHERE owner = ? ORDER BY name, id"),
     query("SELECT pattern, include FROM allowance_rules WHERE owner = ? ORDER BY pattern"),
@@ -351,9 +423,24 @@ async function listData(db, query, offset, all, period = allowancePeriod(), plan
       UNION ALL SELECT pattern, category, direction, NULLIF(amount_ore,-1) AS amountOre FROM allowance_category_specific_rules JOIN viewer USING(owner)
       UNION ALL SELECT pattern, category, direction, NULLIF(amount_ore,-1) AS amountOre FROM shared_category_rules JOIN viewer USING(owner)
       ORDER BY pattern,direction,amountOre`),
+    ...(shared ? [query(sharedCycleRows,period.cycleStart,period.cycleEnd)] : []),
   ]);
+  let ledger = transactions.results;
+  let reconciliation;
+  if (shared) {
+    const resolved = reconcileSharedRows(cycleRows.results,accountBudget);
+    const byId = new Map(resolved.map(row => [row.accountId + "\0" + row.sourceId,row]));
+    ledger = ledger.map(row => byId.get(row.accountId + "\0" + row.sourceId) || row);
+    const pending = resolved.filter(row => row.amountOre < 0 && (row.needsReview || ["unallocated","planned"].includes(row.budgetCategory)));
+    reconciliation = {
+      matchedCount: resolved.filter(row => row.amountOre < 0 && row.reconciliationName).length,
+      pendingCount: pending.length,
+      pendingOre: pending.reduce((total,row) => total - row.amountOre,0),
+    };
+  }
   return { summary: balance(period, current.results[0]), accounts: accounts.results,
-    rules: rules.results, transactions: transactions.results, imports: imports.results, ...(planner ? { categoryRules: categoryRules.results } : {}) };
+    rules: rules.results, transactions: ledger, imports: imports.results, ...(planner ? { categoryRules: categoryRules.results } : {}),
+    ...(shared ? { reconciliation, accountBudget } : {}) };
 }
 
 async function mutate(db, query, route, body, shared = null) {

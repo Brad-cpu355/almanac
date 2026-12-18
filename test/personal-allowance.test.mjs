@@ -4,6 +4,7 @@ import allowanceWorker from "../src/allowance-worker.js";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { runInNewContext } from "node:vm";
+import { handleBudgetBills } from "../src/budget-bills.js";
 import { allowancePeriod, handlePersonalAllowance, bradAllowanceSpending, householdSpending, plannerTransactions } from "../src/personal-allowance.js";
 
 test("switches allowance cycles at midnight on the 25th in Stockholm", () => {
@@ -501,4 +502,60 @@ test("Joint and Loan imports are shared and deduplicated without exposing either
   assert.equal(result.bills.loan["bill:123"].spentOre,350000);
   assert.equal(result.allowances.brad.spentOre,0);
   assert.equal(result.allowances.lotta.spentOre,0);
+});
+
+test("shared CSV payments reconcile once against each account's saved budget, with ambiguous payments held for review", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ keys: [jwk] }));
+  const db = database(), period = allowancePeriod();
+  const budgets = {
+    joint:{budgetOre:100000,items:[
+      {category:"bill:netflix",name:"Netflix",plannedOre:21900,paid:true,recordedOre:21900},
+      {category:"bill:transfer",name:"Children's payment",plannedOre:10000,paid:true,recordedOre:10000},
+    ]},
+    loan:{budgetOre:500000,items:[
+      {category:"bill:eon",name:"Eon",plannedOre:450000,paid:true,recordedOre:452000},
+      {category:"bill:insurance",name:"Swedbank",plannedOre:58000,paid:true,recordedOre:58000},
+    ]},
+  };
+  const env = { DB:db, VAULT_ACCESS_ISSUER:issuer, VAULT_ACCESS_AUDIENCE:"dev", PLANNER_ACCESS_AUDIENCE:"planner", PLANNER_TRANSACTIONS:"true",
+    ALLOWANCE_BRAD_EMAIL:"brad@example.test", ALLOWANCE_LOTTA_EMAIL:"lotta@example.test",
+    BUDGET_BILLS:{accountBudget:async owner=>budgets[owner]} };
+  const jwt = await token("brad@example.test",{aud:["planner"]});
+  const call = (scope,route,body) => plannerTransactions(env,{assertion:jwt,identity:"brad",scope,route,
+    method:body===undefined?"GET":"POST",cycleStart:period.cycleStart,body,accountBudget:budgets[scope]});
+  const row = (sourceId,amountOre,description) => ({sourceId,amountOre,description,bookedOn:period.cycleStart});
+  const jointRows = [row("netflix",-21900,"NETFLIX.COM"),row("transfer",-10000,"Internet transfer"),row("food",-15000,"ICA")];
+  await call("joint","/imports",{accountId:"joint",transactions:jointRows});
+  assert.equal((await call("joint","/imports",{accountId:"joint",transactions:jointRows})).data.imported,0);
+  await call("joint","/category-rules",{pattern:"ICA",category:"groceries"});
+  await call("loan","/imports",{accountId:"loan",transactions:[row("eon",-452000,"EON AUTOGIRO"),row("insurance1",-58000,"SWEDBANK"),row("insurance2",-58000,"SWEDBANK")]});
+  const data = (await call("joint")).data;
+  assert.equal(data.transactions.find(row=>row.sourceId==="netflix").categorySource,"reconciled");
+  assert.equal(data.transactions.find(row=>row.sourceId==="netflix").recordedPayment,true);
+  assert.equal(data.transactions.find(row=>row.sourceId==="transfer").suggestedCategory,"bill:transfer");
+  assert.deepEqual(data.reconciliation,{matchedCount:1,pendingCount:1,pendingOre:10000});
+  const loan = (await call("loan")).data;
+  assert.equal(loan.transactions.find(row=>row.sourceId==="eon").budgetCategory,"bill:eon");
+  assert.ok(loan.transactions.filter(row=>row.sourceId.startsWith("insurance")).every(row=>row.budgetCategory==="unallocated"));
+  const result = await householdSpending(db,period.cycleStart,budgets);
+  assert.equal(result.bills.joint["bill:netflix"].spentOre,21900);
+  assert.equal(result.bills.loan["bill:eon"].spentOre,452000);
+  assert.equal(result.sharedCategories.loan.unallocated.spentOre,116000);
+  assert.equal(result.categories.groceries.spentOre,15000);
+  const dedicatedJWT = await token("lotta@example.test");
+  const dedicated = await allowanceWorker.fetch(new Request(origin+"/api/transactions?scope=joint&cycleStart="+period.cycleStart,{headers:{"Cf-Access-Jwt-Assertion":dedicatedJWT}}),env);
+  assert.equal((await dedicated.json()).reconciliation.matchedCount,1);
+  await call("joint","/transactions/category",{accountId:"joint",sourceId:"transfer",category:"bill:transfer"});
+  await call("joint","/transactions/category",{accountId:"joint",sourceId:"netflix",category:"excluded"});
+  const updated = await householdSpending(db,period.cycleStart,budgets);
+  assert.equal(updated.bills.joint["bill:netflix"],undefined);
+  assert.equal(updated.bills.joint["bill:transfer"].spentOre,10000);
+  assert.equal(updated.accounts.joint.spentOre,25000);
+  env.BUDGET_BILLS_OWNER_EMAIL = "brad@example.test";
+  env.BUDGET_BILLS.unpaidBills = async () => [
+    {name:"Eon",amount:4500,reconciliation:{account:"loan",category:"bill:eon",cycleStart:period.cycleStart}},
+    {name:"Swedbank",amount:580,reconciliation:{account:"loan",category:"bill:insurance",cycleStart:period.cycleStart}},
+  ];
+  const reminders = await handleBudgetBills(new Request(origin+"/api/budget-bills"),env,{access:{getIdentity:async()=>({email:"brad@example.test"})}});
+  assert.deepEqual((await reminders.json()).bills,[{name:"Swedbank",amount:580}]);
 });

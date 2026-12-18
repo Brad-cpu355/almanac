@@ -7,8 +7,8 @@ export class BradAllowance extends WorkerEntrypoint {
   async spending(cycleStart) {
     return bradAllowanceSpending(this.env.DB, cycleStart);
   }
-  async householdSpending(cycleStart) {
-    return householdSpending(this.env.DB, cycleStart);
+  async householdSpending(cycleStart, accountBudgets) {
+    return householdSpending(this.env.DB, cycleStart, accountBudgets);
   }
   async transactions(input) {
     return plannerTransactions(this.env, input);
