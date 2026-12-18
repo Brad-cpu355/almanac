@@ -305,4 +305,35 @@ test("planner classifies both owners' existing records once, preserves privacy a
   assert.equal((await almanac("brad")).remainingOre, 380000);
   assert.equal((await almanac("lotta")).remainingOre, 330000);
   assert.equal((await almanac("lotta")).transactionsManagedInPlanner, true);
+
+  const dedicatedLotta = await token("lotta@example.test"), dedicatedBrad = await token("brad@example.test");
+  const dedicated = (jwt, path = "", body, identity = "lotta", requestOrigin = origin) => allowanceWorker.fetch(
+    new Request(origin + "/api/transactions" + path, { method: body === undefined ? "GET" : "POST", headers: {
+      ...(jwt ? { "Cf-Access-Jwt-Assertion": jwt } : {}), Origin: requestOrigin, "Content-Type": "application/json", "X-Transaction-Identity": identity,
+    }, body: JSON.stringify(body) }), env);
+  assert.equal((await dedicated(null)).status, 401);
+  assert.equal((await dedicated(dedicatedBrad)).status, 403);
+  assert.equal((await dedicated(lotta)).status, 401); // planner JWT has a different audience
+  const own = await dedicated(dedicatedLotta);
+  assert.equal(own.status, 200);
+  assert.match(own.headers.get("Cache-Control"), /no-store/);
+  const ownData = await own.json();
+  assert.equal(ownData.identity, "lotta");
+  assert.equal(ownData.summary.monthlyOre, 350000);
+  assert.equal(ownData.summary.budgetSource, "planner");
+  assert.equal(ownData.transactions.length, 4);
+  assert.ok(ownData.transactions.every(row => row.accountId === accounts.lotta));
+  const categoryChange = { accountId: accounts.lotta, sourceId: "fuel", category: "groceries" };
+  assert.equal((await dedicated(dedicatedLotta, "/transactions/category", categoryChange, "brad")).status, 409);
+  assert.equal((await dedicated(dedicatedLotta, "/transactions/category", categoryChange, "lotta", "https://elsewhere.test")).status, 403);
+  assert.equal((await dedicated(dedicatedLotta, "/transactions/category", { ...categoryChange, accountId: accounts.brad })).status, 404);
+  assert.equal((await dedicated(dedicatedLotta, "/transactions/category", categoryChange)).status, 200);
+  const updatedAggregate = await householdSpending(db, period.cycleStart);
+  assert.equal(updatedAggregate.categories.groceries.spentOre, 250000);
+  assert.equal(updatedAggregate.categories.fuel.spentOre, 30000);
+  assert.equal((await almanac("lotta")).remainingOre, 330000);
+  const newTransaction = [{ sourceId: "dedicated-import", bookedOn: period.cycleStart, description: "Cafe", amountOre: -1234 }];
+  const imported = await dedicated(dedicatedLotta, "/imports", { accountId: accounts.lotta, transactions: newTransaction });
+  assert.equal((await imported.json()).imported, 1);
+  assert.equal((await almanac("lotta")).remainingOre, 328766);
 });

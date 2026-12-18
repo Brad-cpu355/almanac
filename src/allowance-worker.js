@@ -1,8 +1,9 @@
-import { allowancePath, handlePersonalAllowance } from "./personal-allowance.js";
+import { allowancePath, handlePersonalAllowance, handleLottaTransactions } from "./personal-allowance.js";
 
 const assets = new Set([
   "/personal-allowance", "/personal-allowance.html", "/personal-allowance.css",
   "/personal-allowance.js", "/allowance-csv.js",
+  "/transactions", "/transactions.html", "/transactions.js", "/lotta-transactions.js", "/transactions.css",
 ]);
 
 export default {
@@ -11,6 +12,7 @@ export default {
     if (url.pathname === allowancePath || url.pathname.startsWith(allowancePath + "/")) {
       return handlePersonalAllowance(request, env, url, "lotta");
     }
+    if (url.pathname === "/api/transactions" || url.pathname.startsWith("/api/transactions/")) return handleLottaTransactions(request, env, url);
     if (request.method === "GET" || request.method === "HEAD") {
       if (url.pathname === "/") {
         return Response.redirect(new URL("/personal-allowance", url), 302);

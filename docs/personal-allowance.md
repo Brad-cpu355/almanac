@@ -23,6 +23,8 @@ node --test test/personal-allowance.test.mjs
 
 ## Lotta’s production entry point
 
-Use https://almanac-allowance.brad11man.workers.dev/personal-allowance. This Worker uses the same production allowance records, accepts only the dedicated Access application audience and the verified Lotta identity, and serves only the allowance API and its page assets. Brad continues to use the main Almanac hostname. The main Almanac Access policy remains shared with its existing applications.
+Use https://almanac-allowance.brad11man.workers.dev/personal-allowance. This Worker uses the same production allowance records, accepts only the dedicated Access application audience and the verified Lotta identity, and serves the allowance and personal transaction APIs and their page assets. Brad continues to use the main Almanac hostname. The main Almanac Access policy remains shared with its existing applications.
+
+Lotta can import, review and categorise her own transactions at https://almanac-allowance.brad11man.workers.dev/transactions using the same dedicated sign-in. The dedicated transaction API verifies that identity and reuses the existing ledger, classification rules and duplicate detection. Household budget totals are shared through the private planner binding; individual transaction records remain owner-scoped.
 
 Deploy this entry point with `wrangler.allowance.toml`. Configure its dedicated Cloudflare Access application to include only Lotta’s verified email. Set `VAULT_ACCESS_AUDIENCE` to that application’s audience and configure both allowance identity secrets as above. The Worker denies financial API access until its configuration is complete.

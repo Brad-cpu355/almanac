@@ -14,6 +14,8 @@ const money = new Intl.NumberFormat("sv-SE", { style: "currency", currency: "SEK
 const amount = ore => money.format(ore / 100);
 const pageSize = 200;
 const plannerTransactionsUrl = "https://family-budget-planner.brad11man.workers.dev/#transactions";
+const lottaTransactionsUrl = "https://almanac-allowance.brad11man.workers.dev/transactions";
+const transactionsUrl = owner => owner === "lotta" ? lottaTransactionsUrl : plannerTransactionsUrl;
 
 let identity;
 let revision = 0;
@@ -90,12 +92,12 @@ function showManagement(summary, data) {
   const planner = find("allowancePlanner");
   if (planner) {
     planner.hidden = !summary.budgetSource;
-    find("allowancePlannerStatus").textContent = data.transactionsManagedInPlanner ? "Import and categorise transactions in the Financial Planner." : summary.budgetSource === "planner" ?
+    find("allowancePlannerStatus").textContent = data.transactionsManagedInPlanner ? (data.identity === "lotta" ? "Import and categorise transactions on your private Transactions page." : "Import and categorise transactions in the Financial Planner.") : summary.budgetSource === "planner" ?
       "Your allowance is linked to the Financial Planner for this pay cycle." :
       "The Financial Planner is unavailable. Showing your previous standalone allowance.";
     const link = find("allowancePlannerLink");
     if (link) {
-      link.href = data.transactionsManagedInPlanner ? plannerTransactionsUrl : "https://family-budget-planner.brad11man.workers.dev/";
+      link.href = data.transactionsManagedInPlanner ? transactionsUrl(data.identity) : "https://family-budget-planner.brad11man.workers.dev/";
       link.textContent = data.transactionsManagedInPlanner ? "Open Transactions" : "Manage budget in the Financial Planner";
     }
   }
@@ -165,8 +167,8 @@ async function refresh(reload = false) {
     if (panel) panel.hidden = false;
     const manageLink = find("allowanceManageLink");
     if (manageLink) {
-      manageLink.href = summary.transactionsManagedInPlanner ? plannerTransactionsUrl : "/personal-allowance.html";
-      manageLink.textContent = summary.transactionsManagedInPlanner ? "Manage transactions in Financial Planner" : "Manage personal allowance";
+      manageLink.href = summary.transactionsManagedInPlanner ? transactionsUrl(summary.identity) : "/personal-allowance.html";
+      manageLink.textContent = summary.transactionsManagedInPlanner ? (summary.identity === "lotta" ? "Manage my transactions" : "Manage transactions in Financial Planner") : "Manage personal allowance";
     }
   } catch {
     if (version !== revision) return;

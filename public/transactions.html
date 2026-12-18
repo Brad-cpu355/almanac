@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transactions · Personal allowance</title>
+  <link rel="stylesheet" href="/transactions.css">
+  <script type="module" src="/lotta-transactions.js"></script>
+</head>
+<body>
+  <main id="page-transactions">
+    <p><a href="/personal-allowance">← Personal allowance</a></p>
+    <section class="card">
+      <h1>Transactions</h1>
+      <p id="transaction-status" role="status" class="simple-banner">Loading transactions…</p>
+      <p id="transaction-identity" style="font-weight:600"></p>
+      <div id="transactions-private" hidden>
+        <div id="transaction-summary" class="metric-grid"></div>
+        <form id="transaction-import" class="transaction-fields">
+          <label>Bank account<select name="accountId" required></select></label>
+          <label>CSV or JSON file<input name="file" type="file" accept=".csv,.tsv,.json,text/csv,text/tab-separated-values,application/json" required></label>
+          <button type="submit" class="btn-primary">Import transactions</button>
+        </form>
+        <p class="simple-banner">Previously imported entries are retained and duplicate rows are skipped.</p>
+        <details><summary>Manage bank accounts</summary>
+          <form id="transaction-account" class="transaction-fields">
+            <label>Account name<input name="name" maxlength="120" required autocomplete="off"></label>
+            <button type="submit" class="btn-secondary">Add account</button>
+          </form>
+        </details>
+        <section class="transaction-section">
+          <h2>Transaction history</h2>
+          <div class="transaction-fields">
+            <label>Pay cycle<select id="transaction-period" aria-label="Transaction pay cycle"></select></label>
+            <label>Search this page<input id="transaction-search" type="search" placeholder="Merchant or description"></label>
+            <label>Budget category<select id="transaction-filter"></select></label>
+          </div>
+          <label class="transaction-all"><input type="checkbox" id="transaction-all"> Show all dates</label>
+          <div id="transaction-list" class="transaction-list"></div>
+          <div class="simple-actions"><button id="transaction-prev" class="btn-secondary" type="button">Previous</button><button id="transaction-next" class="btn-secondary" type="button">Next</button></div>
+        </section>
+        <details><summary>Automatic category rules</summary>
+          <p class="simple-banner">Rules match descriptions for transactions without a manual category. The longest matching rule wins.</p>
+          <form id="transaction-rule" class="transaction-fields">
+            <label>Description contains<input name="pattern" maxlength="160" required autocomplete="off"></label>
+            <label>Budget category<select name="category" required></select></label>
+            <button type="submit" class="btn-secondary">Save rule</button>
+          </form>
+          <div id="transaction-rules"></div>
+          <details><summary>Existing allowance rules</summary><div id="transaction-legacy-rules"></div></details>
+        </details>
+        <details><summary>Recent import history</summary><div id="transaction-imports"></div></details>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

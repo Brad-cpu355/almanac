@@ -217,7 +217,36 @@ export async function plannerTransactions(env, input) {
   const request = new Request("https://planner.invalid", { headers: { "Cf-Access-Jwt-Assertion": input.assertion } });
   const auth = await allowanceOwner(request, env, env.PLANNER_ACCESS_AUDIENCE);
   if (auth.status) return fail(auth.status, "Sign in with your Brad or Lotta account to manage transactions.");
-  const owner = auth.owner;
+  return executeTransactionRequest(env, input, auth.owner);
+}
+
+// Lotta's existing dedicated Access application grants access to her ledger
+// alone. It uses the same transaction operations as the household planner.
+export async function handleLottaTransactions(request, env, url) {
+  if (env.PLANNER_TRANSACTIONS !== "true") return reply({ error: "Transactions unavailable." }, 503);
+  const auth = await allowanceOwner(request, env, env.VAULT_ACCESS_AUDIENCE);
+  if (auth.status) return reply({ error: "Sign in with your allowance account." }, auth.status);
+  if (auth.owner !== "lotta") return reply({ error: "Transactions are unavailable for this login." }, 403);
+  const input = { method: request.method, route: url.pathname.slice("/api/transactions".length),
+    cycleStart: url.searchParams.get("cycleStart"), offset: url.searchParams.get("offset"), all: url.searchParams.get("all") === "1" };
+  if (request.method === "POST") {
+    if (request.headers.get("Origin") !== url.origin || request.headers.get("Content-Type")?.split(";", 1)[0].trim() !== "application/json") {
+      return reply({ error: "Expected a same-origin JSON request." }, 403);
+    }
+    input.identity = request.headers.get("X-Transaction-Identity");
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).length > 1_000_000) return reply({ error: "Request is too large." }, 413);
+    try { input.body = JSON.parse(raw); } catch { return reply({ error: "Invalid JSON." }, 400); }
+  } else if (request.method !== "GET" || input.route) return reply({ error: "Method not allowed." }, 405);
+  const result = await executeTransactionRequest(env, input, "lotta");
+  if (result.status === 200 && result.data.summary) {
+    result.data.summary = await withPlannerBudget(result.data.summary, env, "lotta", true);
+  }
+  return reply(result.data, result.status);
+}
+
+async function executeTransactionRequest(env, input, owner) {
+  const fail = (status, error) => ({ status, data: { error } });
   const query = (sql, ...args) => env.DB.prepare(sql).bind(owner, ...args);
   try {
     if (input.method === "GET") {
