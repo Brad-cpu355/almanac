@@ -25,6 +25,9 @@ export function lastImportText(entry, accountName) {
 export function isUnallocated(row) {
   return row.categorySource === 'default' || row.budgetCategory === 'planned' || row.needsReview === true;
 }
+export function ruleApplied(row) {
+  return row.categorySource === 'rule' || row.categorySource === 'allowance-rule';
+}
 
 export function ruleAmountOre(value) {
   const text = String(value ?? '').trim();
@@ -52,7 +55,7 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
   const scopePicker = find('transaction-scope');
   let scope = 'personal';
   let scopeCategories = categories;
-  let active = false, identity, data, offset = 0, generation = 0, busy = false, selectedKey;
+  let active = false, identity, data, offset = 0, generation = 0, busy = false, selectedKey, ruleEdit;
 
   function categoryName(category, credit = false) {
     const name = scopeCategories[category] || (category === 'unallocated' ? 'Unallocated' : 'Previously allocated budget');
@@ -60,22 +63,23 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
   }
 
   function updateScopeCategories() {
-    const budget = scope === 'personal' ? null : accountBudget?.(scope, selectedKey) || data?.accountBudget;
-    scopeCategories = scope === 'personal' ? categories : scope === 'joint'
+    const owner = scope === 'personal' ? identity : scope;
+    const budget = owner && selectedKey != null ? accountBudget?.(owner, selectedKey) || data?.accountBudget : data?.accountBudget;
+    scopeCategories = scope === 'personal' ? {...categories} : scope === 'joint'
       ? { groceries: categories.groceries, restaurants: categories.restaurants, fuel: categories.fuel, 'one-off': 'One-off costs', other: 'Other joint spending', excluded: categories.excluded }
       : { planned: 'Planned payment — needs matching', excluded: categories.excluded };
     if (budget) {
       const items = [...(budget.items || [])].sort((a,b)=>
-        Number(b.account===scope)-Number(a.account===scope) || a.name.localeCompare(b.name));
+        Number(b.account===owner)-Number(a.account===owner) || a.name.localeCompare(b.name));
       for (const item of items) scopeCategories[item.category] = item.name +
-        (item.account !== scope && item.accountName ? ' · planned from ' + item.accountName : '') +
+        (item.account !== owner && item.accountName ? ' · planned from ' + item.accountName : '') +
         (item.paid && Number.isSafeInteger(item.recordedOre) ? ' · recorded ' + money(item.recordedOre) : Number.isSafeInteger(item.plannedOre) ? ' · ' + money(item.plannedOre) : '');
     }
     const previous = filter.value;
     options(filter, 'All categories');
-    filter.append(new Option('Unallocated', 'unallocated'));
-    filter.value = previous === 'unallocated' || Object.hasOwn(scopeCategories, previous) ? previous : '';
-    updateRuleCategories();
+    filter.append(new Option('Unallocated', 'unallocated'),new Option('Rule applied','rule-applied'));
+    filter.value = ['unallocated','rule-applied'].includes(previous) || Object.hasOwn(scopeCategories, previous) ? previous : '';
+    updateRuleCategories(formRule.elements.category.value || undefined);
   }
 
   function element(tag, value, className) {
@@ -96,17 +100,18 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
   }
 
   options(filter, 'All categories');
-  filter.append(new Option('Unallocated', 'unallocated'));
+  filter.append(new Option('Unallocated', 'unallocated'),new Option('Rule applied','rule-applied'));
   updateRuleCategories();
 
   function clearPrivate() {
     identity = undefined;
     data = undefined;
+    ruleEdit = undefined;
     privatePanel.hidden = true;
     find('transaction-identity').textContent = '';
     for (const id of ['transaction-summary','transaction-list','transaction-rules','transaction-legacy-rules','transaction-imports','transaction-unallocated-count']) find(id).replaceChildren();
     for (const form of [formImport, formAccount, formRule]) form.reset();
-    updateRuleCategories();
+    updateScopeCategories();
     formImport.elements.accountId.replaceChildren();
     importNotice.hidden = true;
     importNotice.textContent = '';
@@ -158,9 +163,12 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
     const metrics = Number.isSafeInteger(data.summary.grossSpentOre) && Number.isSafeInteger(data.summary.reimbursementsOre) ? [
       [`Gross ${label} spending`, money(data.summary.grossSpentOre)], ['Refunds & reimbursements', money(data.summary.reimbursementsOre)], [`Net ${label} spending`, money(data.summary.spentOre)],
     ] : [[`Net ${label} spending`, money(data.summary.spentOre)]];
-    if (budget != null) metrics.push([scope === 'personal' ? 'Allowance budget' : 'Payday funding', money(budget)], [scope === 'personal' ? 'Budget remaining' : 'Funding less CSV spending', money(budget - data.summary.spentOre)]);
+    if (budget != null) metrics.push([scope === 'personal' ? 'Allowance budget' : 'Payday funding', money(budget)], [scope === 'personal' && Number.isSafeInteger(data.summary.grossSpentOre) ? 'Allowance remaining before reimbursements' : scope === 'personal' ? 'Budget remaining' : 'Funding less CSV spending', money(budget - (scope === 'personal' && Number.isSafeInteger(data.summary.grossSpentOre) ? data.summary.grossSpentOre : data.summary.spentOre))]);
     if (scope !== 'personal' && data.reconciliation) {
       metrics.push(['Matched budget payments',String(data.reconciliation.matchedCount)], ['Awaiting review',money(data.reconciliation.pendingOre)]);
+    } else if (data.reconciliation) {
+      metrics.push(['Matched planned expenses',money(data.reconciliation.matchedOre || 0)]);
+      if (data.reconciliation.suggestedCount) metrics.push(['Possible planned matches',String(data.reconciliation.suggestedCount)]);
     }
     find('transaction-summary').replaceChildren(...metrics.map(([label, amount]) => {
       const card = element('div', undefined, 'metric');
@@ -176,7 +184,7 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
     const needsReview = row => isUnallocated(row) && (scope === 'personal' || row.budgetCategory !== 'excluded');
     const unallocatedCount = data.transactions.filter(needsReview).length;
     find('transaction-unallocated-count').textContent = unallocatedCount ? `${unallocatedCount} unallocated transaction${unallocatedCount === 1 ? '' : 's'} on this page. ${scope === 'personal' ? 'Default purchases count toward allowance.' : 'Match existing payments or categorise new spending to include it in the budget without double counting.'} Default credits are excluded.` : 'No unallocated transactions on this page.';
-    const rows = data.transactions.filter(row => (!filter.value || (filter.value === 'unallocated' ? needsReview(row) : row.budgetCategory === filter.value)) &&
+    const rows = data.transactions.filter(row => (!filter.value || (filter.value === 'unallocated' ? needsReview(row) : filter.value === 'rule-applied' ? ruleApplied(row) : row.budgetCategory === filter.value)) &&
       (!query || `${row.description} ${names.get(row.accountId) || ''}`.toLowerCase().includes(query)));
     const entries = rows.map(row => {
       const unallocated = needsReview(row);
@@ -198,6 +206,18 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
       }));
       classification.append(choose);
       if (unallocated) classification.append(element('small', 'Unallocated · review', 'transaction-unallocated-tag'));
+      if (ruleApplied(row)) {
+        const detail = row.appliedRulePattern ? ' · ' + row.appliedRulePattern + (row.appliedRuleAmountOre == null ? ' · any amount' : ' · ' + money(row.appliedRuleAmountOre)) : '';
+        classification.append(element('small',(row.categorySource === 'allowance-rule' ? 'Legacy rule applied' : 'Rule applied') + detail,'transaction-rule-applied'));
+      } else if (row.categorySource === 'manual') {
+        classification.append(element('small','Manual allocation' + (row.overriddenRulePattern ? ' · overrides rule ' + row.overriddenRulePattern : ''),'transaction-date'));
+        if (row.overriddenRulePattern) {
+          const apply = element('button','Apply existing rule','btn-secondary transaction-rule-trigger');
+          apply.type = 'button';
+          apply.addEventListener('click',()=>save('/transactions/category',{accountId:row.accountId,sourceId:row.sourceId,category:null}));
+          classification.append(apply);
+        }
+      }
       if (row.reconciliationName) classification.append(element('small', row.recordedPayment ? 'Matched recorded payment' : 'Matched planned expense', 'transaction-date'));
       if (row.suggestedCategory && Object.hasOwn(scopeCategories,row.suggestedCategory)) {
         const match = element('button', 'Match ' + row.suggestedName, 'btn-secondary transaction-rule-trigger');
@@ -205,12 +225,14 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
         match.addEventListener('click', () => save('/transactions/category', { accountId:row.accountId, sourceId:row.sourceId, category:row.suggestedCategory }));
         classification.append(match);
       }
-      const createRule = element('button', 'Use as rule', 'btn-secondary transaction-rule-trigger');
+      const editing = row.categorySource === 'rule' && !!row.appliedRulePattern;
+      const createRule = element('button', editing ? 'Edit applied rule' : row.categorySource === 'allowance-rule' ? 'Use as category rule' : 'Use as rule', 'btn-secondary transaction-rule-trigger');
       createRule.type = 'button';
       createRule.addEventListener('click', () => {
-        formRule.elements.pattern.value = row.description.slice(0, 160);
-        formRule.elements.direction.value = credit ? 'credit' : 'debit';
-        formRule.elements.amount.value = (Math.abs(row.amountOre) / 100).toFixed(2);
+        ruleEdit = editing ? {pattern:row.appliedRulePattern,direction:row.appliedRuleDirection,amountOre:row.appliedRuleAmountOre ?? null} : undefined;
+        formRule.elements.pattern.value = editing ? ruleEdit.pattern : row.description.slice(0, 160);
+        formRule.elements.direction.value = editing ? ruleEdit.direction : credit ? 'credit' : 'debit';
+        formRule.elements.amount.value = editing ? ruleEdit.amountOre == null ? '' : (ruleEdit.amountOre/100).toFixed(2) : (Math.abs(row.amountOre) / 100).toFixed(2);
         updateRuleCategories(row.budgetCategory);
         find('transaction-rule-panel').open = true;
         formRule.elements.pattern.focus();
@@ -309,7 +331,7 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
         if (result.importedAt) renderLatestImport({ importedAt: result.importedAt, accountId: result.accountId || payload.accountId, inserted: result.imported, submitted: result.submitted });
       }
       if (route === '/accounts') formAccount.reset();
-      if (route === '/category-rules') { formRule.reset(); updateRuleCategories(); }
+      if (route === '/category-rules') { ruleEdit = undefined; formRule.reset(); updateRuleCategories(); }
       let message = importing ? '' : 'Saved.';
       try { await onChanged(selectedKey); } catch {
         message = 'Saved. Budget totals will refresh automatically.';
@@ -337,7 +359,7 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
   formRule.addEventListener('submit', event => {
     event.preventDefault();
     save('/category-rules', () => ({ pattern: formRule.elements.pattern.value, category: formRule.elements.category.value,
-      direction: formRule.elements.direction.value, amountOre: ruleAmountOre(formRule.elements.amount.value) }));
+      direction: formRule.elements.direction.value, amountOre: ruleAmountOre(formRule.elements.amount.value), ...(ruleEdit ? {previous:ruleEdit} : {}) }));
   });
   formImport.addEventListener('submit', event => {
     event.preventDefault();

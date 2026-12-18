@@ -45,10 +45,30 @@ function category(value) {
   return value;
 }
 
+const isBillCategory = value => typeof value === "string" && /^bill:[\w.-]{1,100}$/.test(value);
+
 function sharedCategory(value, owner) {
   const allowed = owner === "joint" ? ["groceries","restaurants","fuel","other","one-off","excluded"] : ["planned","excluded"];
-  if (allowed.includes(value) || (typeof value === "string" && /^bill:[\w.-]{1,100}$/.test(value))) return value;
+  if (allowed.includes(value) || isBillCategory(value)) return value;
   throw new InputError("Choose a valid account budget category.");
+}
+
+function ruleKey(body) {
+  const pattern = field(body?.pattern,160).toLowerCase();
+  const direction = body.direction ?? "debit";
+  if (direction !== "debit" && direction !== "credit") throw new InputError("Choose a purchase or credit rule.");
+  const amountOre = body.amountOre == null ? null : money(body.amountOre,1);
+  return {pattern,direction,amountOre};
+}
+
+function deleteRuleStatements(query,shared,{pattern,direction,amountOre}) {
+  const amount = amountOre ?? -1;
+  if (shared) return [query("DELETE FROM shared_category_rules WHERE owner=? AND pattern=? AND direction=? AND amount_ore=?",pattern,direction,amount)];
+  return [
+    direction === "debit" && amountOre === null ? query("DELETE FROM allowance_category_rules WHERE owner=? AND pattern=?",pattern) :
+      query("DELETE FROM allowance_category_specific_rules WHERE owner=? AND pattern=? AND direction=? AND amount_ore=?",pattern,direction,amount),
+    query("DELETE FROM personal_planned_category_rules WHERE owner=? AND pattern=? AND direction=? AND amount_ore=?",pattern,direction,amount),
+  ];
 }
 
 async function allowanceOwner(request, env, audience) {
@@ -76,11 +96,13 @@ export async function handlePersonalAllowance(request, env, url, allowedOwner) {
   const plannerBudget = moved || (owner === "brad" && env.BRAD_ALLOWANCE_INTEGRATION === "true");
   try {
     if (request.method === "GET") {
-      if (route === "") return reply({ identity, ...await withPlannerBudget(await summary(query), env, owner, plannerBudget), ...(moved ? { transactionsManagedInPlanner: true } : {}) });
+      const period = allowancePeriod();
+      const accountBudget = moved ? await readAccountBudget(env,owner,period) : null;
+      if (route === "") return reply({ identity, ...await withPlannerBudget(await summary(env.DB,query,period,accountBudget), env, owner, plannerBudget), ...(moved ? { transactionsManagedInPlanner: true } : {}) });
       if (route === "/manage") {
         const offset = Number(url.searchParams.get("offset") ?? 0);
         if (!Number.isSafeInteger(offset) || offset < 0) throw new InputError("Invalid page offset.");
-        const data = await listData(env.DB, query, offset, url.searchParams.get("all") === "1");
+        const data = await listData(env.DB, query, offset, url.searchParams.get("all") === "1",period,false,false,accountBudget);
         data.summary = await withPlannerBudget(data.summary, env, owner, plannerBudget);
         return reply({ identity, ...data, ...(moved ? { transactionsManagedInPlanner: true } : {}) });
       }
@@ -113,38 +135,45 @@ export async function handlePersonalAllowance(request, env, url, allowedOwner) {
 
 const allowanceRows = `
   WITH viewer(owner, cycle_start, cycle_end) AS (VALUES (?, ?, ?)),
+  category_rules AS (
+    SELECT owner,pattern,category,direction,amount_ore FROM shared_category_rules
+    UNION ALL SELECT owner,pattern,category,direction,amount_ore FROM personal_planned_category_rules
+    UNION ALL SELECT owner,pattern,category,direction,amount_ore FROM allowance_category_specific_rules
+    UNION ALL SELECT owner,pattern,category,'debit',-1 FROM allowance_category_rules
+  ),
   matched AS (
     SELECT t.*, (t.booked_on BETWEEN viewer.cycle_start AND viewer.cycle_end) AS in_cycle,
       COALESCE((SELECT c.category FROM shared_transaction_categories c WHERE c.owner=t.owner AND c.account_id=t.account_id AND c.source_id=t.source_id),
+        (SELECT c.category FROM personal_planned_transaction_categories c WHERE c.owner=t.owner AND c.account_id=t.account_id AND c.source_id=t.source_id),
         (SELECT c.category FROM allowance_transaction_categories c WHERE c.owner=t.owner AND c.account_id=t.account_id AND c.source_id=t.source_id)) AS manual_category,
-      COALESCE((SELECT r.category FROM shared_category_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
+      (SELECT json_object('pattern',r.pattern,'category',r.category,'direction',r.direction,'amountOre',NULLIF(r.amount_ore,-1))
+        FROM category_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
         AND ((r.direction='debit' AND t.amount_ore<0) OR (r.direction='credit' AND t.amount_ore>0))
         AND (r.amount_ore=-1 OR r.amount_ore=abs(t.amount_ore))
-        ORDER BY (r.amount_ore>0) DESC, length(r.pattern) DESC, r.pattern ASC LIMIT 1),
-        (SELECT r.category FROM allowance_category_specific_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
-        AND ((r.direction='debit' AND t.amount_ore<0) OR (r.direction='credit' AND t.amount_ore>0))
-        AND (r.amount_ore=-1 OR r.amount_ore=abs(t.amount_ore))
-        ORDER BY (r.amount_ore>0) DESC, length(r.pattern) DESC, r.pattern ASC LIMIT 1),
-        CASE WHEN t.amount_ore<0 THEN (SELECT r.category FROM allowance_category_rules r WHERE r.owner=t.owner AND instr(t.search_text,r.pattern)>0
-          ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1) END) AS rule_category,
-      (SELECT r.include FROM allowance_rules r
+        ORDER BY (r.amount_ore>0) DESC, length(r.pattern) DESC, r.pattern ASC LIMIT 1) AS matched_rule,
+      (SELECT json_object('pattern',r.pattern,'include',r.include) FROM allowance_rules r
         WHERE r.owner = t.owner AND instr(t.search_text, r.pattern) > 0
-        ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1) AS legacy_include
+        ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1) AS legacy_rule
     FROM allowance_transactions t JOIN viewer ON t.owner = viewer.owner
     WHERE t.removed = 0
   ), classified AS (
-    SELECT *, COALESCE(manual_category, rule_category, CASE WHEN amount_ore<0 AND owner IN ('joint','loan') THEN 'unallocated' WHEN amount_ore<0 AND COALESCE(legacy_include,1)=1 THEN 'allowance' ELSE 'excluded' END) AS budget_category,
-      CASE WHEN manual_category IS NOT NULL THEN 'manual' WHEN rule_category IS NOT NULL THEN 'rule'
-        WHEN legacy_include IS NOT NULL AND amount_ore<0 THEN 'allowance-rule' ELSE 'default' END AS category_source
+    SELECT *, COALESCE(manual_category, json_extract(matched_rule,'$.category'), CASE WHEN amount_ore<0 AND owner IN ('joint','loan') THEN 'unallocated' WHEN amount_ore<0 AND COALESCE(json_extract(legacy_rule,'$.include'),1)=1 THEN 'allowance' ELSE 'excluded' END) AS budget_category,
+      CASE WHEN manual_category IS NOT NULL THEN 'manual' WHEN matched_rule IS NOT NULL THEN 'rule'
+        WHEN legacy_rule IS NOT NULL AND amount_ore<0 THEN 'allowance-rule' ELSE 'default' END AS category_source
     FROM matched
   ), transactions AS (
     SELECT *, (in_cycle AND (budget_category='allowance' OR (owner IN ('joint','loan') AND budget_category!='excluded'))) AS counted FROM classified
   )`;
 
-const sharedCycleRows = `${allowanceRows}
-  SELECT account_id AS accountId, source_id AS sourceId, booked_on AS bookedOn,
-    description, amount_ore AS amountOre, counted, budget_category AS budgetCategory,
-    category_source AS categorySource FROM transactions WHERE in_cycle=1
+const transactionFields = `account_id AS accountId, source_id AS sourceId, booked_on AS bookedOn,
+    description, amount_ore AS amountOre, counted, budget_category AS budgetCategory, category_source AS categorySource,
+    CASE WHEN category_source='rule' THEN json_extract(matched_rule,'$.pattern') WHEN category_source='allowance-rule' THEN json_extract(legacy_rule,'$.pattern') END AS appliedRulePattern,
+    CASE WHEN category_source='rule' THEN json_extract(matched_rule,'$.direction') WHEN category_source='allowance-rule' THEN 'debit' END AS appliedRuleDirection,
+    CASE WHEN category_source='rule' THEN json_extract(matched_rule,'$.amountOre') END AS appliedRuleAmountOre,
+    CASE WHEN category_source='manual' THEN COALESCE(json_extract(matched_rule,'$.pattern'),CASE WHEN amount_ore<0 THEN json_extract(legacy_rule,'$.pattern') END) END AS overriddenRulePattern`;
+
+const cycleTransactionRows = `${allowanceRows}
+  SELECT ${transactionFields} FROM transactions WHERE in_cycle=1
   ORDER BY booked_on DESC, account_id, source_id`;
 
 const genericMerchantWords = new Set(["bank","payment","transfer","internet","via","autogiro","bankgiro","plusgiro","betalning","overforing","monthly","account","konto","kort","kop","bill","insurance","savings","brad","lotta"]);
@@ -162,7 +191,7 @@ function merchantMatches(description, name) {
 
 // Automatic matches are one debit to one budget line. Explicit allocations
 // and rules take precedence; ambiguous amounts stay visible for review.
-export function reconcileSharedRows(rows, budget) {
+export function reconcileTransactionRows(rows, budget) {
   const candidates = (budget?.items || []).filter(item =>
     /^bill:[\w.-]{1,100}$/.test(item.category) && Number.isSafeInteger(item.plannedOre) && item.plannedOre >= 0);
   const unique = candidates.filter(item => candidates.filter(peer => peer.category === item.category).length === 1);
@@ -179,7 +208,7 @@ export function reconcileSharedRows(rows, budget) {
     if (items.length !== 1 || competing.get(items[0].category) !== 1) continue;
     const item = items[0];
     claimed.add(item.category);
-    resolved.set(row,{ ...row, budgetCategory:item.category, categorySource:"reconciled", reconciliationName:item.name, recordedPayment:!!item.paid });
+    resolved.set(row,{ ...row, counted: row.budgetCategory === "allowance" ? 0 : row.counted, budgetCategory:item.category, categorySource:"reconciled", reconciliationName:item.name, recordedPayment:!!item.paid });
   }
   return rows.map(row => {
     if (resolved.has(row)) return resolved.get(row);
@@ -198,7 +227,7 @@ export function reconcileSharedRows(rows, budget) {
   });
 }
 
-function sharedGroups(rows) {
+function transactionGroups(rows) {
   const groups = new Map();
   for (const row of rows) {
     const category = row.budgetCategory;
@@ -212,6 +241,16 @@ function sharedGroups(rows) {
     if (row.categorySource === "reconciled" || row.reconciliationName) group.reconciledCount++;
   }
   return [...groups.values()];
+}
+
+function allowanceBreakdown(rows) {
+  const allowance = transactionGroups(rows).find(group => group.category === "allowance");
+  return { spentOre:allowance?.spentOre ?? 0, grossSpentOre:allowance?.grossSpentOre ?? 0, reimbursementsOre:allowance?.reimbursementsOre ?? 0 };
+}
+
+async function readAccountBudget(env,owner,period) {
+  try { return await env.BUDGET_BILLS.accountBudget(owner,period.cycleStart); }
+  catch { return null; }
 }
 
 export function allowancePeriod(now = new Date()) {
@@ -278,35 +317,28 @@ function periodFromStart(cycleStart) {
   return period.cycleStart === cycleStart ? period : null;
 }
 
-export async function bradAllowanceSpending(db, cycleStart) {
+export async function bradAllowanceSpending(db, cycleStart, accountBudget) {
   const period = periodFromStart(cycleStart);
   if (!period) return null;
-  const row = await db.prepare(`${allowanceRows}
-    SELECT COALESCE(SUM(CASE WHEN counted = 1 THEN -amount_ore ELSE 0 END), 0) AS spentOre,
-      COUNT(CASE WHEN booked_on BETWEEN ? AND ? THEN 1 END) AS transactionCount
-    FROM transactions`).bind("brad", period.cycleStart, period.cycleEnd, period.cycleStart, period.cycleEnd).first();
-  return { cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, spentOre: row.spentOre, transactionCount: row.transactionCount };
+  const [result] = await db.batch([db.prepare(cycleTransactionRows).bind("brad",period.cycleStart,period.cycleEnd)]);
+  const rows = reconcileTransactionRows(result.results,accountBudget);
+  return { cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, spentOre: allowanceBreakdown(rows).spentOre, transactionCount:rows.length };
 }
 
 export async function householdSpending(db, cycleStart, accountBudgets = {}) {
   const period = periodFromStart(cycleStart);
   if (!period) return null;
   const owners = ["brad", "lotta", "joint", "loan"];
-  const results = await db.batch(owners.map(owner => db.prepare(owner === "joint" || owner === "loan" ? sharedCycleRows : `${allowanceRows}
-    SELECT budget_category AS category, SUM(-amount_ore) AS spentOre,
-      SUM(CASE WHEN amount_ore<0 THEN -amount_ore ELSE 0 END) AS grossSpentOre,
-      SUM(CASE WHEN amount_ore>0 THEN amount_ore ELSE 0 END) AS reimbursementsOre, COUNT(*) AS transactionCount,
-      SUM(CASE WHEN category_source='default' AND amount_ore<0 THEN 1 ELSE 0 END) AS unallocatedCount
-    FROM transactions WHERE in_cycle=1 GROUP BY budget_category`).bind(owner, period.cycleStart, period.cycleEnd)));
+  const results = await db.batch(owners.map(owner => db.prepare(cycleTransactionRows).bind(owner,period.cycleStart,period.cycleEnd)));
   const allowances = {};
   const accounts = {};
-  const bills = { joint: {}, loan: {} };
+  const bills = { brad:{}, lotta:{}, joint: {}, loan: {} };
   const sharedCategories = { joint: {}, loan: {} };
   let personalJointSpentOre = 0;
   const categories = Object.fromEntries([...budgetCategories].filter(key => key !== "allowance" && key !== "excluded").map(key => [key, { spentOre: 0, grossSpentOre: 0, reimbursementsOre: 0, transactionCount: 0 }]));
   for (const [index, owner] of owners.entries()) {
     const shared = owner === "joint" || owner === "loan";
-    const groups = shared ? sharedGroups(reconcileSharedRows(results[index].results, accountBudgets?.[owner])) : results[index].results;
+    const groups = transactionGroups(reconcileTransactionRows(results[index].results, accountBudgets?.[owner]));
     if (shared) {
       const record = { spentOre: 0, grossSpentOre: 0, reimbursementsOre: 0, transactionCount: 0, unallocatedCount: 0, reconciledCount:0 };
       for (const row of groups) {
@@ -314,7 +346,6 @@ export async function householdSpending(db, cycleStart, accountBudgets = {}) {
         for (const key of ["spentOre","grossSpentOre","reimbursementsOre","transactionCount","unallocatedCount","reconciledCount"]) record[key] += row[key];
         const aggregate = { spentOre: row.spentOre, grossSpentOre: row.grossSpentOre, reimbursementsOre: row.reimbursementsOre, transactionCount: row.transactionCount };
         sharedCategories[owner][row.category] = aggregate;
-        if (row.category.startsWith("bill:")) bills[owner][row.category] = aggregate;
       }
       const lastImport = await db.prepare("SELECT MAX(imported_at) AS importedAt FROM allowance_imports WHERE owner=?").bind(owner).first();
       accounts[owner] = { ...record, lastImport: lastImport?.importedAt ?? null };
@@ -325,6 +356,7 @@ export async function householdSpending(db, cycleStart, accountBudgets = {}) {
       personalJointSpentOre += groups.filter(row => ["groceries","restaurants","fuel"].includes(row.category)).reduce((sum,row) => sum + row.spentOre, 0);
     }
     for (const row of groups) {
+      if (isBillCategory(row.category)) bills[owner][row.category] = { spentOre:row.spentOre,grossSpentOre:row.grossSpentOre,reimbursementsOre:row.reimbursementsOre,transactionCount:row.transactionCount };
       if (owner === "loan" || !Object.hasOwn(categories, row.category)) continue;
       categories[row.category].spentOre += row.spentOre;
       categories[row.category].grossSpentOre += row.grossSpentOre;
@@ -364,9 +396,9 @@ export async function handleLottaTransactions(request, env, url) {
     if (new TextEncoder().encode(raw).length > 1_000_000) return reply({ error: "Request is too large." }, 413);
     try { input.body = JSON.parse(raw); } catch { return reply({ error: "Invalid JSON." }, 400); }
   } else if (request.method !== "GET" || input.route) return reply({ error: "Method not allowed." }, 405);
-  if (input.method === "GET" && ["joint","loan"].includes(input.scope)) {
+  if (input.method === "GET" && ["personal","joint","loan"].includes(input.scope || "personal")) {
     const period = input.cycleStart ? periodFromStart(input.cycleStart) : allowancePeriod();
-    try { if (period) input.accountBudget = await env.BUDGET_BILLS.accountBudget(input.scope,period.cycleStart); } catch { /* Budget matching is optional while the planner is offline. */ }
+    if (period) input.accountBudget = await readAccountBudget(env,input.scope === "joint" || input.scope === "loan" ? input.scope : "lotta",period);
   }
   const result = await executeTransactionRequest(env, input, "lotta");
   if (result.status === 200 && result.data.summary) {
@@ -389,7 +421,8 @@ async function executeTransactionRequest(env, input, viewer) {
       const offset = Number(input.offset ?? 0);
       const period = input.cycleStart ? periodFromStart(input.cycleStart) : allowancePeriod();
       if (!Number.isSafeInteger(offset) || offset < 0 || !period) throw new InputError("Invalid transaction period or page.");
-      return { status: 200, data: { identity: viewer, scope, ...await listData(env.DB, query, offset, input.all === true, period, true, shared, input.accountBudget) } };
+      const accountBudget = shared ? input.accountBudget : input.personalBudgets?.[viewer] || input.accountBudget;
+      return { status: 200, data: { identity: viewer, scope, ...await listData(env.DB, query, offset, input.all === true, period, true, shared, accountBudget) } };
     }
     if (input.method !== "POST") return fail(405, "Method not allowed.");
     if (input.identity !== viewer) return fail(409, "Reload your transactions before saving.");
@@ -405,9 +438,10 @@ async function executeTransactionRequest(env, input, viewer) {
   }
 }
 
-async function summary(query) {
-  const period = allowancePeriod();
-  return balance(period, await summaryQuery(query, period).first());
+async function summary(db,query,period = allowancePeriod(),accountBudget = null) {
+  if (!accountBudget) return balance(period,await summaryQuery(query,period).first());
+  const [current,result] = await db.batch([summaryQuery(query,period),query(cycleTransactionRows,period.cycleStart,period.cycleEnd)]);
+  return balance(period,{...current.results[0],...allowanceBreakdown(reconcileTransactionRows(result.results,accountBudget))});
 }
 
 async function listData(db, query, offset, all, period = allowancePeriod(), planner = false, shared = false, accountBudget = null) {
@@ -415,8 +449,7 @@ async function listData(db, query, offset, all, period = allowancePeriod(), plan
     summaryQuery(query, period),
     query("SELECT id, name FROM allowance_accounts WHERE owner = ? ORDER BY name, id"),
     query("SELECT pattern, include FROM allowance_rules WHERE owner = ? ORDER BY pattern"),
-    query(`${allowanceRows} SELECT account_id AS accountId, source_id AS sourceId, booked_on AS bookedOn,
-      description, amount_ore AS amountOre, counted, budget_category AS budgetCategory, category_source AS categorySource FROM transactions WHERE ${planner ? "in_cycle" : "counted"} = 1 OR ?
+    query(`${allowanceRows} SELECT ${transactionFields} FROM transactions WHERE ${planner ? "in_cycle" : "counted"} = 1 OR ?
       ORDER BY booked_on DESC, account_id, source_id LIMIT 200 OFFSET ?`,
       period.cycleStart, period.cycleEnd, Number(all), offset),
     query(`SELECT id, account_id AS accountId, imported_at AS importedAt, submitted, inserted
@@ -425,25 +458,33 @@ async function listData(db, query, offset, all, period = allowancePeriod(), plan
       SELECT pattern, category, 'debit' AS direction, NULL AS amountOre FROM allowance_category_rules JOIN viewer USING(owner)
       UNION ALL SELECT pattern, category, direction, NULLIF(amount_ore,-1) AS amountOre FROM allowance_category_specific_rules JOIN viewer USING(owner)
       UNION ALL SELECT pattern, category, direction, NULLIF(amount_ore,-1) AS amountOre FROM shared_category_rules JOIN viewer USING(owner)
+      UNION ALL SELECT pattern, category, direction, NULLIF(amount_ore,-1) AS amountOre FROM personal_planned_category_rules JOIN viewer USING(owner)
       ORDER BY pattern,direction,amountOre`),
-    ...(shared ? [query(sharedCycleRows,period.cycleStart,period.cycleEnd)] : []),
+    ...(shared || accountBudget ? [query(cycleTransactionRows,period.cycleStart,period.cycleEnd)] : []),
   ]);
   let ledger = transactions.results;
   let reconciliation;
-  if (shared) {
-    const resolved = reconcileSharedRows(cycleRows.results,accountBudget);
+  let currentSummary = current.results[0];
+  if (cycleRows) {
+    const resolved = reconcileTransactionRows(cycleRows.results,accountBudget);
     const byId = new Map(resolved.map(row => [row.accountId + "\0" + row.sourceId,row]));
     ledger = ledger.map(row => byId.get(row.accountId + "\0" + row.sourceId) || row);
+    if (!shared) {
+      currentSummary = {...currentSummary,...allowanceBreakdown(resolved)};
+      if (!planner && !all) ledger = ledger.filter(row=>row.counted);
+    }
     const pending = resolved.filter(row => row.needsReview || row.budgetCategory === "planned" || row.amountOre < 0 && row.budgetCategory === "unallocated");
     reconciliation = {
       matchedCount: resolved.filter(row => row.amountOre < 0 && row.reconciliationName).length,
+      matchedOre: resolved.filter(row=>isBillCategory(row.budgetCategory) && !row.needsReview).reduce((total,row)=>total-row.amountOre,0),
       pendingCount: pending.length,
       pendingOre: pending.reduce((total,row) => total - row.amountOre,0),
+      ...(shared ? {} : {suggestedCount:resolved.filter(row=>row.suggestedCategory).length}),
     };
   }
-  return { summary: balance(period, current.results[0]), accounts: accounts.results,
+  return { summary: balance(period, currentSummary), accounts: accounts.results,
     rules: rules.results, transactions: ledger, imports: imports.results, ...(planner ? { categoryRules: categoryRules.results } : {}),
-    ...(shared ? { reconciliation, accountBudget } : {}) };
+    ...(shared || accountBudget ? { reconciliation, accountBudget } : {}) };
 }
 
 async function mutate(db, query, route, body, shared = null) {
@@ -479,32 +520,40 @@ async function mutate(db, query, route, body, shared = null) {
       if (!await query("SELECT 1 FROM allowance_transactions WHERE owner=? AND account_id=? AND source_id=? AND removed=0", accountId, sourceId).first()) {
         return reply({ error: "Transaction not found." }, 404);
       }
-      const table = shared ? "shared_transaction_categories" : "allowance_transaction_categories";
-      if (body.category === null) await query(`DELETE FROM ${table} WHERE owner=? AND account_id=? AND source_id=?`, accountId, sourceId).run();
-      else await query(`INSERT INTO ${table} (owner,account_id,source_id,category) VALUES (?,?,?,?)
-        ON CONFLICT (owner,account_id,source_id) DO UPDATE SET category=excluded.category`, accountId, sourceId, shared ? sharedCategory(body.category, shared) : category(body.category)).run();
+      if (shared) {
+        if (body.category === null) await query("DELETE FROM shared_transaction_categories WHERE owner=? AND account_id=? AND source_id=?",accountId,sourceId).run();
+        else await query(`INSERT INTO shared_transaction_categories (owner,account_id,source_id,category) VALUES (?,?,?,?)
+          ON CONFLICT (owner,account_id,source_id) DO UPDATE SET category=excluded.category`,accountId,sourceId,sharedCategory(body.category,shared)).run();
+      } else {
+        const statements = [
+          query("DELETE FROM allowance_transaction_categories WHERE owner=? AND account_id=? AND source_id=?",accountId,sourceId),
+          query("DELETE FROM personal_planned_transaction_categories WHERE owner=? AND account_id=? AND source_id=?",accountId,sourceId),
+        ];
+        if (body.category !== null) {
+          const planned = isBillCategory(body.category);
+          const table = planned ? "personal_planned_transaction_categories" : "allowance_transaction_categories";
+          statements.push(query(`INSERT INTO ${table} (owner,account_id,source_id,category) VALUES (?,?,?,?)`,accountId,sourceId,planned ? body.category : category(body.category)));
+        }
+        await db.batch(statements);
+      }
       break;
     }
     case "/category-rules": {
-      const pattern = field(body.pattern, 160).toLowerCase();
-      const direction = body.direction ?? "debit";
-      if (direction !== "debit" && direction !== "credit") throw new InputError("Choose a purchase or credit rule.");
-      const amountOre = body.amountOre == null ? null : money(body.amountOre, 1);
-      if (shared) {
-        const amount = amountOre ?? -1;
-        if (body.remove === true) await query("DELETE FROM shared_category_rules WHERE owner=? AND pattern=? AND direction=? AND amount_ore=?", pattern, direction, amount).run();
-        else await query(`INSERT INTO shared_category_rules (owner,pattern,direction,amount_ore,category) VALUES (?,?,?,?,?)
-          ON CONFLICT (owner,pattern,direction,amount_ore) DO UPDATE SET category=excluded.category`, pattern, direction, amount, sharedCategory(body.category, shared)).run();
-      } else if (direction === "debit" && amountOre === null) {
-        if (body.remove === true) await query("DELETE FROM allowance_category_rules WHERE owner=? AND pattern=?", pattern).run();
-        else await query(`INSERT INTO allowance_category_rules (owner,pattern,category) VALUES (?,?,?)
-          ON CONFLICT (owner,pattern) DO UPDATE SET category=excluded.category`, pattern, category(body.category)).run();
-      } else {
-        const amount = amountOre ?? -1;
-        if (body.remove === true) await query("DELETE FROM allowance_category_specific_rules WHERE owner=? AND pattern=? AND direction=? AND amount_ore=?", pattern, direction, amount).run();
-        else await query(`INSERT INTO allowance_category_specific_rules (owner,pattern,direction,amount_ore,category) VALUES (?,?,?,?,?)
-          ON CONFLICT (owner,pattern,direction,amount_ore) DO UPDATE SET category=excluded.category`, pattern, direction, amount, category(body.category)).run();
+      const {pattern,direction,amountOre} = ruleKey(body);
+      const amount = amountOre ?? -1;
+      const selected = {pattern,direction,amountOre};
+      const statements = deleteRuleStatements(query,shared,selected);
+      if (body.remove !== true) {
+        if (body.previous) {
+          const previous = ruleKey(body.previous);
+          if (previous.pattern !== pattern || previous.direction !== direction || previous.amountOre !== amountOre) statements.push(...deleteRuleStatements(query,shared,previous));
+        }
+        if (shared) statements.push(query("INSERT INTO shared_category_rules (owner,pattern,direction,amount_ore,category) VALUES (?,?,?,?,?)",pattern,direction,amount,sharedCategory(body.category,shared)));
+        else if (isBillCategory(body.category)) statements.push(query("INSERT INTO personal_planned_category_rules (owner,pattern,direction,amount_ore,category) VALUES (?,?,?,?,?)",pattern,direction,amount,body.category));
+        else if (direction === "debit" && amountOre === null) statements.push(query("INSERT INTO allowance_category_rules (owner,pattern,category) VALUES (?,?,?)",pattern,category(body.category)));
+        else statements.push(query("INSERT INTO allowance_category_specific_rules (owner,pattern,direction,amount_ore,category) VALUES (?,?,?,?,?)",pattern,direction,amount,category(body.category)));
       }
+      await db.batch(statements);
       break;
     }
     case "/imports":

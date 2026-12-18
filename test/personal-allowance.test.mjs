@@ -533,7 +533,7 @@ test("shared CSV payments reconcile once against each account's saved budget, wi
   assert.equal(data.transactions.find(row=>row.sourceId==="netflix").categorySource,"reconciled");
   assert.equal(data.transactions.find(row=>row.sourceId==="netflix").recordedPayment,true);
   assert.equal(data.transactions.find(row=>row.sourceId==="transfer").suggestedCategory,"bill:transfer");
-  assert.deepEqual(data.reconciliation,{matchedCount:1,pendingCount:1,pendingOre:10000});
+  assert.deepEqual(data.reconciliation,{matchedCount:1,matchedOre:21900,pendingCount:1,pendingOre:10000});
   const loan = (await call("loan")).data;
   assert.equal(loan.transactions.find(row=>row.sourceId==="eon").budgetCategory,"bill:eon");
   assert.ok(loan.transactions.filter(row=>row.sourceId.startsWith("insurance")).every(row=>row.budgetCategory==="unallocated"));
@@ -583,4 +583,79 @@ test("shared CSV payments reconcile once against each account's saved budget, wi
   env.BUDGET_BILLS.unpaidBills = async () => [{name:"Amazon Prime",amount:69,reconciliation:{account:"lotta",category:"bill:amazon",cycleStart:period.cycleStart}}];
   const crossReminders = await handleBudgetBills(new Request(origin+"/api/budget-bills"),env,{access:{getIdentity:async()=>({email:"brad@example.test"})}});
   assert.deepEqual((await crossReminders.json()).bills,[]);
+});
+
+test("personal planned payments leave allowances, rule details identify the winning rule, and both identities remain private", async t => {
+  t.mock.method(globalThis,"fetch",async()=>Response.json({keys:[jwk]}));
+  const db = database(), period = allowancePeriod();
+  const items = [
+    {category:"bill:spotify",name:"Spotify",account:"brad",plannedOre:21900,paid:true,recordedOre:21900},
+    {category:"bill:amazon",name:"Amazon Prime",account:"lotta",plannedOre:6900,paid:true,recordedOre:6900},
+    {category:"bill:utility",name:"Malmö stad",account:"loan",plannedOre:368400,paid:true,recordedOre:368400},
+    {category:"bill:chatgpt",name:"ChatGPT",account:"brad",plannedOre:24900,paid:true,recordedOre:24900},
+    {category:"bill:dn",name:"DN",account:"lotta",plannedOre:24900,paid:true,recordedOre:24900},
+  ];
+  const budgets = Object.fromEntries(["brad","lotta","joint","loan"].map(owner=>[owner,{owner,budgetOre:400000,items}]));
+  const env = {DB:db,VAULT_ACCESS_ISSUER:issuer,VAULT_ACCESS_AUDIENCE:"dev",PLANNER_ACCESS_AUDIENCE:"planner",PLANNER_TRANSACTIONS:"true",
+    ALLOWANCE_BRAD_EMAIL:"brad@example.test",ALLOWANCE_LOTTA_EMAIL:"lotta@example.test",
+    BUDGET_BILLS:{accountBudget:async owner=>budgets[owner],allowanceBudget:async(owner,cycleStart)=>({cycleStart,cycleEnd:period.cycleEnd,budgetOre:400000})}};
+  const assertions = Object.fromEntries(await Promise.all(["brad","lotta"].map(async owner=>[owner,await token(owner+"@example.test",{aud:["planner"]})])));
+  const call = (owner,route,body) => plannerTransactions(env,{assertion:assertions[owner],identity:owner,scope:"personal",route,
+    method:body===undefined?"GET":"POST",cycleStart:period.cycleStart,body,personalBudgets:budgets});
+  const row = (sourceId,amountOre,description)=>({sourceId,amountOre,description,bookedOn:period.cycleStart});
+  const accounts = {};
+  for (const owner of ["brad","lotta"]) {
+    await call(owner,"/accounts",{name:owner});
+    accounts[owner]=(await call(owner)).data.accounts[0].id;
+  }
+  await call("brad","/imports",{accountId:accounts.brad,transactions:[
+    row("spotify",-21900,"Spotify"),row("apple",-24900,"APPLE.COM/BILL"),row("utility",-368400,"MALM_STAD"),row("snus",-3700,"ICA"),row("refund",5000,"APPLE REFUND")
+  ]});
+  await call("lotta","/imports",{accountId:accounts.lotta,transactions:[row("amazon",-6900,"Amazon Prime"),row("dn",-24900,"Apple.com/bill"),row("personal",-8000,"Personal purchase")]});
+  const initial = (await call("brad")).data;
+  assert.equal(initial.transactions.find(r=>r.sourceId==="spotify").budgetCategory,"bill:spotify");
+  assert.equal(initial.summary.grossSpentOre,397000);
+  assert.equal(initial.accountBudget.owner,"brad");
+  assert.ok((await call("lotta")).data.transactions.every(r=>r.accountId===accounts.lotta));
+  assert.equal((await call("lotta","/transactions/category",{accountId:accounts.brad,sourceId:"apple",category:"bill:chatgpt"})).status,404);
+  await call("brad","/category-rules",{pattern:"apple",category:"allowance"});
+  await call("brad","/category-rules",{pattern:"apple",amountOre:24900,category:"bill:chatgpt"});
+  await call("brad","/category-rules",{pattern:"malm_stad",category:"bill:utility"});
+  await call("lotta","/transactions/category",{accountId:accounts.lotta,sourceId:"dn",category:"bill:dn"});
+  const applied = (await call("brad")).data;
+  const apple = applied.transactions.find(r=>r.sourceId==="apple");
+  assert.equal(apple.appliedRulePattern,"apple");
+  assert.equal(apple.appliedRuleAmountOre,24900);
+  assert.equal(apple.budgetCategory,"bill:chatgpt");
+  assert.equal(applied.transactions.find(r=>r.sourceId==="utility").appliedRulePattern,"malm_stad");
+  assert.equal(applied.summary.grossSpentOre,3700);
+  await call("brad","/transactions/category",{accountId:accounts.brad,sourceId:"apple",category:"allowance"});
+  const override = (await call("brad")).data.transactions.find(r=>r.sourceId==="apple");
+  assert.equal(override.categorySource,"manual");
+  assert.equal(override.overriddenRulePattern,"apple");
+  assert.equal(override.appliedRulePattern,null);
+  await call("brad","/transactions/category",{accountId:accounts.brad,sourceId:"apple",category:null});
+  await call("brad","/category-rules",{pattern:"apple.com",direction:"debit",amountOre:24900,category:"bill:chatgpt",previous:{pattern:"apple",direction:"debit",amountOre:24900}});
+  const edited = (await call("brad")).data;
+  assert.equal(edited.transactions.find(r=>r.sourceId==="apple").appliedRulePattern,"apple.com");
+  assert.ok(!edited.categoryRules.some(rule=>rule.pattern==="apple"&&rule.amountOre===24900));
+  await call("brad","/transactions/category",{accountId:accounts.brad,sourceId:"refund",category:"bill:chatgpt"});
+  const aggregate = await householdSpending(db,period.cycleStart,budgets);
+  assert.equal(aggregate.allowances.brad.grossSpentOre,3700);
+  assert.equal(aggregate.allowances.lotta.grossSpentOre,8000);
+  assert.equal(aggregate.bills.brad["bill:spotify"].spentOre,21900);
+  assert.equal(aggregate.bills.brad["bill:chatgpt"].spentOre,19900);
+  assert.equal(aggregate.bills.brad["bill:utility"].spentOre,368400);
+  assert.equal(aggregate.bills.lotta["bill:amazon"].spentOre,6900);
+  assert.equal(aggregate.bills.lotta["bill:dn"].spentOre,24900);
+  for (const owner of ["brad","lotta"]) {
+    const url = new URL(pathname,origin);
+    const response = await handlePersonalAllowance(new Request(url,{headers:{"Cf-Access-Jwt-Assertion":await token(owner+"@example.test")}}),env,url);
+    assert.equal((await response.json()).grossSpentOre,aggregate.allowances[owner].grossSpentOre);
+  }
+  const privateLotta = await allowanceWorker.fetch(new Request(origin+"/api/transactions?cycleStart="+period.cycleStart,{headers:{"Cf-Access-Jwt-Assertion":await token("lotta@example.test")}}),env);
+  const privateData = await privateLotta.json();
+  assert.equal(privateData.accountBudget.owner,"lotta");
+  assert.equal(privateData.summary.grossSpentOre,8000);
+  assert.equal(privateData.reconciliation.matchedCount,2);
 });

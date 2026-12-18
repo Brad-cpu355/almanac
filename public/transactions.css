@@ -43,6 +43,7 @@ button:disabled { opacity: .5; cursor: default; }
 .transaction-row.is-unallocated { background: light-dark(#fff7e2, #382d1d); border-left: 3px solid light-dark(#ca8a04, #d9a441); padding-inline: 8px; border-radius: 5px; }
 .transaction-row.is-unallocated .transaction-category select { border-color: light-dark(#ca8a04, #d9a441); }
 .transaction-row .transaction-unallocated-tag { color: light-dark(#805300, #f8d689); font-weight: 600; }
+.transaction-row .transaction-rule-applied { display:block; font-weight:600; color:light-dark(#16613f,#a9edc3); overflow-wrap:anywhere; }
 .transaction-rule-trigger { font-size: 12px; padding: 3px 7px; margin-top: 5px; }
 .transaction-amount { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .transaction-rule-row { display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid var(--border); }

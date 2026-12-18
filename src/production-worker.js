@@ -4,8 +4,8 @@ import { bradAllowanceSpending, householdSpending, plannerTransactions } from ".
 export { default } from "./worker.js";
 
 export class BradAllowance extends WorkerEntrypoint {
-  async spending(cycleStart) {
-    return bradAllowanceSpending(this.env.DB, cycleStart);
+  async spending(cycleStart,accountBudget) {
+    return bradAllowanceSpending(this.env.DB, cycleStart,accountBudget);
   }
   async householdSpending(cycleStart, accountBudgets) {
     return householdSpending(this.env.DB, cycleStart, accountBudgets);

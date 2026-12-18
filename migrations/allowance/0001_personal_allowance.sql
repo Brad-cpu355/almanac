@@ -94,3 +94,23 @@ CREATE TABLE IF NOT EXISTS shared_category_rules (
   category TEXT NOT NULL,
   PRIMARY KEY (owner,pattern,direction,amount_ore)
 );
+
+-- Named budget expenses are separate from personal allowance classifications.
+-- Existing category and rule records remain valid.
+CREATE TABLE IF NOT EXISTS personal_planned_transaction_categories (
+  owner TEXT NOT NULL CHECK (owner IN ('brad','lotta')),
+  account_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category LIKE 'bill:%'),
+  PRIMARY KEY (owner,account_id,source_id),
+  FOREIGN KEY (owner,account_id,source_id) REFERENCES allowance_transactions (owner,account_id,source_id)
+);
+
+CREATE TABLE IF NOT EXISTS personal_planned_category_rules (
+  owner TEXT NOT NULL CHECK (owner IN ('brad','lotta')),
+  pattern TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('debit','credit')),
+  amount_ore INTEGER NOT NULL CHECK (amount_ore=-1 OR amount_ore>0),
+  category TEXT NOT NULL CHECK (category LIKE 'bill:%'),
+  PRIMARY KEY (owner,pattern,direction,amount_ore)
+);
