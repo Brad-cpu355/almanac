@@ -57,13 +57,16 @@ export async function handlePersonalAllowance(request, env, url, allowedOwner) {
   const identity = owner;
   const query = (sql, ...args) => env.DB.prepare(sql).bind(owner, ...args);
   const route = url.pathname.slice(allowancePath.length);
+  const plannerBudget = owner === "brad" && env.BRAD_ALLOWANCE_INTEGRATION === "true";
   try {
     if (request.method === "GET") {
-      if (route === "") return reply({ identity, ...await summary(query) });
+      if (route === "") return reply({ identity, ...await withPlannerBudget(await summary(query), env, plannerBudget) });
       if (route === "/manage") {
         const offset = Number(url.searchParams.get("offset") ?? 0);
         if (!Number.isSafeInteger(offset) || offset < 0) throw new InputError("Invalid page offset.");
-        return reply({ identity, ...await listData(env.DB, query, offset, url.searchParams.get("all") === "1") });
+        const data = await listData(env.DB, query, offset, url.searchParams.get("all") === "1");
+        data.summary = await withPlannerBudget(data.summary, env, plannerBudget);
+        return reply({ identity, ...data });
       }
       return reply({ error: "Unknown allowance route." }, 404);
     }
@@ -74,6 +77,9 @@ export async function handlePersonalAllowance(request, env, url, allowedOwner) {
     }
     if (request.headers.get("X-Allowance-Identity") !== identity) {
       return reply({ error: "Reload your allowance before saving." }, 409);
+    }
+    if (plannerBudget && route === "/settings") {
+      return reply({ error: "Brad's allowance is managed in the Financial Planner." }, 409);
     }
     const raw = await request.text();
     if (new TextEncoder().encode(raw).length > 1_000_000) {
@@ -122,6 +128,33 @@ function summaryQuery(query, period) {
 
 function balance(period, row) {
   return { ...period, ...row, remainingOre: row.monthlyOre === null ? null : row.monthlyOre - row.spentOre };
+}
+
+async function withPlannerBudget(summary, env, enabled) {
+  if (!enabled) return summary;
+  try {
+    const budget = await env.BUDGET_BILLS.bradAllowanceBudget(summary.cycleStart);
+    if (budget?.cycleStart === summary.cycleStart && budget.cycleEnd === summary.cycleEnd &&
+        Number.isSafeInteger(budget.budgetOre) && budget.budgetOre >= 0) {
+      return { ...summary, monthlyOre: budget.budgetOre, remainingOre: budget.budgetOre - summary.spentOre, budgetSource: "planner" };
+    }
+  } catch { /* The local setting remains available while the planner is offline. */ }
+  return { ...summary, budgetSource: "planner-unavailable" };
+}
+
+// Private service-binding summary. The identity is fixed to Brad, and the
+// result contains no transaction records, descriptions, or account details.
+export async function bradAllowanceSpending(db, cycleStart) {
+  if (typeof cycleStart !== "string" || !/^\d{4}-\d{2}-25$/.test(cycleStart)) return null;
+  const date = new Date(cycleStart + "T12:00:00Z");
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== cycleStart) return null;
+  const period = allowancePeriod(date);
+  if (period.cycleStart !== cycleStart) return null;
+  const row = await db.prepare(`${allowanceRows}
+    SELECT COALESCE(SUM(CASE WHEN counted = 1 THEN -amount_ore ELSE 0 END), 0) AS spentOre,
+      COUNT(CASE WHEN booked_on BETWEEN ? AND ? THEN 1 END) AS transactionCount
+    FROM transactions`).bind("brad", period.cycleStart, period.cycleEnd, period.cycleStart, period.cycleEnd).first();
+  return { cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, spentOre: row.spentOre, transactionCount: row.transactionCount };
 }
 
 async function summary(query) {

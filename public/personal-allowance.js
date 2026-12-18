@@ -37,6 +37,8 @@ function clear() {
   busy = false;
   status.textContent = "";
   content.hidden = true;
+  if (find("allowancePlanner")) find("allowancePlanner").hidden = true;
+  find("allowanceSettings").hidden = false;
   manager.querySelectorAll("form").forEach(form => form.reset());
   find("allowanceImport").elements.accountId.replaceChildren();
   for (const id of ["allowanceRules", "allowanceTransactions", "allowanceImports"]) {
@@ -82,6 +84,14 @@ function renderList(id, entries, describe, action) {
 
 function showManagement(summary, data) {
   find("allowanceSettings").elements.monthly.value = summary.monthlyOre === null ? "" : summary.monthlyOre / 100;
+  find("allowanceSettings").hidden = !!summary.budgetSource;
+  const planner = find("allowancePlanner");
+  if (planner) {
+    planner.hidden = !summary.budgetSource;
+    find("allowancePlannerStatus").textContent = summary.budgetSource === "planner" ?
+      "Your allowance is linked to the Financial Planner for this pay cycle." :
+      "The Financial Planner is unavailable. Showing your previous standalone allowance.";
+  }
   const names = new Map(data.accounts.map(account => [account.id, account.name]));
   const select = find("allowanceImport").elements.accountId;
   const previousAccount = select.value;
@@ -128,6 +138,8 @@ async function refresh(reload = false) {
     identity = currentIdentity;
     totals.textContent = summary.cycleStart + " to " + summary.cycleEnd + " · " +
       amount(summary.spentOre) + " net spending";
+    if (summary.budgetSource === "planner") totals.append(" · " + amount(summary.monthlyOre) + " planner budget");
+    else if (summary.budgetSource === "planner-unavailable") totals.append(" · Planner unavailable");
     const ore = summary.remainingOre;
     if (ore !== null) {
       const remaining = headerBalance ?? document.createElement("strong");

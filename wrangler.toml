@@ -1,5 +1,5 @@
 name = "almanac"
-main = "src/worker.js"
+main = "src/production-worker.js"
 compatibility_date = "2024-09-23"
 preview_urls = false
 keep_vars = true
@@ -67,6 +67,7 @@ service = "family-budget-planner"
 entrypoint = "AlmanacBills"
 
 [vars]
+BRAD_ALLOWANCE_INTEGRATION = "true"
 VAULT_ADVANCED_AI = "true"
 VAULT_MONTHLY_LIMIT_USD = "5.00"
 BUDGET_ACCESS_ISSUER = "https://jolly-poetry-d8a7.cloudflareaccess.com"

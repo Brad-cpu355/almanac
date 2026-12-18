@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import allowanceWorker from "../src/allowance-worker.js";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { allowancePeriod, handlePersonalAllowance } from "../src/personal-allowance.js";
+import { allowancePeriod, handlePersonalAllowance, bradAllowanceSpending } from "../src/personal-allowance.js";
 
 test("switches allowance cycles at midnight on the 25th in Stockholm", () => {
   for (const [instant, cycleStart, cycleEnd] of [
@@ -200,4 +200,58 @@ test("isolates accounts, transactions, import history, rules and totals in both 
     }, "brad")).status, 200);
     await reconcile(42, 510461);
   }
+});
+
+test("Brad uses the current planner budget and exports only his cycle spending; Lotta keeps her own allowance", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ keys: [jwk] }));
+  const db = database();
+  const period = allowancePeriod();
+  let budgetOre = 400000, unavailable = false;
+  const env = {
+    VAULT_ACCESS_ISSUER: issuer, VAULT_ACCESS_AUDIENCE: "dev", ALLOWANCE_BRAD_EMAIL: "brad@example.test",
+    ALLOWANCE_LOTTA_EMAIL: "lotta@example.test", DB: db, BRAD_ALLOWANCE_INTEGRATION: "true",
+    BUDGET_BILLS: { async bradAllowanceBudget(cycleStart) {
+      assert.equal(cycleStart, period.cycleStart);
+      if (unavailable) throw new Error("offline");
+      return { cycleStart, cycleEnd: period.cycleEnd, budgetOre };
+    } },
+  };
+  async function call(owner, route = "", body) {
+    const url = new URL(pathname + route, origin);
+    const jwt = await token(owner + "@example.test");
+    const request = new Request(url, { method: body === undefined ? "GET" : "POST", headers: {
+      "Cf-Access-Jwt-Assertion": jwt, Origin: origin, "Content-Type": "application/json", "X-Allowance-Identity": owner,
+    }, body: JSON.stringify(body) });
+    const result = await handlePersonalAllowance(request, env, url);
+    return { status: result.status, ...await result.json() };
+  }
+  assert.equal((await call("brad", "/settings", { monthlyOre: 100 })).status, 409);
+  assert.equal((await call("lotta", "/settings", { monthlyOre: 300000 })).status, 200);
+  for (const owner of ["brad", "lotta"]) {
+    await call(owner, "/accounts", { name: owner });
+    const accountId = (await call(owner, "/manage")).accounts[0].id;
+    const transactions = [
+      { sourceId: "debit", bookedOn: period.cycleStart, description: "Purchase", amountOre: -450000 },
+      { sourceId: "credit", bookedOn: period.cycleEnd, description: "Refund", amountOre: 331 },
+    ];
+    await call(owner, "/imports", { accountId, transactions });
+    assert.equal((await call(owner, "/imports", { accountId, transactions })).imported, 0);
+  }
+  const summary = await call("brad");
+  assert.equal(summary.budgetSource, "planner");
+  assert.equal(summary.monthlyOre, 400000);
+  assert.equal(summary.spentOre, 449669);
+  assert.equal(summary.remainingOre, -49669);
+  assert.deepEqual(await bradAllowanceSpending(db, period.cycleStart), {
+    cycleStart: period.cycleStart, cycleEnd: period.cycleEnd, spentOre: 449669, transactionCount: 2,
+  });
+  assert.equal(await bradAllowanceSpending(db, "2026-02-24"), null);
+  budgetOre = 450000;
+  assert.equal((await call("brad", "/manage")).summary.remainingOre, 331);
+  assert.equal((await call("lotta")).monthlyOre, 300000);
+  await call("brad", "/rules", { pattern: "Purchase", include: false });
+  assert.equal((await bradAllowanceSpending(db, period.cycleStart)).spentOre, -331);
+  unavailable = true;
+  assert.equal((await call("brad")).budgetSource, "planner-unavailable");
+  assert.equal((await call("lotta")).spentOre, 449669);
 });
