@@ -22,6 +22,10 @@ export function lastImportText(entry, accountName) {
   return `Last import: ${importDate.format(new Date(entry.importedAt))} (Stockholm time)${accountName ? ` · ${accountName}` : ''} · ${entry.inserted} new${skipped ? `, ${skipped} skipped` : ''}`;
 }
 
+export function isUnallocated(row) {
+  return row.categorySource === 'default';
+}
+
 export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
   const find = id => document.getElementById(id);
   const privatePanel = find('transactions-private');
@@ -50,6 +54,7 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
   }
 
   options(filter, 'All categories');
+  filter.append(new Option('Unallocated', 'unallocated'));
   options(formRule.elements.category);
 
   function clearPrivate() {
@@ -57,7 +62,7 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
     data = undefined;
     privatePanel.hidden = true;
     find('transaction-identity').textContent = '';
-    for (const id of ['transaction-summary','transaction-list','transaction-rules','transaction-legacy-rules','transaction-imports']) find(id).replaceChildren();
+    for (const id of ['transaction-summary','transaction-list','transaction-rules','transaction-legacy-rules','transaction-imports','transaction-unallocated-count']) find(id).replaceChildren();
     for (const form of [formImport, formAccount, formRule]) form.reset();
     formImport.elements.accountId.replaceChildren();
     importNotice.hidden = true;
@@ -118,10 +123,13 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
     if (!data) return;
     const names = new Map(data.accounts.map(account => [account.id, account.name]));
     const query = search.value.trim().toLowerCase();
-    const rows = data.transactions.filter(row => (!filter.value || row.budgetCategory === filter.value) &&
+    const unallocatedCount = data.transactions.filter(isUnallocated).length;
+    find('transaction-unallocated-count').textContent = unallocatedCount ? `${unallocatedCount} unallocated transaction${unallocatedCount === 1 ? '' : 's'} on this page. Currently counted toward personal allowance.` : 'No unallocated transactions on this page.';
+    const rows = data.transactions.filter(row => (!filter.value || (filter.value === 'unallocated' ? isUnallocated(row) : row.budgetCategory === filter.value)) &&
       (!query || `${row.description} ${names.get(row.accountId) || ''}`.toLowerCase().includes(query)));
     const entries = rows.map(row => {
-      const line = element('div', undefined, 'transaction-row');
+      const unallocated = isUnallocated(row);
+      const line = element('div', undefined, 'transaction-row' + (unallocated ? ' is-unallocated' : ''));
       const date = element('div', row.bookedOn, 'transaction-date');
       date.append(element('small', names.get(row.accountId) || 'Bank account'));
       const description = element('div', row.description, 'transaction-description');
@@ -130,12 +138,13 @@ export function createTransactionPage({ periods, allowanceBudget, onChanged }) {
       const choose = element('select');
       choose.setAttribute('aria-label', 'Budget for ' + row.description);
       options(choose, 'Automatic');
-      choose.options[0].textContent = row.categorySource === 'manual' ? 'Automatic (remove override)' : 'Automatic · ' + (categories[row.budgetCategory] || 'Personal allowance');
+      choose.options[0].textContent = row.categorySource === 'manual' ? 'Automatic (remove override)' : (unallocated ? 'Default · ' : 'Automatic · ') + (categories[row.budgetCategory] || 'Personal allowance');
       choose.value = row.categorySource === 'manual' ? row.budgetCategory : '';
       choose.addEventListener('change', () => save('/transactions/category', {
         accountId: row.accountId, sourceId: row.sourceId, category: choose.value || null,
       }));
       classification.append(choose);
+      if (unallocated) classification.append(element('small', 'Unallocated', 'transaction-unallocated-tag'));
       const remove = element('button', 'Remove', 'btn-secondary transaction-remove');
       remove.type = 'button';
       remove.addEventListener('click', () => {

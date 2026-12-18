@@ -40,6 +40,9 @@ button:disabled { opacity: .5; cursor: default; }
 .transaction-import-notice[hidden] { display: none; }
 .transaction-row { display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1.5fr) auto minmax(130px,1fr) auto; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .transaction-row small { display: block; }
+.transaction-row.is-unallocated { background: light-dark(#fff7e2, #382d1d); border-left: 3px solid light-dark(#ca8a04, #d9a441); padding-inline: 8px; border-radius: 5px; }
+.transaction-row.is-unallocated .transaction-category select { border-color: light-dark(#ca8a04, #d9a441); }
+.transaction-row .transaction-unallocated-tag { color: light-dark(#805300, #f8d689); font-weight: 600; }
 .transaction-amount { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .transaction-rule-row { display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid var(--border); }
 .transaction-rule-row span { flex:1; overflow-wrap:anywhere; }
