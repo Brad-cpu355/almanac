@@ -164,7 +164,7 @@ function merchantMatches(description, name) {
 // and rules take precedence; ambiguous amounts stay visible for review.
 export function reconcileSharedRows(rows, budget) {
   const candidates = (budget?.items || []).filter(item =>
-    /^bill:[\w.-]{1,100}$/.test(item.category) && Number.isSafeInteger(item.plannedOre) && item.plannedOre > 0);
+    /^bill:[\w.-]{1,100}$/.test(item.category) && Number.isSafeInteger(item.plannedOre) && item.plannedOre >= 0);
   const unique = candidates.filter(item => candidates.filter(peer => peer.category === item.category).length === 1);
   const claimed = new Set(rows.filter(row => row.amountOre < 0 && row.budgetCategory.startsWith("bill:")).map(row => row.budgetCategory));
   const available = unique.filter(item => !claimed.has(item.category));
@@ -182,10 +182,10 @@ export function reconcileSharedRows(rows, budget) {
   }
   return rows.map(row => {
     if (resolved.has(row)) return resolved.get(row);
-    if (row.amountOre < 0 && row.budgetCategory.startsWith("bill:")) {
+    if (row.budgetCategory.startsWith("bill:")) {
       const item = unique.find(candidate => candidate.category === row.budgetCategory);
-      if (item) return { ...row, reconciliationName:item.name, recordedPayment:!!item.paid };
-      if (budget) return { ...row, needsReview:true };
+      if (item && row.amountOre < 0) return { ...row, reconciliationName:item.name, recordedPayment:!!item.paid };
+      if (!item && budget) return { ...row, needsReview:true };
     }
     if (!matches.has(row)) return row;
     const suggestions = available.filter(item => !claimed.has(item.category) && (amountMatches(row,item) || merchantMatches(row.description,item.name)));
@@ -431,7 +431,7 @@ async function listData(db, query, offset, all, period = allowancePeriod(), plan
     const resolved = reconcileSharedRows(cycleRows.results,accountBudget);
     const byId = new Map(resolved.map(row => [row.accountId + "\0" + row.sourceId,row]));
     ledger = ledger.map(row => byId.get(row.accountId + "\0" + row.sourceId) || row);
-    const pending = resolved.filter(row => row.amountOre < 0 && (row.needsReview || ["unallocated","planned"].includes(row.budgetCategory)));
+    const pending = resolved.filter(row => row.needsReview || row.budgetCategory === "planned" || row.amountOre < 0 && row.budgetCategory === "unallocated");
     reconciliation = {
       matchedCount: resolved.filter(row => row.amountOre < 0 && row.reconciliationName).length,
       pendingCount: pending.length,

@@ -558,4 +558,10 @@ test("shared CSV payments reconcile once against each account's saved budget, wi
   ];
   const reminders = await handleBudgetBills(new Request(origin+"/api/budget-bills"),env,{access:{getIdentity:async()=>({email:"brad@example.test"})}});
   assert.deepEqual((await reminders.json()).bills,[{name:"Swedbank",amount:580}]);
+  budgets.joint.items.push({category:"bill:clothes",name:"Clothes",plannedOre:0,paid:false,recordedOre:null});
+  await call("joint","/imports",{accountId:"joint",transactions:[row("clothes",-1000,"Clothes")]});
+  await call("joint","/transactions/category",{accountId:"joint",sourceId:"clothes",category:"bill:clothes"});
+  const zeroBudget = (await call("joint")).data.transactions.find(row=>row.sourceId==="clothes");
+  assert.equal(zeroBudget.reconciliationName,"Clothes");
+  assert.equal(zeroBudget.needsReview,undefined);
 });

@@ -168,12 +168,13 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
     if (!data) return;
     const names = new Map(data.accounts.map(account => [account.id, account.name]));
     const query = search.value.trim().toLowerCase();
-    const unallocatedCount = data.transactions.filter(isUnallocated).length;
+    const needsReview = row => isUnallocated(row) && (scope === 'personal' || row.budgetCategory !== 'excluded');
+    const unallocatedCount = data.transactions.filter(needsReview).length;
     find('transaction-unallocated-count').textContent = unallocatedCount ? `${unallocatedCount} unallocated transaction${unallocatedCount === 1 ? '' : 's'} on this page. ${scope === 'personal' ? 'Default purchases count toward allowance.' : 'Match existing payments or categorise new spending to include it in the budget without double counting.'} Default credits are excluded.` : 'No unallocated transactions on this page.';
-    const rows = data.transactions.filter(row => (!filter.value || (filter.value === 'unallocated' ? isUnallocated(row) : row.budgetCategory === filter.value)) &&
+    const rows = data.transactions.filter(row => (!filter.value || (filter.value === 'unallocated' ? needsReview(row) : row.budgetCategory === filter.value)) &&
       (!query || `${row.description} ${names.get(row.accountId) || ''}`.toLowerCase().includes(query)));
     const entries = rows.map(row => {
-      const unallocated = isUnallocated(row);
+      const unallocated = needsReview(row);
       const line = element('div', undefined, 'transaction-row' + (unallocated ? ' is-unallocated' : ''));
       const date = element('div', row.bookedOn, 'transaction-date');
       date.append(element('small', names.get(row.accountId) || 'Bank account'));
