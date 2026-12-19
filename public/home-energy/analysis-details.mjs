@@ -1,3 +1,4 @@
+import { renderElpatron } from "./elpatron-comparison.mjs?v=1";
 import { createDeviceInventory } from "./device-inventory.mjs?v=4";
 import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=3";
 import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";
@@ -170,6 +171,7 @@ function renderDetails() {
   renderMonthlyCop(document.getElementById("monthly-cop"), snapshot.heating);
   renderBreakdown(snapshot);
   renderInventory(snapshot);
+  renderElpatron(document.getElementById("elpatron-comparison"),snapshot.elpatronPeriods,snapshot.bills);
   updateHeating();
 }
 kind.value = snapshot.heating.find(reading => reading.kind === "electricity")?.kind ?? snapshot.heating[0]?.kind ?? "electricity";

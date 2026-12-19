@@ -1,3 +1,4 @@
+import { elpatronReading } from "./elpatron-periods.mjs";
 import { deviceArchive, deviceProfile, deviceProfileMonth, deviceReading } from "./energy-inventory.mjs";
 import { allocationReading } from "./energy-allocations.mjs";
 
@@ -43,6 +44,10 @@ export async function saveDashboardRecord(db, owner, input) {
     record = deviceArchive(input);
     if (!record) return null;
     category = `device-archive:${record.device}`;
+  } else if(operation === "elpatron"){
+    record=elpatronReading(input);
+    if(!record || record.month!==month) return null;
+    category=`elpatron:${record.id}`;
   } else {
     const { kind, heating, hotWater, complete } = input;
     if (!["heat", "electricity"].includes(kind) || (complete !== undefined && typeof complete !== "boolean") ||
@@ -70,12 +75,14 @@ export async function readDashboardDetails(db, owner) {
   const deviceReadings = [];
   const deviceProfiles = [];
   const deviceArchives = [];
+  const elpatronPeriods=[];
   const { results } = await db.prepare("SELECT category,body,issued_at FROM energy_dashboard_records WHERE owner=?").bind(owner).all();
   const syncTimes = { latest: null, bill: null, heat: null, electricity: null };
   for (const { category, body, issued_at } of results) {
     if (Number.isSafeInteger(issued_at)) {
       const syncKind = /^device(?:-profile|-archive)?:/.test(category) ? "device" : category;
-      syncTimes[syncKind] = Math.max(syncTimes[syncKind] ?? 0, issued_at);
+      if(category.startsWith("elpatron:")) syncTimes.elpatron = Math.max(syncTimes.elpatron ?? 0,issued_at);
+      else syncTimes[syncKind] = Math.max(syncTimes[syncKind] ?? 0, issued_at);
       syncTimes.latest = Math.max(syncTimes.latest ?? 0, issued_at);
     }
     const reading = JSON.parse(body);
@@ -84,9 +91,10 @@ export async function readDashboardDetails(db, owner) {
     else if (category.startsWith("device:")) deviceReadings.push(reading);
     else if (category.startsWith("device-profile:")) deviceProfiles.push(reading);
     else if (category.startsWith("device-archive:")) deviceArchives.push(reading);
+    else if(category.startsWith("elpatron:")) elpatronPeriods.push(reading);
     else heatingByKind.set(`${reading.month}/${reading.kind}`, reading);
   }
   const newestFirst = (a, b) => b.month.localeCompare(a.month);
   return { bills: [...billsByMonth.values()].sort(newestFirst), heating: [...heatingByKind.values()].sort(newestFirst),
-    allocations: [...allocations.values()].sort(newestFirst), deviceReadings: deviceReadings.sort(newestFirst), deviceProfiles, deviceArchives, syncTimes };
+    allocations: [...allocations.values()].sort(newestFirst), deviceReadings: deviceReadings.sort(newestFirst), deviceProfiles, deviceArchives, elpatronPeriods, syncTimes };
 }

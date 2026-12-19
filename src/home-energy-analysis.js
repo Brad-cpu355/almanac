@@ -1,3 +1,5 @@
+import { elpatronMarkup } from "../public/home-energy/elpatron-comparison.mjs";
+import { elpatronPeriods } from "./elpatron-periods.mjs";
 import { deviceInventoryMarkup } from "../public/home-energy/device-inventory.mjs";
 import { configuredDeviceInventory } from "./energy-inventory.mjs";
 import { monthlyBreakdownMarkup } from "../public/home-energy/monthly-breakdown.mjs";
@@ -14,9 +16,9 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=15">
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=16">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=14"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=15"></script>
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -89,6 +91,7 @@ const page = `<!doctype html>
     ${monthlyBreakdownMarkup()}
     ${deviceInventoryMarkup()}
     ${insightsMarkup(villaEstimateMarkup)}
+    ${elpatronMarkup()}
     <section id="analysis-monthly-costs" class="analysis-year-over-year" aria-labelledby="analysis-monthly-costs-title">
       <h2 id="analysis-monthly-costs-title">Monthly electricity costs</h2>
       <p id="analysis-bills-sync" class="analysis-sync-stamp" hidden></p>
@@ -149,6 +152,7 @@ export async function homeEnergyAnalysis(request, env) {
   }
   if (request.method === "HEAD") return new Response(null, { headers });
   const { deviceProfiles, deviceArchives, ...snapshot } = await readDashboardDetails(env.DB, owner);
+  snapshot.elpatronPeriods = elpatronPeriods(snapshot.elpatronPeriods);
   snapshot.villaComparison = villaComparisonText(snapshot.heating, snapshot.bills);
   snapshot.deviceInventory = configuredDeviceInventory(deviceProfiles, deviceArchives);
   if (new URL(request.url).searchParams.get("details") === "1") {

@@ -359,3 +359,9 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .device-inventory-table td { font-variant-numeric: tabular-nums; }
 .device-inventory-table small { display: block; color: var(--ink-muted); font-weight: 400; }
 .device-inventory-table .device-inventory-measured { color: var(--green); font-weight: 650; }
+
+.elpatron-table{width:100%;border-collapse:collapse;font-size:.88rem;margin-top:12px}
+.elpatron-table :is(td,th){padding:8px 6px;border-bottom:1px solid #dce6db;text-align:right;vertical-align:top}
+.elpatron-table th:first-child{text-align:left;min-width:160px}
+.elpatron-table small{display:block;color:var(--ink-muted);font-weight:400}
+.elpatron-summary{font-weight:650;margin-top:8px}
