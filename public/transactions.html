@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Transactions · Personal allowance</title>
-  <link rel="stylesheet" href="/transactions.css?v=2">
-  <script type="module" src="/lotta-transactions.js?v=7"></script>
+  <link rel="stylesheet" href="/transactions.css?v=3">
+  <script type="module" src="/lotta-transactions.js?v=8"></script>
 </head>
 <body>
   <main id="page-transactions">
@@ -53,6 +53,11 @@
             <label>Transaction type<select name="direction"><option value="debit">Purchase / debit</option><option value="credit">Credit / reimbursement</option></select></label>
             <label>Exact amount (SEK, optional)<input name="amount" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="Any amount"></label>
             <label>Budget category<select name="category" required></select></label>
+            <button type="button" id="transaction-rule-add-target" class="btn-secondary" hidden>+ Add another expense</button>
+            <div id="transaction-rule-group" class="transaction-rule-group" hidden>
+              <p class="simple-banner">Allocate one identical purchase to each expense per pay cycle, in this order. Extra matches need review.</p>
+              <div id="transaction-rule-targets"></div>
+            </div>
             <button type="submit" class="btn-secondary">Save rule</button>
           </form>
           <div id="transaction-rules"></div>

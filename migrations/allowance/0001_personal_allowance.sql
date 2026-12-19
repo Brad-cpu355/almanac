@@ -114,3 +114,14 @@ CREATE TABLE IF NOT EXISTS personal_planned_category_rules (
   category TEXT NOT NULL CHECK (category LIKE 'bill:%'),
   PRIMARY KEY (owner,pattern,direction,amount_ore)
 );
+
+-- A grouped rule maps identical debits to ordered, distinct planned expenses.
+-- Its base rule retains the first category and the same merchant-rule key.
+CREATE TABLE IF NOT EXISTS category_rule_groups (
+  owner TEXT NOT NULL CHECK (owner IN ('brad','lotta','joint','loan')),
+  pattern TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction='debit'),
+  amount_ore INTEGER NOT NULL CHECK (amount_ore>0),
+  targets_json TEXT NOT NULL CHECK (json_valid(targets_json) AND json_type(targets_json)='array'),
+  PRIMARY KEY(owner,pattern,direction,amount_ore)
+);

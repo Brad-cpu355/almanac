@@ -659,3 +659,56 @@ test("personal planned payments leave allowances, rule details identify the winn
   assert.equal(privateData.summary.grossSpentOre,8000);
   assert.equal(privateData.reconciliation.matchedCount,2);
 });
+
+test("grouped exact rules distribute identical payments once per expense and split payments still aggregate", async t => {
+  t.mock.method(globalThis,"fetch",async()=>Response.json({keys:[jwk]}));
+  const db = database(), period = allowancePeriod();
+  const budget={owner:"loan",budgetOre:1000000,items:[
+    {category:"bill:brad",name:"Brad union",account:"loan",plannedOre:16000,paid:true,recordedOre:16000},
+    {category:"bill:lotta",name:"Lotta union",account:"loan",plannedOre:16000,paid:true,recordedOre:16000},
+    {category:"bill:mortgage",name:"Bolån 1",account:"loan",plannedOre:791200,paid:true,recordedOre:791200},
+  ]};
+  const env = {DB:db,VAULT_ACCESS_ISSUER:issuer,PLANNER_ACCESS_AUDIENCE:"planner",PLANNER_TRANSACTIONS:"true",
+    ALLOWANCE_BRAD_EMAIL:"brad@example.test",ALLOWANCE_LOTTA_EMAIL:"lotta@example.test"};
+  const jwt = await token("brad@example.test",{aud:["planner"]});
+  const call = (route,body,cycleStart=period.cycleStart) => plannerTransactions(env,{assertion:jwt,identity:"brad",scope:"loan",route,
+    method:body===undefined?"GET":"POST",cycleStart,accountBudget:budget,body});
+  const groupRule = {pattern:"unak",direction:"debit",amountOre:16000,category:"bill:brad",additionalCategories:["bill:lotta"]};
+  assert.equal((await call("/category-rules",groupRule)).status,200);
+  assert.equal((await call("/category-rules",{...groupRule,amountOre:null})).status,400);
+  assert.equal((await call("/category-rules",{...groupRule,additionalCategories:["bill:brad"]})).status,400);
+  const row = (sourceId,amountOre,description,bookedOn=period.cycleStart)=>({sourceId,amountOre,description,bookedOn});
+  const first = row("union-1",-16000,"UNAK"), second = row("union-2",-16000,"UNAK"), third = row("union-3",-16000,"UNAK");
+  await call("/imports",{accountId:"loan",transactions:[first]});
+  let data=(await call()).data;
+  assert.equal(data.transactions[0].budgetCategory,"bill:brad");
+  assert.deepEqual(data.categoryRules[0].groupTargets,["bill:brad","bill:lotta"]);
+  await call("/imports",{accountId:"loan",transactions:[first,second]});
+  data=(await call()).data;
+  assert.equal(data.transactions.find(r=>r.sourceId==="union-1").budgetCategory,"bill:brad");
+  assert.equal(data.transactions.find(r=>r.sourceId==="union-2").budgetCategory,"bill:lotta");
+  await call("/imports",{accountId:"loan",transactions:[third,row("loan-1",-636500,"Överföring lån"),row("loan-2",-143900,"Överföring lån")]});
+  await call("/category-rules",{pattern:"överföring lån",amountOre:636500,category:"bill:mortgage"});
+  await call("/category-rules",{pattern:"överföring lån",amountOre:143900,category:"bill:mortgage"});
+  data=(await call()).data;
+  assert.equal(data.transactions.filter(r=>r.groupLimitReached).length,1);
+  const totals=await householdSpending(db,period.cycleStart,{loan:budget});
+  assert.equal(totals.bills.loan["bill:brad"].spentOre,16000);
+  assert.equal(totals.bills.loan["bill:lotta"].spentOre,16000);
+  assert.equal(totals.bills.loan["bill:mortgage"].spentOre,780400);
+  assert.equal(totals.bills.loan["bill:mortgage"].transactionCount,2);
+  assert.equal(totals.sharedCategories.loan.unallocated.spentOre,16000);
+  // An existing manual allocation reserves Lotta's expense, and does not
+  // consume another slot when the group rule is evaluated.
+  await call("/transactions/category",{accountId:"loan",sourceId:"union-1",category:"bill:lotta"});
+  data=(await call()).data;
+  assert.equal(data.transactions.find(r=>r.sourceId==="union-1").categorySource,"manual");
+  assert.equal(data.transactions.find(r=>r.sourceId==="union-2").budgetCategory,"bill:brad");
+  assert.equal(data.transactions.find(r=>r.sourceId==="union-3").groupLimitReached,true);
+  const next=allowancePeriod(new Date(period.cycleEnd+"T12:00:00Z").getTime()+86400000);
+  await call("/imports",{accountId:"loan",transactions:[row("next-1",-16000,"UNAK",next.cycleStart),row("next-2",-16000,"UNAK",next.cycleStart)]});
+  const nextData=(await call(undefined,undefined,next.cycleStart)).data;
+  assert.deepEqual(nextData.transactions.map(r=>r.budgetCategory).sort(),["bill:brad","bill:lotta"]);
+  await call("/category-rules",{...groupRule,remove:true});
+  assert.ok(!(await call()).data.categoryRules.some(rule=>rule.pattern==="unak"));
+});

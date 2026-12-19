@@ -52,10 +52,14 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
   const lastImport = find('transaction-last-import');
   const formAccount = find('transaction-account');
   const formRule = find('transaction-rule');
+  const ruleGroup = find('transaction-rule-group');
+  const ruleTargets = find('transaction-rule-targets');
+  const addRuleTarget = find('transaction-rule-add-target');
   const scopePicker = find('transaction-scope');
   let scope = 'personal';
   let scopeCategories = categories;
   let active = false, identity, data, offset = 0, generation = 0, busy = false, selectedKey, ruleEdit;
+  let additionalCategories = [];
 
   function categoryName(category, credit = false) {
     const name = scopeCategories[category] || (category === 'unallocated' ? 'Unallocated' : 'Previously allocated budget');
@@ -96,7 +100,36 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
 
   function updateRuleCategories(selected = formRule.elements.direction.value === 'credit' ? 'excluded' : Object.keys(scopeCategories)[0]) {
     options(formRule.elements.category, null, formRule.elements.direction.value === 'credit');
-    formRule.elements.category.value = Object.hasOwn(scopeCategories, selected) ? selected : Object.keys(scopeCategories)[0];
+    if (selected?.startsWith('bill:') && !Object.hasOwn(scopeCategories,selected)) formRule.elements.category.append(new Option(categoryName(selected),selected));
+    formRule.elements.category.value = Object.hasOwn(scopeCategories, selected) || selected?.startsWith('bill:') ? selected : Object.keys(scopeCategories)[0];
+    renderRuleTargets();
+  }
+
+  function renderRuleTargets() {
+    const primary = formRule.elements.category.value;
+    const canGroup = primary.startsWith('bill:') && formRule.elements.direction.value === 'debit';
+    const bills = Object.keys(scopeCategories).filter(value=>value.startsWith('bill:'));
+    if (!canGroup) additionalCategories = [];
+    additionalCategories = additionalCategories.filter(category=>category!==primary);
+    addRuleTarget.hidden = !canGroup || additionalCategories.length >= 19 || !bills.some(category=>category!==primary && !additionalCategories.includes(category));
+    ruleGroup.hidden = additionalCategories.length === 0;
+    ruleTargets.replaceChildren(...additionalCategories.map((category,index)=>{
+      const line = element('div',undefined,'transaction-rule-group-row');
+      const label = element('label','Then allocate to');
+      const select = element('select');
+      select.required = true;
+      const available = bills.filter(value=>value!==primary && (value===category || !additionalCategories.includes(value)));
+      if (!available.includes(category)) available.push(category);
+      select.replaceChildren(...available.map(value=>new Option(categoryName(value),value)));
+      select.value = category;
+      select.addEventListener('change',()=>{ additionalCategories[index]=select.value; renderRuleTargets(); });
+      label.append(select);
+      const remove = element('button','Remove expense','btn-secondary');
+      remove.type = 'button';
+      remove.addEventListener('click',()=>{ additionalCategories.splice(index,1); renderRuleTargets(); });
+      line.append(label,remove);
+      return line;
+    }));
   }
 
   options(filter, 'All categories');
@@ -107,6 +140,7 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
     identity = undefined;
     data = undefined;
     ruleEdit = undefined;
+    additionalCategories = [];
     privatePanel.hidden = true;
     find('transaction-identity').textContent = '';
     for (const id of ['transaction-summary','transaction-list','transaction-rules','transaction-legacy-rules','transaction-imports','transaction-unallocated-count']) find(id).replaceChildren();
@@ -208,7 +242,8 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
       if (unallocated) classification.append(element('small', 'Unallocated · review', 'transaction-unallocated-tag'));
       if (ruleApplied(row)) {
         const detail = row.appliedRulePattern ? ' · ' + row.appliedRulePattern + (row.appliedRuleAmountOre == null ? ' · any amount' : ' · ' + money(row.appliedRuleAmountOre)) : '';
-        classification.append(element('small',(row.categorySource === 'allowance-rule' ? 'Legacy rule applied' : 'Rule applied') + detail,'transaction-rule-applied'));
+        const groupDetail = row.groupLimitReached ? ' · all rule expenses filled; review' : row.groupOutsideCycle ? ' · select pay cycle to see allocation' : row.groupPosition ? ' · expense ' + row.groupPosition + ' of ' + row.groupSize : '';
+        classification.append(element('small',(row.categorySource === 'allowance-rule' ? 'Legacy rule applied' : 'Rule applied') + detail + groupDetail,'transaction-rule-applied'));
       } else if (row.categorySource === 'manual') {
         classification.append(element('small','Manual allocation' + (row.overriddenRulePattern ? ' · overrides rule ' + row.overriddenRulePattern : ''),'transaction-date'));
         if (row.overriddenRulePattern) {
@@ -230,10 +265,12 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
       createRule.type = 'button';
       createRule.addEventListener('click', () => {
         ruleEdit = editing ? {pattern:row.appliedRulePattern,direction:row.appliedRuleDirection,amountOre:row.appliedRuleAmountOre ?? null} : undefined;
+        const group = editing && row.appliedRuleTargets ? (Array.isArray(row.appliedRuleTargets) ? row.appliedRuleTargets : JSON.parse(row.appliedRuleTargets)) : [];
+        additionalCategories = group.slice(1);
         formRule.elements.pattern.value = editing ? ruleEdit.pattern : row.description.slice(0, 160);
         formRule.elements.direction.value = editing ? ruleEdit.direction : credit ? 'credit' : 'debit';
         formRule.elements.amount.value = editing ? ruleEdit.amountOre == null ? '' : (ruleEdit.amountOre/100).toFixed(2) : (Math.abs(row.amountOre) / 100).toFixed(2);
-        updateRuleCategories(row.budgetCategory);
+        updateRuleCategories(group[0] || row.budgetCategory);
         find('transaction-rule-panel').open = true;
         formRule.elements.pattern.focus();
       });
@@ -255,7 +292,8 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
     find(id).replaceChildren(...rules.map(rule => {
       const row = element('div', undefined, 'transaction-rule-row');
       const direction = rule.direction || 'debit';
-      const description = route === '/category-rules' ? `${direction === 'credit' ? 'Credit' : 'Purchase'} · ${rule.amountOre == null ? 'Any amount' : money(rule.amountOre)} · ${categoryName(rule.category, direction === 'credit')}` : rule.include ? 'Include in allowance' : 'Exclude from allowance';
+      const targets = rule.groupTargets?.length ? rule.groupTargets.map(category=>categoryName(category)).join(' → ')+' (one each per cycle)' : categoryName(rule.category,direction==='credit');
+      const description = route === '/category-rules' ? `${direction === 'credit' ? 'Credit' : 'Purchase'} · ${rule.amountOre == null ? 'Any amount' : money(rule.amountOre)} · ${targets}` : rule.include ? 'Include in allowance' : 'Exclude from allowance';
       const remove = element('button', 'Remove', 'btn-secondary');
       remove.type = 'button';
       remove.addEventListener('click', () => save(route, { pattern: rule.pattern, ...(route === '/category-rules' ? { direction, amountOre: rule.amountOre ?? null } : {}), remove: true }));
@@ -331,7 +369,7 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
         if (result.importedAt) renderLatestImport({ importedAt: result.importedAt, accountId: result.accountId || payload.accountId, inserted: result.imported, submitted: result.submitted });
       }
       if (route === '/accounts') formAccount.reset();
-      if (route === '/category-rules') { ruleEdit = undefined; formRule.reset(); updateRuleCategories(); }
+      if (route === '/category-rules') { ruleEdit = undefined; additionalCategories = []; formRule.reset(); updateRuleCategories(); }
       let message = importing ? '' : 'Saved.';
       try { await onChanged(selectedKey); } catch {
         message = 'Saved. Budget totals will refresh automatically.';
@@ -356,10 +394,23 @@ export function createTransactionPage({ periods, allowanceBudget, accountBudget,
 
   formAccount.addEventListener('submit', event => { event.preventDefault(); save('/accounts', { name: formAccount.elements.name.value }); });
   formRule.elements.direction.addEventListener('change', () => updateRuleCategories());
+  formRule.elements.category.addEventListener('change',renderRuleTargets);
+  addRuleTarget.addEventListener('click',()=>{
+    try {
+      if (ruleAmountOre(formRule.elements.amount.value) == null) throw new Error('Enter an exact purchase amount to allocate identical payments.');
+      const primary = formRule.elements.category.value;
+      const next = Object.keys(scopeCategories).find(category=>category.startsWith('bill:') && category!==primary && !additionalCategories.includes(category));
+      if (next) {additionalCategories.push(next); renderRuleTargets();}
+      status.textContent = '';
+    } catch (error) {
+      status.textContent=error.message;
+      formRule.elements.amount.focus();
+    }
+  });
   formRule.addEventListener('submit', event => {
     event.preventDefault();
     save('/category-rules', () => ({ pattern: formRule.elements.pattern.value, category: formRule.elements.category.value,
-      direction: formRule.elements.direction.value, amountOre: ruleAmountOre(formRule.elements.amount.value), ...(ruleEdit ? {previous:ruleEdit} : {}) }));
+      direction: formRule.elements.direction.value, amountOre: ruleAmountOre(formRule.elements.amount.value), additionalCategories:[...additionalCategories], ...(ruleEdit ? {previous:ruleEdit} : {}) }));
   });
   formImport.addEventListener('submit', event => {
     event.preventDefault();

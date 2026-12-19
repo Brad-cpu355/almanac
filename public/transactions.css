@@ -45,6 +45,8 @@ button:disabled { opacity: .5; cursor: default; }
 .transaction-row .transaction-unallocated-tag { color: light-dark(#805300, #f8d689); font-weight: 600; }
 .transaction-row .transaction-rule-applied { display:block; font-weight:600; color:light-dark(#16613f,#a9edc3); overflow-wrap:anywhere; }
 .transaction-rule-trigger { font-size: 12px; padding: 3px 7px; margin-top: 5px; }
+.transaction-rule-group{grid-column:1/-1;display:grid;gap:8px}.transaction-rule-group[hidden],#transaction-rule-add-target[hidden]{display:none}
+.transaction-rule-group-row{display:flex;align-items:end;gap:8px;flex-wrap:wrap}.transaction-rule-group-row label{flex:1 1 200px;min-width:0}
 .transaction-amount { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 .transaction-rule-row { display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px solid var(--border); }
 .transaction-rule-row span { flex:1; overflow-wrap:anywhere; }
