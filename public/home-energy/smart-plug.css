@@ -1,0 +1,16 @@
+#smart-plug-monitor{margin:1rem 0}
+#smart-plug-monitor>summary{font-size:1.15rem;font-weight:650;cursor:pointer}
+.smart-plug-controls{display:flex;align-items:end;gap:.75rem;flex-wrap:wrap;margin:1rem 0}
+.smart-plug-controls label{display:grid;gap:.3rem;font-size:.85rem}
+.smart-plug-controls input,.smart-plug-controls select,.smart-plug-controls button{font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:.45rem;padding:.5rem;max-width:100%}
+.smart-plug-controls button{cursor:pointer}
+.smart-plug-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.75rem;margin:1rem 0}
+.smart-plug-metrics div{border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:.7rem;padding:.75rem}
+.smart-plug-metrics dt{font-size:.85rem;opacity:.8}
+.smart-plug-metrics dd{margin:.4rem 0 0;font-weight:650;font-size:1.2rem;overflow-wrap:anywhere}
+.smart-plug-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.smart-plug-table th,.smart-plug-table td{text-align:left;padding:.45rem .65rem;border-bottom:1px solid color-mix(in srgb,currentColor 20%,transparent)}
+.smart-plug-table th:nth-child(2),.smart-plug-table td:nth-child(2),.smart-plug-table th:nth-child(3),.smart-plug-table td:nth-child(3){text-align:right}
+.smart-plug-import{margin-top:1rem}
+#smart-plug-note{font-size:.85rem;opacity:.8;margin:1rem 0}
+@media(max-width:500px){.smart-plug-table{font-size:.8rem}.smart-plug-table td,.smart-plug-table th{padding:.35rem}}
