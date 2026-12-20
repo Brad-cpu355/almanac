@@ -1,0 +1,45 @@
+name: Validate Home Energy smart plugs
+on:
+  push:
+    branches: [feature/home-energy-smart-plugs]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy Home Energy smart plugs to private development only
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build:pdf
+      - run: node --test
+      - run: npx wrangler deploy --dry-run --config wrangler.dev.toml
+  deploy:
+    needs: validate
+    if: github.ref == 'refs/heads/feature/home-energy-smart-plugs' && ((github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-smart-plug-dev]')))
+    runs-on: ubuntu-latest
+    environment: vault-development
+    concurrency: vault-development-deploy
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build:pdf
+      - name: Apply additive smart-plug schema to preview only
+        run: |
+          npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/energy/0001_smart_plug.sql
+          npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --command 'SELECT count(*) FROM smart_plug_daily; SELECT count(*) FROM smart_plug_imports;'
+      - run: npx wrangler deploy --config wrangler.dev.toml
