@@ -89,7 +89,7 @@ export async function handlePersonalAllowance(request, env, url, allowedOwner) {
   }
 }
 
-const allowanceRows = `
+const allowanceRows = (cycleOnly = false) => `
   WITH viewer(owner, cycle_start, cycle_end) AS (VALUES (?, ?, ?)),
   transactions AS (
     SELECT t.*, (t.booked_on BETWEEN viewer.cycle_start AND viewer.cycle_end
@@ -97,7 +97,7 @@ const allowanceRows = `
         WHERE r.owner = t.owner AND instr(t.search_text, r.pattern) > 0
         ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1), 1) = 1)) AS counted
     FROM allowance_transactions t JOIN viewer ON t.owner = viewer.owner
-    WHERE t.removed = 0
+    WHERE t.removed = 0 ${cycleOnly ? "AND t.booked_on BETWEEN viewer.cycle_start AND viewer.cycle_end" : ""}
   )`;
 
 export function allowancePeriod(now = new Date()) {
@@ -113,7 +113,7 @@ export function allowancePeriod(now = new Date()) {
 }
 
 function summaryQuery(query, period) {
-  return query(`${allowanceRows}
+  return query(`${allowanceRows(true)}
     SELECT
       (SELECT monthly_ore FROM allowance_settings WHERE owner = viewer.owner) AS monthlyOre,
       COALESCE((SELECT SUM(-amount_ore) FROM transactions WHERE counted = 1), 0) AS spentOre
@@ -135,7 +135,7 @@ async function listData(db, query, offset, all) {
     summaryQuery(query, period),
     query("SELECT id, name FROM allowance_accounts WHERE owner = ? ORDER BY name, id"),
     query("SELECT pattern, include FROM allowance_rules WHERE owner = ? ORDER BY pattern"),
-    query(`${allowanceRows} SELECT account_id AS accountId, source_id AS sourceId, booked_on AS bookedOn,
+    query(`${allowanceRows(!all)} SELECT account_id AS accountId, source_id AS sourceId, booked_on AS bookedOn,
       description, amount_ore AS amountOre, counted FROM transactions WHERE counted = 1 OR ?
       ORDER BY booked_on DESC, account_id, source_id LIMIT 200 OFFSET ?`,
       period.cycleStart, period.cycleEnd, Number(all), offset),

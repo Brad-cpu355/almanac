@@ -642,8 +642,8 @@
 <link rel="stylesheet" href="./global-search.css?v=1">
 <link rel="stylesheet" href="./navigation.css?v=1">
 <link rel="stylesheet" href="./inbox.css?v=1">
-<script type="module" src="/budget-bills.js"></script>
-<script type="module" src="/personal-allowance.js?v=2"></script>
+<script type="module" src="/budget-bills.js?v=2"></script>
+<script type="module" src="/personal-allowance.js?v=3"></script>
 <style>
 .vault-answer-panel{background:var(--surface-2);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:16px;margin:16px 0 12px;color:var(--ink);overflow-wrap:anywhere}
 .vault-answer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;color:var(--accent-strong)}
@@ -1377,7 +1377,7 @@
     },
     startPolling(){
       if(this.pollTimer) clearInterval(this.pollTimer);
-      this.pollTimer = setInterval(function(){ Store.refresh(); }, POLL_MS);
+      this.pollTimer = setInterval(function(){ if (!document.hidden) Store.refresh(); }, 60000);
     },
     async refresh(){
       try{

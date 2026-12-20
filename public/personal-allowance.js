@@ -236,5 +236,5 @@ window.addEventListener("focus", () => refresh());
 window.addEventListener("pagehide", clear);
 window.addEventListener("pageshow", () => refresh());
 updates?.addEventListener("message", () => refresh());
-setInterval(() => refresh(), 5000);
+setInterval(() => refresh(), 60_000);
 refresh();
