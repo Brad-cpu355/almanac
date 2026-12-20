@@ -22,4 +22,11 @@ export async function attachments(request,env,parent,access){
 }
 
 export async function ensureAttachments(db){await db.prepare("CREATE TABLE IF NOT EXISTS item_attachments (id TEXT PRIMARY KEY, parent TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, target TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '')").run(); await db.prepare("CREATE INDEX IF NOT EXISTS item_attachments_parent ON item_attachments(parent)").run();}
-export async function sweepAttachments(env){const db=env.DB;await ensureAttachments(db);const {results}=await db.prepare("SELECT id,target,kind FROM item_attachments a WHERE (parent LIKE 'event:%' AND NOT EXISTS (SELECT 1 FROM events e WHERE a.parent='event:'||e.id)) OR (parent LIKE 'list:%' AND NOT EXISTS (SELECT 1 FROM checklist_items i WHERE a.parent='list:'||i.list_id||':'||i.id)) LIMIT 100").all();for(const row of results){if(row.kind==="file"){if(row.target!=="event-list-attachments/"+row.id)throw Error("Unexpected attachment storage key");await env.VAULT_FILES.delete(row.target);}await db.prepare("DELETE FROM item_attachments WHERE id=?").bind(row.id).run();}}
+export async function sweepAttachments(env){
+ const db=env.DB;await ensureAttachments(db);
+ const {results}=await db.prepare(`SELECT id,target,kind FROM item_attachments a
+   WHERE (parent LIKE 'event:%' AND NOT EXISTS (SELECT 1 FROM events e WHERE e.id=substr(a.parent,7) AND a.parent='event:'||e.id))
+   OR (parent LIKE 'list:%' AND NOT EXISTS (SELECT 1 FROM checklist_items i
+     WHERE i.id=substr(a.parent,6+instr(substr(a.parent,6),':')) AND a.parent='list:'||i.list_id||':'||i.id)) LIMIT 100`).all();
+ for(const row of results){if(row.kind==="file"){if(row.target!=="event-list-attachments/"+row.id)throw Error("Unexpected attachment storage key");await env.VAULT_FILES.delete(row.target);}await db.prepare("DELETE FROM item_attachments WHERE id=?").bind(row.id).run();}
+}

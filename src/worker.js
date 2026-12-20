@@ -38,7 +38,9 @@ export default {
     await consumeVaultJobs(batch, env);
   },
   async scheduled(event, env) {
-    try { await ensureLists(env.DB); await sweepAttachments(env); } catch(error) { console.error("Attachment cleanup failed",error); }
+    if (event.cron === "* * * * *" && event.scheduledTime % (15 * 60_000) === 0) {
+      try { await ensureLists(env.DB); await sweepAttachments(env); } catch(error) { console.error("Attachment cleanup failed",error); }
+    }
     if (event.cron === "* * * * *") {
       await Promise.all([
         env.VAULT_QUEUE && recoverVaultJobs(env),
@@ -374,7 +376,11 @@ async function handleApi(request, env, url) {
     if(type==="counts"&&segments.length===3&&request.method==="GET"){
       await ensureLists(env.DB);await ensureAttachments(env.DB);
       const access=await listAccess(request,env.DB);
-      const {results}=await env.DB.prepare("SELECT a.parent,COUNT(*) AS count FROM item_attachments a WHERE EXISTS (SELECT 1 FROM events e WHERE a.parent='event:'||e.id) OR EXISTS (SELECT 1 FROM checklist_items i LEFT JOIN checklist_locks l ON l.list_id=i.list_id WHERE a.parent='list:'||i.list_id||':'||i.id AND (l.list_id IS NULL OR (l.list_id=? AND l.verifier=?))) GROUP BY a.parent").bind(access?.id||"",access?.verifier||"").all();
+      const {results}=await env.DB.prepare(`SELECT a.parent,COUNT(*) AS count FROM item_attachments a
+        WHERE (a.parent GLOB 'event:*' AND EXISTS (SELECT 1 FROM events e WHERE e.id=substr(a.parent,7)))
+        OR (a.parent GLOB 'list:*' AND EXISTS (SELECT 1 FROM checklist_items i LEFT JOIN checklist_locks l ON l.list_id=i.list_id
+          WHERE i.id=substr(a.parent,6+instr(substr(a.parent,6),':')) AND a.parent='list:'||i.list_id||':'||i.id
+          AND (l.list_id IS NULL OR (l.list_id=? AND l.verifier=?)))) GROUP BY a.parent`).bind(access?.id||"",access?.verifier||"").all();
       return Response.json(Object.fromEntries(results.map(r=>[r.parent,r.count])),{headers:{"Cache-Control":"no-store"}});
     }
     if(type==="event"&&first&&!second&&segments.length===4){

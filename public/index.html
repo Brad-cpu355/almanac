@@ -659,8 +659,8 @@
 <link rel="stylesheet" href="./global-search.css?v=1">
 <link rel="stylesheet" href="./navigation.css?v=1">
 <link rel="stylesheet" href="./inbox.css?v=1">
-<script type="module" src="/budget-bills.js"></script>
-<script type="module" src="/personal-allowance.js?v=7"></script>
+<script type="module" src="/budget-bills.js?v=2"></script>
+<script type="module" src="/personal-allowance.js?v=8"></script>
 <style>
 .vault-answer-panel{background:var(--surface-2);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:16px;margin:16px 0 12px;color:var(--ink);overflow-wrap:anywhere}
 .vault-answer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;color:var(--accent-strong)}
@@ -1394,7 +1394,7 @@
     },
     startPolling(){
       if(this.pollTimer) clearInterval(this.pollTimer);
-      this.pollTimer = setInterval(function(){ Store.refresh(); }, POLL_MS);
+      this.pollTimer = setInterval(function(){ if (!document.hidden) Store.refresh(); }, 60000);
     },
     async refresh(){
       try{
@@ -2920,7 +2920,7 @@
   const attachmentCountCache=new Map();
   function invalidateAttachmentCounts(){attachmentCountCache.clear();}
   async function attachmentCount(node,path,token=""){
-    try{let entry=attachmentCountCache.get(token);if(!entry||Date.now()-entry.time>15000){entry={time:Date.now(),promise:fetch("/api/attachments/counts",{cache:"no-store",headers:token?{"X-List-Unlock":token}:{}}).then(r=>{if(!r.ok)throw Error("Counts unavailable");return r.json();})};attachmentCountCache.set(token,entry);}
+    try{let entry=attachmentCountCache.get(token);if(!entry||Date.now()-entry.time>60000){entry={time:Date.now(),promise:fetch("/api/attachments/counts",{cache:"no-store",headers:token?{"X-List-Unlock":token}:{}}).then(r=>{if(!r.ok)throw Error("Counts unavailable");return r.json();})};attachmentCountCache.set(token,entry);}
       const counts=await entry.promise;if(!node.isConnected||attachmentCountCache.get(token)!==entry)return;const key=path.split("/").slice(3).map(decodeURIComponent).join(":");const count=counts[key]||0;node.textContent=count?"📎 "+count:(node.tagName==="BUTTON"?"📎":"");node.hidden=!count&&node.tagName!=="BUTTON";
     }catch{}
   }

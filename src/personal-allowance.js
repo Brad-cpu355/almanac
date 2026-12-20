@@ -135,15 +135,17 @@ export async function handlePersonalAllowance(request, env, url, allowedOwner) {
   }
 }
 
-const allowanceRows = `
+// Current-cycle requests can use the existing owner, removed and booked_on index.
+// Materialize rule matches once because several result fields use the same match.
+const allowanceRows = (cycleOnly = false) => `
   WITH viewer(owner, cycle_start, cycle_end) AS (VALUES (?, ?, ?)),
-  category_rules AS (
-    SELECT owner,pattern,category,direction,amount_ore FROM shared_category_rules
-    UNION ALL SELECT owner,pattern,category,direction,amount_ore FROM personal_planned_category_rules
-    UNION ALL SELECT owner,pattern,category,direction,amount_ore FROM allowance_category_specific_rules
-    UNION ALL SELECT owner,pattern,category,'debit',-1 FROM allowance_category_rules
+  category_rules AS MATERIALIZED (
+    SELECT owner,pattern,category,direction,amount_ore FROM shared_category_rules WHERE owner=(SELECT owner FROM viewer)
+    UNION ALL SELECT owner,pattern,category,direction,amount_ore FROM personal_planned_category_rules WHERE owner=(SELECT owner FROM viewer)
+    UNION ALL SELECT owner,pattern,category,direction,amount_ore FROM allowance_category_specific_rules WHERE owner=(SELECT owner FROM viewer)
+    UNION ALL SELECT owner,pattern,category,'debit',-1 FROM allowance_category_rules WHERE owner=(SELECT owner FROM viewer)
   ),
-  matched AS (
+  matched AS MATERIALIZED (
     SELECT t.*, (t.booked_on BETWEEN viewer.cycle_start AND viewer.cycle_end) AS in_cycle,
       COALESCE((SELECT c.category FROM shared_transaction_categories c WHERE c.owner=t.owner AND c.account_id=t.account_id AND c.source_id=t.source_id),
         (SELECT c.category FROM personal_planned_transaction_categories c WHERE c.owner=t.owner AND c.account_id=t.account_id AND c.source_id=t.source_id),
@@ -158,7 +160,7 @@ const allowanceRows = `
         WHERE r.owner = t.owner AND instr(t.search_text, r.pattern) > 0
         ORDER BY length(r.pattern) DESC, r.pattern ASC LIMIT 1) AS legacy_rule
     FROM allowance_transactions t JOIN viewer ON t.owner = viewer.owner
-    WHERE t.removed = 0
+    WHERE t.removed = 0 ${cycleOnly ? "AND t.booked_on BETWEEN viewer.cycle_start AND viewer.cycle_end" : ""}
   ), classified AS (
     SELECT *, COALESCE(manual_category, json_extract(matched_rule,'$.category'), CASE WHEN amount_ore<0 AND owner IN ('joint','loan') THEN 'unallocated' WHEN amount_ore<0 AND COALESCE(json_extract(legacy_rule,'$.include'),1)=1 THEN 'allowance' ELSE 'excluded' END) AS budget_category,
       CASE WHEN manual_category IS NOT NULL THEN 'manual' WHEN matched_rule IS NOT NULL THEN 'rule'
@@ -177,7 +179,7 @@ const transactionFields = `account_id AS accountId, source_id AS sourceId, booke
     (SELECT i.imported_at FROM allowance_imports i WHERE i.owner=transactions.owner AND i.account_id=transactions.account_id AND i.id=transactions.import_id) AS importedAt,
     CASE WHEN category_source='manual' THEN COALESCE(json_extract(matched_rule,'$.pattern'),CASE WHEN amount_ore<0 THEN json_extract(legacy_rule,'$.pattern') END) END AS overriddenRulePattern`;
 
-const cycleTransactionRows = `${allowanceRows}
+const cycleTransactionRows = `${allowanceRows(true)}
   SELECT ${transactionFields} FROM transactions WHERE in_cycle=1
   ORDER BY booked_on DESC, account_id, source_id`;
 
@@ -308,13 +310,13 @@ export function allowancePeriod(now = new Date()) {
 }
 
 function summaryQuery(query, period) {
-  return query(`${allowanceRows}
+  return query(`${allowanceRows(true)}
     SELECT
       (SELECT monthly_ore FROM allowance_settings WHERE owner = viewer.owner) AS monthlyOre,
-      COALESCE((SELECT SUM(-amount_ore) FROM transactions WHERE counted = 1), 0) AS spentOre,
-      COALESCE((SELECT SUM(-amount_ore) FROM transactions WHERE counted=1 AND amount_ore<0), 0) AS grossSpentOre,
-      COALESCE((SELECT SUM(amount_ore) FROM transactions WHERE counted=1 AND amount_ore>0), 0) AS reimbursementsOre
-    FROM viewer`, period.cycleStart, period.cycleEnd);
+      COALESCE(SUM(-amount_ore), 0) AS spentOre,
+      COALESCE(SUM(-amount_ore) FILTER (WHERE amount_ore<0), 0) AS grossSpentOre,
+      COALESCE(SUM(amount_ore) FILTER (WHERE amount_ore>0), 0) AS reimbursementsOre
+    FROM viewer LEFT JOIN transactions ON counted=1`, period.cycleStart, period.cycleEnd);
 }
 
 function balance(period, row) {
@@ -493,7 +495,7 @@ async function listData(db, query, offset, all, period = allowancePeriod(), plan
     summaryQuery(query, period),
     query("SELECT id, name FROM allowance_accounts WHERE owner = ? ORDER BY name, id"),
     query("SELECT pattern, include FROM allowance_rules WHERE owner = ? ORDER BY pattern"),
-    query(`${allowanceRows} SELECT ${transactionFields} FROM transactions WHERE ${planner ? "in_cycle" : "counted"} = 1 OR ?
+    query(`${allowanceRows(!all)} SELECT ${transactionFields} FROM transactions WHERE ${planner ? "in_cycle" : "counted"} = 1 OR ?
       ORDER BY booked_on DESC, account_id, source_id LIMIT 200 OFFSET ?`,
       period.cycleStart, period.cycleEnd, Number(all), offset),
     query(`SELECT id, account_id AS accountId, imported_at AS importedAt, submitted, inserted

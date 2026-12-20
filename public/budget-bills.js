@@ -71,5 +71,5 @@ document.addEventListener("visibilitychange", () => {
 window.addEventListener("pagehide", clearBills);
 window.addEventListener("pageshow", refreshBills);
 window.addEventListener("focus", refreshBills);
-setInterval(refreshBills, 25000);
+setInterval(refreshBills, 120_000);
 if (document.readyState === "complete") refreshBills();
