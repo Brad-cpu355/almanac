@@ -19,6 +19,8 @@ const page = `<!doctype html>
   <link rel="stylesheet" href="/home-energy/analysis.css?v=16">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
   <script type="module" src="/home-energy/analysis-details.mjs?v=15"></script>
+  <script type="module" src="/home-energy/smart-plug.mjs?v=1"></script>
+  <link rel="stylesheet" href="/home-energy/smart-plug.css?v=1">
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -90,6 +92,38 @@ const page = `<!doctype html>
     </section>
     ${monthlyBreakdownMarkup()}
     ${deviceInventoryMarkup()}
+    <details id="smart-plug-monitor" class="analysis-disclosure">
+      <summary>Smart plug consumption</summary>
+      <div class="smart-plug-controls">
+        <label>Device <select id="smart-plug-device"><option value="main-pc">Main PC</option></select></label>
+        <label>Period <select id="smart-plug-period">
+          <option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+          <option value="365">Last 365 days</option>
+        </select></label>
+        <button id="smart-plug-refresh" type="button">Refresh</button>
+      </div>
+      <p id="smart-plug-status" role="status">Open to load data.</p>
+      <dl class="smart-plug-metrics">
+        <div><dt>Recorded energy</dt><dd id="smart-plug-total">—</dd></div>
+        <div><dt>Estimated cost</dt><dd id="smart-plug-cost">—</dd></div>
+        <div><dt>Latest automatic reading</dt><dd id="smart-plug-last">—</dd></div>
+      </dl>
+      <p id="smart-plug-empty" hidden>No readings for the selected period.</p>
+      <div class="usage-table-scroll">
+        <table class="smart-plug-table"><thead><tr><th>Date</th><th>kWh</th><th>SEK</th><th>Coverage</th></tr></thead><tbody id="smart-plug-days"></tbody></table>
+      </div>
+      <p id="smart-plug-note"></p>
+      <details class="smart-plug-import">
+        <summary>Import completed day from Smart Life</summary>
+        <p>Enter the full daily total, not a partial day's reading. It replaces that day's automatic total in this report.</p>
+        <form id="smart-plug-import" class="smart-plug-controls">
+          <label>Date <input id="smart-plug-import-day" type="date" required></label>
+          <label>kWh <input id="smart-plug-import-kwh" type="number" min="0" max="600" step="any" required></label>
+          <button id="smart-plug-submit" type="submit">Save daily reading</button>
+        </form>
+        <p id="smart-plug-import-status" role="status"></p>
+      </details>
+    </details>
     ${insightsMarkup(villaEstimateMarkup)}
     ${elpatronMarkup()}
     <section id="analysis-monthly-costs" class="analysis-year-over-year" aria-labelledby="analysis-monthly-costs-title">
@@ -163,4 +197,5 @@ export async function homeEnergyAnalysis(request, env) {
     `<script id="analysis-saved-details" type="application/json">${safeJson}</script>`);
   return new Response(html, { headers });
 }
+
 
