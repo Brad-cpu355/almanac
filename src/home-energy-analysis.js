@@ -19,8 +19,8 @@ const page = `<!doctype html>
   <link rel="stylesheet" href="/home-energy/analysis.css?v=16">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
   <script type="module" src="/home-energy/analysis-details.mjs?v=15"></script>
-  <script type="module" src="/home-energy/smart-plug.mjs?v=1"></script>
-  <link rel="stylesheet" href="/home-energy/smart-plug.css?v=1">
+  <script type="module" src="/home-energy/smart-plug.mjs?v=2"></script>
+  <link rel="stylesheet" href="/home-energy/smart-plug.css?v=2">
 </head>
 <body>
 <main class="energy-analysis-layout">
@@ -94,8 +94,19 @@ const page = `<!doctype html>
     ${deviceInventoryMarkup()}
     <details id="smart-plug-monitor" class="analysis-disclosure">
       <summary>Smart plug consumption</summary>
+      <div class="smart-plug-assignment">
+        <h3>Connected appliance</h3>
+        <form id="smart-plug-assignment" class="smart-plug-controls">
+          <label>Smart plug <select id="smart-plug-physical" required disabled></select></label>
+          <label>Currently measuring <select id="smart-plug-target" disabled></select></label>
+          <label id="smart-plug-new-label" hidden>Appliance name <input id="smart-plug-new" maxlength="80" placeholder="PC + monitors"></label>
+          <button id="smart-plug-assign" type="submit" disabled>Save assignment</button>
+        </form>
+        <p>Update the assignment when you move a plug. Each appliance keeps its own history. The interval spanning a change is recorded as a gap.</p>
+        <p id="smart-plug-assignment-status" role="status"></p>
+      </div>
       <div class="smart-plug-controls">
-        <label>Device <select id="smart-plug-device"><option value="main-pc">Main PC</option></select></label>
+        <label>Appliance history <select id="smart-plug-device"><option value="main-pc">Main PC</option></select></label>
         <label>Period <select id="smart-plug-period">
           <option value="7">Last 7 days</option><option value="30">Last 30 days</option>
           <option value="365">Last 365 days</option>
@@ -115,7 +126,7 @@ const page = `<!doctype html>
       <p id="smart-plug-note"></p>
       <details class="smart-plug-import">
         <summary>Import completed day from Smart Life</summary>
-        <p>Enter the full daily total, not a partial day's reading. It replaces that day's automatic total in this report.</p>
+        <p>Enter the full daily total for the selected appliance. If the plug measured several appliances that day, its combined Smart Life total cannot be assigned to one appliance. An imported total replaces that day's automatic total in this report.</p>
         <form id="smart-plug-import" class="smart-plug-controls">
           <label>Date <input id="smart-plug-import-day" type="date" required></label>
           <label>kWh <input id="smart-plug-import-kwh" type="number" min="0" max="600" step="any" required></label>

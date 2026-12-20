@@ -4,6 +4,10 @@
 .smart-plug-controls label{display:grid;gap:.3rem;font-size:.85rem}
 .smart-plug-controls input,.smart-plug-controls select,.smart-plug-controls button{font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:.45rem;padding:.5rem;max-width:100%}
 .smart-plug-controls button{cursor:pointer}
+.smart-plug-assignment{border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:.7rem;padding:.75rem;margin:.75rem 0 1rem}
+.smart-plug-assignment h3{margin:0;font-size:1rem}
+.smart-plug-assignment p{margin:.5rem 0;font-size:.85rem}
+.smart-plug-controls [hidden]{display:none}
 .smart-plug-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.75rem;margin:1rem 0}
 .smart-plug-metrics div{border:1px solid color-mix(in srgb,currentColor 22%,transparent);border-radius:.7rem;padding:.75rem}
 .smart-plug-metrics dt{font-size:.85rem;opacity:.8}

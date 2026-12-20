@@ -109,8 +109,27 @@ mode: single
 First interval establishes a baseline. Wait until two consecutive scheduled
 reports have arrived. See Home Energy → Usage analysis → Smart plug
 consumption and click Refresh. For additional plugs, create an integration
-helper per power sensor and add a uniquely named object to readings.
+helper per power sensor and add a uniquely named object to readings. Keep
+each object's `device` identifier stable as the physical plug's identity,
+even when it is moved to another appliance. Each plug appears automatically
+in Home Energy when its first report is accepted.
 No application code changes are required.
+
+## Assigning appliances
+
+Open Usage analysis → Smart plug consumption → Connected appliance. Select
+a physical smart plug and select an existing appliance, create an appliance
+with a new name, or choose Unassigned while moving the plug. Save the
+assignment when the connected equipment changes. A quarter-hour spanning
+the change is recorded as a gap; each subsequent complete interval is
+attributed to the new appliance. Existing readings remain associated with
+their original appliance, including when a previously monitored appliance
+is selected again. An appliance can be assigned to one plug at a time.
+
+For a combined measurement such as a PC and two monitors, create an appliance
+named PC + monitors so the original PC history remains independently visible.
+Only import a completed Smart Life day when the total corresponds to the
+selected appliance for the whole day.
 
 If verified reliable, use the actual cumulative meter sensor and set
 source to "meter"; the transition is treated as unknown, not as a delta.

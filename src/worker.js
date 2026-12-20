@@ -14,7 +14,7 @@ import { rankWashOptions, washPushDue, washSpotRange } from "./wash-options.js";
 import { energySettings } from "./energy-settings.js";
 import { deviceEnergyUsage, energyUsage } from "./energy-usage.js";
 import { homeEnergyAnalysis } from "./home-energy-analysis.js";
-import { ingestSmartPlugs, smartPlugHistory, pruneSmartPlugs } from "./smart-plug-energy.mjs";
+import { ingestSmartPlugs, smartPlugHistory, smartPlugAssignment, pruneSmartPlugs } from "./smart-plug-energy.mjs";
 
 /**
  * Almanac worker.
@@ -362,6 +362,10 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/smart-plug-history") {
     const owner=await vaultAccess(request,env);
     return typeof owner==="string" ? smartPlugHistory(request,env.DB,owner,washPrices) : owner;
+  }
+  if (url.pathname === "/api/smart-plug-assignment") {
+    const owner=await vaultAccess(request,env);
+    return typeof owner==="string" ? smartPlugAssignment(request,env.DB,owner) : owner;
   }
   if (url.pathname === "/api/energy-usage-device") return deviceEnergyUsage(request, env.DB, env.VAULT_ALLOWED_EMAILS);
   if (url.pathname === "/api/energy-usage") {

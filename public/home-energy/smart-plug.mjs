@@ -6,7 +6,8 @@ if(panel) {
   const dayFormat=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"});
   const formatDay=ms=>dayFormat.format(ms);
   const period=$("#smart-plug-period"), device=$("#smart-plug-device");
-  let days=[], serverToday="", busy=false;
+  const plug=$("#smart-plug-physical"),target=$("#smart-plug-target"),name=$("#smart-plug-new"),assign=$("#smart-plug-assign");
+  let days=[], plugs=[], appliances=[], serverToday="", busy=false;
   const display=(value,formatter=number)=>value===null?"—":formatter.format(value);
   function put(row,value){const td=document.createElement("td");td.textContent=value;row.append(td);}
   function render(){
@@ -41,6 +42,37 @@ if(panel) {
     const hour=ms=>Number(new Intl.DateTimeFormat("en-GB",{hour:"2-digit",hourCycle:"h23",timeZone:"Europe/Stockholm"}).format(ms));
     return 96-(hour(noon)-hour(noon-86400000))*4;
   }
+  function renderAssignment(){
+    const current=plugs.find(p=>p.id===plug.value);
+    const hasPlug=Boolean(current);
+    plug.disabled=!plugs.length;
+    target.disabled=!hasPlug;
+    assign.disabled=!hasPlug;
+    const options=[new Option("Unassigned","")];
+    for(const appliance of appliances){
+      const option=new Option(appliance.label,appliance.id);
+      option.disabled=plugs.some(p=>p.id!==plug.value&&p.appliance===appliance.id);
+      options.push(option);
+    }
+    options.push(new Option("Add a new appliance…","__new__"));
+    target.replaceChildren(...options);
+    target.value=current?.appliance??"";
+    updateNewAppliance();
+  }
+  function updateNewAppliance(){
+    const creating=target.value==="__new__";
+    $("#smart-plug-new-label").hidden=!creating;
+    name.required=creating;
+    if(!creating)name.value="";
+  }
+  function renderCatalog(){
+    const previous=plug.value;
+    const labels=new Map(appliances.map(a=>[a.id,a.label]));
+    plug.replaceChildren(...plugs.map(p=>new Option(p.label+" · "+(labels.get(p.appliance)??"Unassigned"),p.id)));
+    if(plugs.some(p=>p.id===previous))plug.value=previous;
+    renderAssignment();
+    if(!plugs.length)$("#smart-plug-assignment-status").textContent="Smart plugs appear here after their first Home Assistant report.";
+  }
   async function load(){
     if(busy)return;
     busy=true;$("#smart-plug-status").textContent="Loading…";
@@ -49,20 +81,46 @@ if(panel) {
       const to=formatDay(now),from=new Date(Date.parse(to)-(range-1)*86400000).toISOString().slice(0,10);
       const res=await fetch("/api/smart-plug-history?from="+from+"&to="+to,{cache:"no-store"});
       if(!res.ok)throw Error("Readings unavailable. Check your Home Energy login and deployment.");
-      const data=await res.json();days=data.days;serverToday=data.today;
+      const data=await res.json();days=data.days;serverToday=data.today;plugs=data.plugs??[];appliances=data.appliances??[];
       const previous=device.value;
-      const devices=new Map([["main-pc","Main PC"]]);
+      const devices=new Map(appliances.map(a=>[a.id,a.label]));
       for(const row of days)if(!devices.has(row.device)||row.source==="automatic")devices.set(row.device,row.label);
+      if(!devices.size)devices.set("main-pc","Main PC");
       device.replaceChildren(...[...devices].map(([value,label])=>new Option(label,value)));
       if(devices.has(previous))device.value=previous;
       $("#smart-plug-import-day").max=new Date(Date.parse(serverToday)-86400000).toISOString().slice(0,10);
       $("#smart-plug-status").textContent="";
+      renderCatalog();
       render();
     }catch(error){$("#smart-plug-status").textContent=error.message;}
     finally{busy=false;}
   }
   period.addEventListener("change",load);
   device.addEventListener("change",render);
+  plug.addEventListener("change",renderAssignment);
+  target.addEventListener("change",updateNewAppliance);
+  $("#smart-plug-assignment").addEventListener("submit",async event=>{
+    event.preventDefault();
+    if(!plug.value)return;
+    const status=$("#smart-plug-assignment-status");
+    const body=target.value==="__new__"?{plug:plug.value,label:name.value.trim()}:
+      {plug:plug.value,appliance:target.value||null};
+    assign.disabled=true;
+    try{
+      const res=await fetch("/api/smart-plug-assignment",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+      });
+      const result=await res.json();
+      if(!res.ok)throw Error(result.error||"Unable to save assignment");
+      await load();
+      if(result.appliance&&[...device.options].some(o=>o.value===result.appliance)){
+        device.value=result.appliance;
+        render();
+      }
+      status.textContent="Assignment saved.";
+    }catch(error){status.textContent=error.message;}
+    finally{assign.disabled=!plug.value;}
+  });
   $("#smart-plug-refresh").addEventListener("click",load);
   $("#smart-plug-import").addEventListener("submit",async event=>{
     event.preventDefault();

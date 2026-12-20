@@ -2,12 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { ingestSmartPlugs, smartPlugHistory, interval, localDay, pruneSmartPlugs } from "../src/smart-plug-energy.mjs";
+import { ingestSmartPlugs, smartPlugHistory, smartPlugAssignment, interval, localDay, pruneSmartPlugs } from "../src/smart-plug-energy.mjs";
 const Q=900000,owner="test@example.invalid",token="x".repeat(48);
 const migration=readFileSync(new URL("../migrations/energy/0001_smart_plug.sql",import.meta.url),"utf8");
+const assignmentMigration=readFileSync(new URL("../migrations/energy/0002_smart_plug_assignments.sql",import.meta.url),"utf8");
 const t=Date.parse("2026-12-20T13:00:00Z");
-function fixture(){
+function fixture(legacy=false){
   const raw=new DatabaseSync(":memory:");raw.exec(migration);raw.exec(migration);
+  if(!legacy){raw.exec(assignmentMigration);raw.exec(assignmentMigration);}
   const wrap=(sql,args=[])=>({
     bind:(...values)=>wrap(sql,values),
     run:async()=>({meta:{changes:Number(raw.prepare(sql).run(...args).changes)}}),
@@ -23,7 +25,8 @@ function fixture(){
   const send=(ts,readings,auth=token)=>ingestSmartPlugs(new Request("https://example.invalid/api/smart-plug-ingest",{method:"POST",headers:{Authorization:"Bearer "+auth,"Content-Type":"application/json"},body:JSON.stringify({timestamp:ts,readings})}),env,slots,ts);
   const importDay=(day,kwh,origin="https://example.invalid")=>smartPlugHistory(new Request("https://example.invalid/api/smart-plug-history",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify({device:"main-pc",day,kwh})}),db,owner,slots,t+86400000);
   const history=async()=>await (await smartPlugHistory(new Request("https://example.invalid/api/smart-plug-history?from=2026-12-01&to=2026-12-21"),db,owner,slots,t+86400000)).json();
-  return {raw,db,env,send,reading,importDay,history};
+  const assign=(body,now,origin="https://example.invalid")=>smartPlugAssignment(new Request("https://example.invalid/api/smart-plug-assignment",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body)}),db,owner,now);
+  return {raw,db,env,send,reading,importDay,history,assign};
 }
 test("authenticated collection, idempotency, cost, daily summary, multiple devices",async()=>{
   const f=fixture();
@@ -55,4 +58,55 @@ test("missing and reset readings cannot invent energy; midnight belongs to prece
   assert.equal(interval(prior,{counter:1.2,source:"meter"},t+Q).kwh,null);
   const midnight=Date.parse("2026-12-20T23:00:00Z");
   assert.equal(localDay(midnight-1),"2026-12-20");assert.equal(localDay(midnight),"2026-12-21");
+});
+test("reassigning a physical plug keeps each appliance history and skips the transition",async()=>{
+  const f=fixture();
+  await f.send(t,[f.reading(1)]);
+  await f.send(t+Q,[f.reading(1.02)]);
+  const assigned=await (await f.assign({plug:"main-pc",label:"PC + monitors"},t+Q+1000)).json();
+  const appliance=assigned.appliance;
+  assert.ok(appliance.startsWith("appliance-"));
+  await f.send(t+2*Q,[f.reading(1.06)]);
+  await f.send(t+3*Q,[f.reading(1.09)]);
+  assert.equal((await (await f.send(t+2*Q,[f.reading(1.06)])).json()).accepted,0);
+  await f.assign({plug:"main-pc",appliance:"main-pc"},t+3*Q+1000);
+  await f.send(t+4*Q,[f.reading(1.13)]);
+  await f.send(t+5*Q,[f.reading(1.15)]);
+  const result=await f.history();
+  assert.equal(result.plugs[0].appliance,"main-pc");
+  assert.equal(result.appliances.length,2);
+  assert.ok(Math.abs(result.days.find(d=>d.device==="main-pc").kwh-.04)<1e-8);
+  assert.ok(Math.abs(result.days.find(d=>d.device===appliance).kwh-.03)<1e-8);
+  const changes=f.raw.prepare("SELECT count(*) n FROM smart_plug_samples WHERE quality='assignment-change'").get();
+  assert.equal(changes.n,2);
+});
+test("unassigned and additional plugs remain independent and cannot claim one appliance twice",async()=>{
+  const f=fixture();
+  await f.send(t,[f.reading(1),f.reading(4,"other")]);
+  assert.equal((await f.assign({plug:"other",appliance:"main-pc"},t+1000)).status,409);
+  assert.equal((await f.assign({plug:"main-pc",appliance:null},t+1000,"https://other.invalid")).status,403);
+  await f.assign({plug:"main-pc",appliance:null},t+1000);
+  await f.send(t+Q,[f.reading(1.2),f.reading(4.05,"other")]);
+  await f.assign({plug:"other",appliance:"main-pc"},t+Q+1000);
+  await f.send(t+2*Q,[f.reading(1.4),f.reading(4.07,"other")]);
+  await f.send(t+3*Q,[f.reading(4.10,"other")]);
+  const history=await f.history();
+  assert.ok(Math.abs(history.days.find(d=>d.device==="main-pc").kwh-.03)<1e-8);
+  assert.ok(Math.abs(history.days.find(d=>d.device==="other").kwh-.05)<1e-8);
+  assert.equal(history.plugs.find(p=>p.id==="main-pc").appliance,null);
+});
+test("legacy migration preserves the last meter counter and is safe to repeat after assigning",async()=>{
+  const f=fixture(true);
+  f.raw.prepare("INSERT INTO smart_plug_samples VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(owner,"main-pc",t,"2026-12-20","Main PC",1,40,225,.2,"integrated",null,null,"baseline");
+  f.raw.exec(assignmentMigration);
+  // Simulate one legacy Worker reading arriving before the new Worker deploys.
+  f.raw.prepare("INSERT INTO smart_plug_samples VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    .run(owner,"main-pc",t+Q,"2026-12-20","Main PC",1.01,40,225,.2,"integrated",.01,.0125,"integrated");
+  await f.send(t+2*Q,[f.reading(1.03)]);
+  const result=await (await f.assign({plug:"main-pc",label:"Monitors"},t+2*Q+1000)).json();
+  f.raw.exec(assignmentMigration);
+  assert.equal((await f.history()).plugs[0].appliance,result.appliance);
+  assert.equal(f.raw.prepare("SELECT count(*) n FROM smart_plug_plugs").get().n,1);
+  assert.ok(Math.abs((await f.history()).days.find(d=>d.device==="main-pc").kwh-.03)<1e-8);
 });

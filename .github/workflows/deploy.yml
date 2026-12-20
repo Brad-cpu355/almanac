@@ -79,6 +79,7 @@ jobs:
       - name: Apply additive Home Energy smart plug schema
         run: |
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/energy/0001_smart_plug.sql
+          npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/energy/0002_smart_plug_assignments.sql
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --command 'SELECT count(*) FROM smart_plug_daily; SELECT count(*) FROM smart_plug_imports;'
       - run: npx wrangler deploy --config wrangler.toml
       - name: Deploy Lotta's dedicated allowance summary
