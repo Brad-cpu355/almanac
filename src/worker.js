@@ -14,6 +14,7 @@ import { rankWashOptions, washPushDue, washSpotRange } from "./wash-options.js";
 import { energySettings } from "./energy-settings.js";
 import { deviceEnergyUsage, energyUsage } from "./energy-usage.js";
 import { homeEnergyAnalysis } from "./home-energy-analysis.js";
+import { ingestSmartPlugs, smartPlugHistory, pruneSmartPlugs } from "./smart-plug-energy.mjs";
 
 /**
  * Almanac worker.
@@ -42,6 +43,9 @@ export default {
       try { await ensureLists(env.DB); await sweepAttachments(env); } catch(error) { console.error("Attachment cleanup failed",error); }
     }
     if (event.cron === "* * * * *") {
+      if (env.SMART_PLUG_INGEST_TOKEN && event.scheduledTime % 86400000 === 0) {
+        try { await pruneSmartPlugs(env.DB,event.scheduledTime); } catch (error) { console.error("Smart plug retention failed",error); }
+      }
       await Promise.all([
         env.VAULT_QUEUE && recoverVaultJobs(env),
         runWeeklyRoundup(env,event.scheduledTime,rowToEvent),
@@ -65,6 +69,11 @@ export default {
     // The standalone allowance shell contains no account data. Its API verifies both logins.
     if (["/personal-allowance", "/personal-allowance.html", "/personal-allowance.js", "/personal-allowance.css", "/allowance-csv.js"].includes(url.pathname)) {
       return env.ASSETS.fetch(request);
+    }
+    // This single machine endpoint independently authenticates its dedicated bearer token.
+    if (url.pathname === "/api/smart-plug-ingest") {
+      try { return await ingestSmartPlugs(request,env,washPrices); }
+      catch (error) { console.error("Smart plug ingestion failed",error); return json({error:"Energy collection unavailable"},503); }
     }
     if (env.VAULT_DEVELOPMENT === "true") {
       const stages = [];
@@ -350,6 +359,10 @@ function googleImport(request, env, url, action, type) {
 
 async function handleApi(request, env, url) {
   if (url.pathname === "/api/wash-options") return washOptions(request,env,url);
+  if (url.pathname === "/api/smart-plug-history") {
+    const owner=await vaultAccess(request,env);
+    return typeof owner==="string" ? smartPlugHistory(request,env.DB,owner,washPrices) : owner;
+  }
   if (url.pathname === "/api/energy-usage-device") return deviceEnergyUsage(request, env.DB, env.VAULT_ALLOWED_EMAILS);
   if (url.pathname === "/api/energy-usage") {
     const owner = await vaultAccess(request, env);
@@ -1976,3 +1989,4 @@ async function runWashSchedule(env, scheduledTime, update = false) {
   const result = await deliverCalendarInvite(env,grant,id,details);
   if (!result.ok) throw new Error("Daily wash calendar invite could not be sent ("+result.status+")");
 }
+
