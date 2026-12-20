@@ -10,7 +10,7 @@
 <p id="status" role="status">Loading SE4 prices…</p><div id="chart"></div><p><a href="https://elmarknad.se" target="_blank" rel="noopener">Elmarknad.se</a> / <a href="https://www.elprisetjustnu.se/" target="_blank" rel="noopener">Elpriset just nu</a> · Stockholm time</p><p>Day 3 and day 4 prices are published when each becomes tomorrow, normally around 13:00 Stockholm time.</p></section>
 <div class="grid" id="appliances"></div>
 <details><summary>Electricity charges</summary><div class="inputs"><label>Additional charges incl. VAT (kr/kWh)<input id="charges" type="number" min="0" max="100" step="any" placeholder="From your bill"></label></div><small>Add your per-kWh supplier charges, energy tax and flat grid transfer charge, including VAT. The app adds 25% VAT to the spot price. Cycle estimates exclude fixed fees and any time-based or peak-demand network charges.</small><small id="chargeSyncStatus" role="status" hidden></small></details>
-<p id="monthly-usage" class="header-actions" style="margin:0 0 14px"><a href="/home-energy/analysis/">Usage analysis</a></p>
+<p id="monthly-usage" class="header-actions" style="margin:0 0 14px"><a id="usageAnalysisLink" href="https://almanac.brad11man.workers.dev/home-energy/analysis/">Usage analysis</a></p>
 <footer>Cycle estimates spread the programme’s electricity use evenly over its duration. Settings are saved in this browser when browser storage is available.</footer></main>
 <script>
 const $ = id => document.getElementById(id);
@@ -18,6 +18,7 @@ const zone = 'Europe/Stockholm';
 const signedIn=location.pathname==='/home-energy/' || location.pathname==='/home-energy';
 const almanacOrigin=signedIn ? location.origin : location.hostname==='shrill-firefly-420e.brad11man.workers.dev'
   ? 'https://almanac.brad11man.workers.dev' : 'https://almanac-dev.brad11man.workers.dev';
+$('usageAnalysisLink').href=almanacOrigin+'/home-energy/analysis/';
 const dateFormat = new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit'});
 const timeFormat = new Intl.DateTimeFormat('en-GB',{timeZone:zone,hour:'2-digit',minute:'2-digit'});
 const zoneFormat = new Intl.DateTimeFormat('sv-SE',{timeZone:zone,timeZoneName:'short'});
