@@ -369,6 +369,11 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .device-estimate-editor input[type="number"] { width: 9rem; }
 .device-inventory-save-status:empty { display: none; }
 .device-inventory-save-status { margin-top: 8px; color: var(--green); }
+#device-management [hidden] { display: none; }
+#device-management textarea { max-width: 100%; padding: 6px 9px; border: 1px solid #9aada2; border-radius: 8px; font: inherit; resize: vertical; }
+.device-management-description { flex: 1 1 280px; min-width: 0; }
+.device-management-status:empty { display: none; }
+.device-management-status { color: var(--green); }
 
 .elpatron-table{width:100%;border-collapse:collapse;font-size:.88rem;margin-top:12px}
 .elpatron-table :is(td,th){padding:8px 6px;border-bottom:1px solid #dce6db;text-align:right;vertical-align:top}

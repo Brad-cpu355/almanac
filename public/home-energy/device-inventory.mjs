@@ -8,7 +8,7 @@ const energyLabel = value => `${quantity.format(value)} kWh`;
 const currency = new Intl.NumberFormat("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const costLabel = value => `${currency.format(value)} kr`;
 
-export function deviceInventoryMarkup(formMarkup = "") {
+export function deviceInventoryMarkup(formMarkup = "", management = false) {
   return `
     <details id="device-inventory" class="energy-breakdown analysis-disclosure">
       <summary><h2>Device electricity use</h2></summary>
@@ -18,6 +18,22 @@ export function deviceInventoryMarkup(formMarkup = "") {
       </div>
       <p class="device-inventory-total"></p>
       <p class="energy-breakdown-note device-inventory-rate"></p>
+      ${management ? `<details id="device-management" class="energy-breakdown-entry analysis-disclosure">
+        <summary>Manage devices</summary>
+        <form class="energy-breakdown-form">
+          <div class="energy-breakdown-form-fields">
+            <label>Device<select name="device"><option value="">Add a new device…</option></select></label>
+            <label>Name<input name="name" maxlength="80" required></label>
+            <label class="device-management-description">Description<textarea name="description" rows="2" maxlength="400"></textarea></label>
+            <label class="device-management-initial">Estimated kWh for starting month<input name="kwh" type="number" min="0" step="any" required></label>
+            <label class="device-management-month">Effective month<input name="month" type="month" required></label>
+            <button type="submit">Add device</button>
+            <button type="button" class="device-management-archive" hidden>Remove device</button>
+          </div>
+          <p class="energy-breakdown-note">Removing a device archives it and stops its estimates from the effective month. Recorded measurements remain in the table for their original months. You can restore it later.</p>
+          <p class="device-management-status" role="status"></p>
+        </form>
+      </details>` : ""}
       ${formMarkup}
       <p class="energy-breakdown-note">Estimates use the listed running times and assumed power or energy per cycle. The pool estimate assumes a full month of operation from June through October. Only measured values are used in the monthly energy breakdown.</p>
       <div class="device-inventory-table">
@@ -31,7 +47,8 @@ export function deviceInventoryMarkup(formMarkup = "") {
 }
 
 export function deviceArchivedInMonth(device, month) {
-  return device?.archiveHistory?.find(event => event.month <= month)?.archived === true;
+  return Boolean(device?.startMonth && month < device.startMonth) ||
+    device?.archiveHistory?.find(event => event.month <= month)?.archived === true;
 }
 
 function daysInMonth(month) {
@@ -77,7 +94,7 @@ function element(tag, label, className) {
   return node;
 }
 
-export function createDeviceInventory(section, saveEstimate) {
+export function createDeviceInventory(section, saveEstimate, saveDevice) {
   const selector = section.querySelector("#device-inventory-month");
   const table = section.querySelector("tbody");
   const total = section.querySelector(".device-inventory-total");
@@ -91,6 +108,115 @@ export function createDeviceInventory(section, saveEstimate) {
   const notice = element("p", "", "device-inventory-save-status");
   notice.setAttribute("role", "status");
   section.querySelector(".device-inventory-table").before(notice);
+  const management = section.querySelector("#device-management");
+  const managementForm = management?.querySelector("form");
+  const managementFields = managementForm?.elements;
+  const archiveButton = management?.querySelector(".device-management-archive");
+  const managementStatus = management?.querySelector(".device-management-status");
+  let managementReady = false;
+
+  function updateManagementControls() {
+    if (!managementForm) return;
+    const device = inventory.find(entry => entry.id === managementFields.device.value);
+    const adding = !device;
+    const effectiveMonth = managementFields.month.value;
+    const archived = deviceArchivedInMonth(device, effectiveMonth);
+    const beforeStart = Boolean(device?.startMonth && effectiveMonth < device.startMonth);
+    managementForm.querySelector(".device-management-initial").hidden = !adding;
+    managementFields.kwh.required = adding;
+    managementFields.kwh.disabled = !adding || saving;
+    managementForm.querySelector("button[type=submit]").textContent = adding ? "Add device" : "Save details";
+    archiveButton.hidden = adding;
+    archiveButton.textContent = archived ? "Restore device" : "Remove device";
+    archiveButton.disabled = adding || saving || !effectiveMonth || beforeStart;
+    managementFields.month.min = device?.startMonth ?? "1000-01";
+  }
+
+  function populateManagement() {
+    if (!managementForm) return;
+    const device = inventory.find(entry => entry.id === managementFields.device.value);
+    managementFields.name.value = device?.name ?? "";
+    managementFields.description.value = device?.usage ?? "";
+    managementFields.kwh.value = "";
+    managementFields.month.value = device?.startMonth && selector.value < device.startMonth
+      ? device.startMonth : selector.value;
+    updateManagementControls();
+  }
+
+  function updateManagementCatalog(preferred = managementFields?.device.value) {
+    if (!managementForm) return;
+    const choices = [...inventory].sort((a,b) => a.name.localeCompare(b.name));
+    managementFields.device.replaceChildren(new Option("Add a new device…",""), ...choices.map(device => {
+      const status = device.startMonth && selector.value < device.startMonth
+        ? " · Starts "+device.startMonth
+        : deviceArchivedInMonth(device, selector.value) ? " · Archived" : "";
+      return new Option(device.name+status, device.id);
+    }));
+    managementFields.device.value = choices.some(device => device.id === preferred) ? preferred : "";
+    if (!managementReady || preferred !== managementFields.device.value) populateManagement();
+    else updateManagementControls();
+    managementReady = true;
+  }
+
+  function updateMonths(preferredMonth = selector.value) {
+    const billMonths = bills.map(bill => bill.month).filter(month => monthPattern.test(month)).sort();
+    const deviceMonths = inventory.flatMap(device => [device.startMonth, ...(device.archiveHistory ?? []).map(event => event.month)]);
+    const available = [...new Set([...billMonths, ...readings.map(reading => reading.month), ...estimates.map(estimate => estimate.month),
+      ...deviceMonths, stockholmMonth.format(new Date())])].filter(month => typeof month === "string" && monthPattern.test(month)).sort().reverse();
+    selector.disabled = saving || inventory.length === 0;
+    selector.replaceChildren(...available.map(month => {
+      const option = element("option", monthLabel.format(new Date(`${month}-01T00:00:00Z`)));
+      option.value = month;
+      return option;
+    }));
+    selector.value = available.includes(preferredMonth) ? preferredMonth : (billMonths.at(-1) ?? available[0]);
+  }
+
+  async function persistDevice(input) {
+    if (saving || !saveDevice) return;
+    saving = true;
+    selector.disabled = true;
+    for (const field of managementFields) field.disabled = true;
+    managementStatus.textContent = "Saving…";
+    draw();
+    try {
+      const result = await saveDevice(input);
+      inventory = result.inventory;
+      updateMonths(input.operation === "device-archive" ? input.month : input.id === "" ? input.startMonth : selector.value);
+      if (editor && !inventory.some(device => device.id === editor.device && !deviceArchivedInMonth(device, selector.value))) editor = null;
+      updateManagementCatalog(result.device);
+      populateManagement();
+      managementStatus.textContent = input.operation === "device-archive"
+        ? (input.archived ? "Device archived." : "Device restored.") : "Device details saved.";
+    } catch (error) {
+      managementStatus.textContent = error.message;
+    } finally {
+      saving = false;
+      for (const field of managementFields) field.disabled = false;
+      selector.disabled = inventory.length===0;
+      updateManagementControls();
+      draw();
+    }
+  }
+
+  if (managementForm) {
+    managementFields.device.addEventListener("change", () => { managementStatus.textContent=""; populateManagement(); });
+    managementFields.month.addEventListener("change", updateManagementControls);
+    managementForm.addEventListener("submit", event => {
+      event.preventDefault();
+      const id = managementFields.device.value;
+      void persistDevice({operation:"device-details",id,name:managementFields.name.value,
+        description:managementFields.description.value,
+        ...(!id ? {startMonth:managementFields.month.value,kwh:managementFields.kwh.valueAsNumber} : {})});
+    });
+    archiveButton.addEventListener("click", () => {
+      if (!managementFields.month.reportValidity()) return;
+      const device = inventory.find(entry => entry.id === managementFields.device.value);
+      if (!device) return;
+      const month = managementFields.month.value;
+      void persistDevice({operation:"device-archive",id:device.id,month,archived:!deviceArchivedInMonth(device,month)});
+    });
+  }
 
   function openEditor(device) {
     if (saving) return;
@@ -174,10 +300,25 @@ export function createDeviceInventory(section, saveEstimate) {
       const row = document.createElement("tr");
       const heading = element("th", device.name);
       heading.scope = "row";
-      const usage = device.estimateScope === "month" ? "Custom estimate for this month"
-        : device.estimateScope === "ongoing" ? "Custom recurring estimate from "+device.estimateSince
-        : device.active ? device.usage : "Pool season assumed June–October";
-      heading.append(element("small", usage));
+      if (device.usage) heading.append(element("small", device.usage));
+      if (!device.active) heading.append(element("small", "Pool season assumed June–October"));
+      if (device.estimateScope) heading.append(element("small", device.estimateScope === "month"
+        ? "Custom estimate for this month" : "Custom recurring estimate from "+device.estimateSince));
+      if (managementForm && saveDevice) {
+        const editDetails = element("button","Edit details","device-estimate-edit");
+        editDetails.type = "button";
+        editDetails.setAttribute("aria-label","Edit details for "+device.name);
+        editDetails.disabled = saving;
+        editDetails.addEventListener("click", () => {
+          management.open = true;
+          managementFields.device.value = device.id;
+          managementStatus.textContent = "";
+          populateManagement();
+          managementFields.name.focus();
+          management.scrollIntoView({block:"nearest"});
+        });
+        heading.append(editDetails);
+      }
       const value = element("td", quantity.format(device.kwh));
       const readingLabel = device.measured === null
         ? (device.estimateScope === "month" ? "Estimate · This month" : device.estimateScope === "ongoing" ? "Estimate · Updated" : "Estimate")
@@ -197,22 +338,22 @@ export function createDeviceInventory(section, saveEstimate) {
     }));
   }
 
-  selector.addEventListener("change", () => { editor = null; notice.textContent = ""; draw(); });
+  selector.addEventListener("change", () => {
+    editor = null; notice.textContent = "";
+    if (managementForm) {
+      const device = inventory.find(entry => entry.id === managementFields.device.value);
+      managementFields.month.value = device?.startMonth && selector.value < device.startMonth ? device.startMonth : selector.value;
+      updateManagementCatalog();
+    }
+    draw();
+  });
   return function update(snapshot, preferredMonth = selector.value) {
     inventory = snapshot.deviceInventory ?? [];
     readings = snapshot.deviceReadings ?? [];
     estimates = snapshot.deviceEstimates ?? [];
     bills = snapshot.bills ?? [];
-    const billMonths = bills.map(bill => bill.month).filter(month => monthPattern.test(month)).sort();
-    const available = [...new Set([...billMonths, ...readings.map(reading => reading.month), stockholmMonth.format(new Date())])]
-      .filter(month => monthPattern.test(month)).sort().reverse();
-    selector.disabled = saving || inventory.length === 0;
-    selector.replaceChildren(...available.map(month => {
-      const option = element("option", monthLabel.format(new Date(`${month}-01T00:00:00Z`)));
-      option.value = month;
-      return option;
-    }));
-    selector.value = available.includes(preferredMonth) ? preferredMonth : (billMonths.at(-1) ?? available[0]);
+    updateMonths(preferredMonth);
+    updateManagementCatalog();
     draw();
     return selector.value;
   };

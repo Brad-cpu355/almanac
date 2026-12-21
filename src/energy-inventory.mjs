@@ -61,6 +61,18 @@ export function deviceProfile(input) {
   return { id, name: name.trim(), watts, hoursPerDay };
 }
 
+export function deviceDetails(input) {
+  const { id, name, description, startMonth, dailyKwh } = input ?? {};
+  if (!validDeviceId(id) || typeof name !== "string" || !name.trim() || name.trim().length > 80 ||
+      typeof description !== "string" || description.length > 400) return null;
+  if (startMonth !== undefined || dailyKwh !== undefined) {
+    if (!customDeviceId.test(id) || typeof startMonth !== "string" || !monthPattern.test(startMonth) ||
+        !Number.isFinite(dailyKwh) || dailyKwh < 0 || !Number.isFinite(dailyKwh * 31)) return null;
+    return { id, name: name.trim(), description: description.trim(), startMonth, dailyKwh };
+  }
+  return { id, name: name.trim(), description: description.trim() };
+}
+
 export function deviceEstimate(input) {
   const { device, month, scope, kwh } = input ?? {};
   if (!validDeviceId(device) || typeof month !== "string" || !monthPattern.test(month) ||
@@ -75,11 +87,21 @@ export function deviceArchive(input) {
   return { device, month, archived };
 }
 
-export function configuredDeviceInventory(profiles = [], archives = []) {
+export function configuredDeviceInventory(profiles = [], archives = [], details = []) {
   const inventory = new Map(deviceInventory.map(device => [device.id, device]));
   for (const profile of profiles) {
     const baseline = inventory.get(profile.id);
     inventory.set(profile.id, { ...baseline, ...time(profile.id, profile.name, profile.hoursPerDay, profile.watts) });
+  }
+  for (const detail of details) {
+    const baseline = inventory.get(detail.id);
+    if (!baseline && detail.dailyKwh === undefined) continue;
+    const updated = { ...baseline, id: detail.id, name: detail.name, usage: detail.description };
+    if (detail.startMonth !== undefined) {
+      updated.startMonth = detail.startMonth;
+      updated.dailyKwh = detail.dailyKwh;
+    }
+    inventory.set(detail.id, updated);
   }
   const historyByDevice = new Map();
   for (const { device, month, archived } of archives) {

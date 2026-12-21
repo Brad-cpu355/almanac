@@ -16,9 +16,9 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=18">
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=19">
   <script type="module" src="/home-energy/monthly-usage.mjs?v=13"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=17"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=18"></script>
   <script type="module" src="/home-energy/smart-plug.mjs?v=3"></script>
   <link rel="stylesheet" href="/home-energy/smart-plug.css?v=2">
 </head>
@@ -91,7 +91,7 @@ const page = `<!doctype html>
       </table>
     </section>
     ${monthlyBreakdownMarkup()}
-    ${deviceInventoryMarkup()}
+    ${deviceInventoryMarkup('', true)}
     <details id="smart-plug-monitor" class="analysis-disclosure">
       <summary>Smart plug consumption</summary>
       <details class="smart-plug-assignment">
@@ -225,10 +225,10 @@ export async function homeEnergyAnalysis(request, env) {
     return new Response(null, { status: 405, headers: { ...headers, Allow: "GET, HEAD" } });
   }
   if (request.method === "HEAD") return new Response(null, { headers });
-  const { deviceProfiles, deviceArchives, ...snapshot } = await readDashboardDetails(env.DB, owner);
+  const { deviceProfiles, deviceArchives, deviceDetails, ...snapshot } = await readDashboardDetails(env.DB, owner);
   snapshot.elpatronPeriods = elpatronPeriods(snapshot.elpatronPeriods);
   snapshot.villaComparison = villaComparisonText(snapshot.heating, snapshot.bills);
-  snapshot.deviceInventory = configuredDeviceInventory(deviceProfiles, deviceArchives);
+  snapshot.deviceInventory = configuredDeviceInventory(deviceProfiles, deviceArchives, deviceDetails);
   if (new URL(request.url).searchParams.get("details") === "1") {
     return Response.json(snapshot, { headers: { "Cache-Control": "private, no-store" } });
   }

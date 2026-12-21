@@ -47,6 +47,51 @@ test("observations persist per authenticated owner and reject cross-origin chang
   assert.equal((await readDashboardDetails(db,owner)).insightNotes,"Updated notes");
 });
 
+test("add devices, edit descriptions, archive and restore with measured history retained",async()=>{
+  const {db,owner,send}=fixture();
+  const now=Date.parse("2026-12-21T12:00Z");
+  const add=await send({operation:"device-details",id:"",name:"New monitor",description:"Desk display",
+    startMonth:"2026-11",kwh:30},now);
+  assert.equal(add.status,200);
+  const added=await add.json();
+  assert.ok(added.device.startsWith("custom-"));
+  const newId=added.device;
+  const rows=(month,snapshot)=>deviceMonthCosts(configuredDeviceInventory(snapshot.deviceProfiles,snapshot.deviceArchives,snapshot.deviceDetails),
+    snapshot.deviceReadings,[],month,snapshot.deviceEstimates).rows;
+  let snapshot=await readDashboardDetails(db,owner);
+  assert.equal(rows("2026-10",snapshot).find(row=>row.id===newId),undefined);
+  assert.equal(rows("2026-11",snapshot).find(row=>row.id===newId).kwh,30);
+  assert.equal(rows("2026-12",snapshot).find(row=>row.id===newId).kwh,31);
+  assert.equal((await send({operation:"device-details",id:newId,name:"Renamed display",description:"Updated details"},now+1)).status,200);
+  assert.equal((await send({operation:"device-details",id:"kitchen-fridge",name:"Kitchen refrigerator",description:"New description"},now+2)).status,200);
+  snapshot=await readDashboardDetails(db,owner);
+  const fridge=rows("2026-12",snapshot).find(row=>row.id==="kitchen-fridge");
+  assert.equal(fridge.name,"Kitchen refrigerator");
+  assert.equal(fridge.usage,"New description");
+  assert.equal(fridge.kwh,16.14);
+  assert.equal(rows("2026-12",snapshot).find(row=>row.id===newId).usage,"Updated details");
+  assert.equal(rows("2026-12",snapshot).find(row=>row.id===newId).kwh,31);
+  assert.equal((await send({operation:"device-archive",id:newId,month:"2026-12",archived:true},now+3)).status,200);
+  snapshot=await readDashboardDetails(db,owner);
+  assert.equal(rows("2026-11",snapshot).find(row=>row.id===newId).kwh,30);
+  assert.equal(rows("2026-12",snapshot).find(row=>row.id===newId),undefined);
+  await saveDashboardRecord(db,owner,{operation:"device",device:newId,month:"2026-12",kwh:19,issuedAt:now+4});
+  snapshot=await readDashboardDetails(db,owner);
+  const archived=rows("2026-12",snapshot).find(row=>row.id===newId);
+  assert.equal(archived.kwh,19);
+  assert.equal(archived.archived,true);
+  assert.equal((await send({operation:"device-archive",id:newId,month:"2027-01",archived:false},now+5)).status,200);
+  assert.equal((await send({operation:"device-estimate",device:newId,month:"2027-01",scope:"ongoing",kwh:40},now+6)).status,200);
+  snapshot=await readDashboardDetails(db,owner);
+  assert.equal(rows("2027-01",snapshot).find(row=>row.id===newId).kwh,40);
+  assert.equal((await send({operation:"device-details",id:"unknown",name:"Invalid",description:""},now+7)).status,404);
+  assert.equal((await send({operation:"device-details",id:"",name:"Bad",description:"",startMonth:"2026-13",kwh:15},now+7)).status,400);
+  assert.equal((await send({operation:"device-archive",id:newId,month:"2026-10",archived:true},now+7)).status,400);
+  const other=await readDashboardDetails(db,"other@example.invalid");
+  assert.equal(other.deviceDetails.length,0);
+  assert.equal(rows("2026-12",other).find(row=>row.id===newId),undefined);
+});
+
 test("edit monthly and recurring device estimates, reset them and preserve measured readings",async()=>{
   const {db,owner,send}=fixture();
   const now=Date.parse("2026-12-21T12:00Z");
