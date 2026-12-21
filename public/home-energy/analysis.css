@@ -374,6 +374,11 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .device-management-description { flex: 1 1 280px; min-width: 0; }
 .device-management-status:empty { display: none; }
 .device-management-status { color: var(--green); }
+.device-forecast-controls { margin-top: 12px; border-top: 1px solid #dce6db; padding-top: 10px; }
+.device-forecast-controls label { display: inline-grid; gap: 5px; margin-right: 8px; max-width: 100%; }
+.device-forecast-save { font: inherit; padding: 6px 10px; cursor: pointer; }
+.device-forecast-status { margin-top: 6px; color: var(--green); }
+.device-forecast-status:empty { display: none; }
 
 .elpatron-table{width:100%;border-collapse:collapse;font-size:.88rem;margin-top:12px}
 .elpatron-table :is(td,th){padding:8px 6px;border-bottom:1px solid #dce6db;text-align:right;vertical-align:top}

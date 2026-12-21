@@ -82,6 +82,13 @@ jobs:
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/energy/0001_smart_plug.sql
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/energy/0002_smart_plug_assignments.sql
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/energy/0003_smart_plug_name.sql
+          npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/energy/0004_device_smart_plug_links.sql
+          npx wrangler d1 execute almanac-db --remote --config wrangler.toml --json --command "SELECT EXISTS(SELECT 1 FROM device_smart_plug_links l WHERE l.device='main-pc' AND (EXISTS(SELECT 1 FROM smart_plug_daily d WHERE d.owner=l.owner AND d.device=l.appliance AND d.intervals>0) OR EXISTS(SELECT 1 FROM smart_plug_imports i WHERE i.owner=l.owner AND i.device=l.appliance))) AS has_measurements" > "$RUNNER_TEMP/workstation-link.json"
+          if jq -e '.[0].results[0].has_measurements == 1' "$RUNNER_TEMP/workstation-link.json" >/dev/null; then
+            echo "Existing workstation measurements linked successfully."
+          else
+            echo "Workstation has no matching measurements yet; the forecast source can be selected in the interface."
+          fi
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --command 'SELECT count(*) FROM smart_plug_daily; SELECT count(*) FROM smart_plug_imports;'
       - run: npx wrangler deploy --config wrangler.toml
       - name: Deploy production Home Energy homepage

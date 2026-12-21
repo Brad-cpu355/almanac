@@ -33,6 +33,12 @@ export function deviceInventoryMarkup(formMarkup = "", management = false) {
           <p class="energy-breakdown-note">Removing a device archives it and stops its estimates from the effective month. Recorded measurements remain in the table for their original months. You can restore it later.</p>
           <p class="device-management-status" role="status"></p>
         </form>
+        <div class="device-forecast-controls" hidden>
+          <label>Smart plug appliance history<select class="device-forecast-source"></select></label>
+          <button type="button" class="device-forecast-save">Save forecast source</button>
+          <p class="energy-breakdown-note">Link the appliance being measured to this device. Choose Manual estimate to use your own estimate.</p>
+          <p class="device-forecast-status" role="status"></p>
+        </div>
       </details>` : ""}
       ${formMarkup}
       <p class="energy-breakdown-note">Estimates use the listed running times and assumed power or energy per cycle. The pool estimate assumes a full month of operation from June through October. Only measured values are used in the monthly energy breakdown.</p>
@@ -76,13 +82,23 @@ export function estimateDeviceMonth(inventory, readings, month, estimates = []) 
   }).filter(device => (!device.archived && !device.measurementOnly) || device.measured !== null);
 }
 
-export function deviceMonthCosts(inventory, readings, bills, month, estimates = []) {
+export function deviceMonthCosts(inventory, readings, bills, month, estimates = [], forecasts = []) {
+  const validBill = bill => bill && Number.isFinite(bill.kwh) && bill.kwh > 0 && Number.isFinite(bill.variable) && bill.variable >= 0;
   const bill = bills.find(bill => bill.month === month);
-  const rate = bill && Number.isFinite(bill.kwh) && bill.kwh > 0 && Number.isFinite(bill.variable) && bill.variable >= 0
-    ? bill.variable / 100 / bill.kwh : null;
+  const rate = validBill(bill) ? bill.variable / 100 / bill.kwh : null;
+  const lastBill = bills.filter(bill => bill.month < month && validBill(bill)).sort((a,b)=>b.month.localeCompare(a.month))[0];
+  const forecastRate = rate ?? (lastBill ? lastBill.variable / 100 / lastBill.kwh : null);
   const rows = estimateDeviceMonth(inventory, readings, month, estimates).map(device => {
-    const kwh = device.measured ?? device.estimated;
-    return { ...device, kwh, cost: rate === null ? null : kwh * rate };
+    const forecast = forecasts.find(entry=>entry.device===device.id);
+    const projection = forecast?.projection;
+    const measured = device.measured ?? (projection?.fullMonth ? projection.measuredKwh : null);
+    const estimated = projection?.projectedKwh ?? device.estimated;
+    const kwh = measured ?? estimated;
+    const usingForecast = device.measured === null && Boolean(projection);
+    const costRate = usingForecast ? forecastRate : rate;
+    return { ...device, measured, estimated, forecast, usingForecast, kwh,
+      forecastRateMonth:usingForecast&&rate===null&&lastBill ? lastBill.month : null,
+      cost: costRate === null ? null : kwh * costRate };
   }).sort((a, b) => b.kwh - a.kwh || a.name.localeCompare(b.name));
   return { rate, rows };
 }
@@ -114,6 +130,88 @@ export function createDeviceInventory(section, saveEstimate, saveDevice) {
   const archiveButton = management?.querySelector(".device-management-archive");
   const managementStatus = management?.querySelector(".device-management-status");
   let managementReady = false;
+  const forecastControls = management?.querySelector(".device-forecast-controls");
+  const forecastSource = management?.querySelector(".device-forecast-source");
+  const forecastSave = management?.querySelector(".device-forecast-save");
+  const forecastStatus = management?.querySelector(".device-forecast-status");
+  let forecastData = {month:"",appliances:[],links:[],forecasts:[]};
+  let forecastRequest = 0;
+  let forecastLoading = false;
+  let requestedMonth = "";
+  const forecastLoadStatus=element("p","","energy-breakdown-note");
+  forecastLoadStatus.setAttribute("role","status");
+  rateNote.after(forecastLoadStatus);
+  let linking = false;
+  let sourceDraft = false;
+
+  function updateForecastControls() {
+    if (!forecastControls) return;
+    const device = inventory.find(entry=>entry.id===managementFields.device.value);
+    forecastControls.hidden = !device || device.measurementOnly;
+    if (forecastControls.hidden) return;
+    const linked = forecastData.links.find(link=>link.device===device.id)?.appliance ?? "";
+    const selected = sourceDraft ? forecastSource.value : linked;
+    const options = [new Option("Manual estimate",""), ...forecastData.appliances.map(appliance=>{
+      const option=new Option(appliance.label,appliance.id);
+      option.disabled=forecastData.links.some(link=>link.device!==device.id&&link.appliance===appliance.id);
+      return option;
+    })];
+    forecastSource.replaceChildren(...options);
+    forecastSource.value = options.some(option=>option.value===selected) ? selected : linked;
+    forecastSource.disabled = linking || saving || !forecastData.month;
+    forecastSave.disabled = forecastSource.disabled || forecastSource.value===linked;
+  }
+
+  async function refreshForecast(force = false) {
+    if (!forecastControls || !section.open || !selector.value) return;
+    const month=selector.value;
+    if (!force && forecastLoading && requestedMonth===month) return;
+    const request=++forecastRequest;
+    forecastLoading=true;
+    requestedMonth=month;
+    if(forecastData.month!==month)forecastLoadStatus.textContent="Loading smart plug forecasts…";
+    try {
+      const response=await fetch("/api/device-smart-plug-forecasts?month="+encodeURIComponent(month),{cache:"no-store"});
+      if(!response.ok)throw new Error("Smart plug forecasts unavailable.");
+      const result=await response.json();
+      if(request!==forecastRequest || selector.value!==month)return;
+      if(JSON.stringify(result)!==JSON.stringify(forecastData)){
+        forecastData=result;
+        updateForecastControls();
+        draw();
+      }
+      forecastLoadStatus.textContent="";
+    }catch(error){
+      if(request===forecastRequest)forecastLoadStatus.textContent="Smart plug forecasts unavailable. Showing the last available estimates.";
+    }finally{
+      if(request===forecastRequest)forecastLoading=false;
+    }
+  }
+
+  if(forecastControls){
+    forecastSource.addEventListener("change",()=>{sourceDraft=true;updateForecastControls();});
+    forecastSave.addEventListener("click",async()=>{
+      if(linking||saving)return;
+      linking=true;
+      const device=managementFields.device.value;
+      const appliance=forecastSource.value||null;
+      forecastStatus.textContent="Saving…";
+      updateForecastControls();
+      try {
+        const response=await fetch("/api/device-smart-plug-forecasts",{method:"POST",
+          headers:{"Content-Type":"application/json"},body:JSON.stringify({device,appliance})});
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||"Unable to save forecast source.");
+        sourceDraft=false;
+        await refreshForecast(true);
+        forecastStatus.textContent=appliance?"Smart plug forecast linked.":"Manual estimate selected.";
+      }catch(error){forecastStatus.textContent=error.message;}
+      finally{linking=false;updateForecastControls();}
+    });
+    section.addEventListener("toggle",()=>{if(section.open)void refreshForecast(true);});
+    window.addEventListener("focus",()=>{if(section.open)void refreshForecast();});
+    window.setInterval(()=>{if(!document.hidden&&section.open)void refreshForecast();},60000);
+  }
 
   function updateManagementControls() {
     if (!managementForm) return;
@@ -130,11 +228,13 @@ export function createDeviceInventory(section, saveEstimate, saveDevice) {
     archiveButton.textContent = archived ? "Restore device" : "Remove device";
     archiveButton.disabled = adding || saving || !effectiveMonth || beforeStart;
     managementFields.month.min = device?.startMonth ?? "1000-01";
+    updateForecastControls();
   }
 
   function populateManagement() {
     if (!managementForm) return;
     const device = inventory.find(entry => entry.id === managementFields.device.value);
+    sourceDraft=false;
     managementFields.name.value = device?.name ?? "";
     managementFields.description.value = device?.usage ?? "";
     managementFields.kwh.value = "";
@@ -169,7 +269,7 @@ export function createDeviceInventory(section, saveEstimate, saveDevice) {
       option.value = month;
       return option;
     }));
-    selector.value = available.includes(preferredMonth) ? preferredMonth : (billMonths.at(-1) ?? available[0]);
+    selector.value = available.includes(preferredMonth) ? preferredMonth : (forecastControls ? stockholmMonth.format(new Date()) : billMonths.at(-1) ?? available[0]);
   }
 
   async function persistDevice(input) {
@@ -186,6 +286,7 @@ export function createDeviceInventory(section, saveEstimate, saveDevice) {
       if (editor && !inventory.some(device => device.id === editor.device && !deviceArchivedInMonth(device, selector.value))) editor = null;
       updateManagementCatalog(result.device);
       populateManagement();
+      void refreshForecast(true);
       managementStatus.textContent = input.operation === "device-archive"
         ? (input.archived ? "Device archived." : "Device restored.") : "Device details saved.";
     } catch (error) {
@@ -285,9 +386,10 @@ export function createDeviceInventory(section, saveEstimate, saveDevice) {
   }
 
   function draw() {
-    const { rate, rows } = selector.value ? deviceMonthCosts(inventory, readings, bills, selector.value, estimates) : { rate: null, rows: [] };
+    const forecasts=forecastData.month===selector.value?forecastData.forecasts:[];
+    const { rate, rows } = selector.value ? deviceMonthCosts(inventory, readings, bills, selector.value, estimates, forecasts) : { rate: null, rows: [] };
     rateNote.textContent = rate === null
-      ? "No usable E.ON usage rate for this month. Device costs appear when the bill is available."
+      ? (rows.some(row=>row.forecastRateMonth) ? "Smart plug forecast costs use the latest available E.ON usage rate; other device costs appear when the selected month's bill is available." : "No usable E.ON usage rate for this month. Device costs appear when the bill is available.")
       : `E.ON average usage rate: ${costLabel(rate)}/kWh including VAT. Device costs exclude fixed charges.`;
     let measuredTotal = 0;
     let estimatedTotal = 0;
@@ -302,7 +404,7 @@ export function createDeviceInventory(section, saveEstimate, saveDevice) {
       heading.scope = "row";
       if (device.usage) heading.append(element("small", device.usage));
       if (!device.active) heading.append(element("small", "Pool season assumed June–October"));
-      if (device.estimateScope) heading.append(element("small", device.estimateScope === "month"
+      if (device.estimateScope && !device.usingForecast) heading.append(element("small", device.estimateScope === "month"
         ? "Custom estimate for this month" : "Custom recurring estimate from "+device.estimateSince));
       if (managementForm && saveDevice) {
         const editDetails = element("button","Edit details","device-estimate-edit");
@@ -320,12 +422,25 @@ export function createDeviceInventory(section, saveEstimate, saveDevice) {
         heading.append(editDetails);
       }
       const value = element("td", quantity.format(device.kwh));
-      const readingLabel = device.measured === null
-        ? (device.estimateScope === "month" ? "Estimate · This month" : device.estimateScope === "ongoing" ? "Estimate · Updated" : "Estimate")
-        : (device.archived ? "Measured · Archived" : "Measured");
+      const projection=device.forecast?.projection;
+      const readingLabel = device.usingForecast
+        ? (projection.fullMonth ? "Smart plug · Full month measured" : projection.completeDays>=7 ? "Smart plug forecast" : "Smart plug forecast · Early estimate")
+        : device.measured === null
+          ? (device.estimateScope === "month" ? "Estimate · This month" : device.estimateScope === "ongoing" ? "Estimate · Updated" : "Estimate")
+          : (device.archived ? "Measured · Archived" : "Measured");
       value.append(element("small", readingLabel, device.measured === null ? "" : "device-inventory-measured"));
+      if (device.usingForecast) {
+        const coverage=Math.min(100,projection.measuredIntervals/projection.totalIntervals*100);
+        value.append(element("small",energyLabel(projection.measuredKwh)+" measured · "+quantity.format(coverage)+"% of month"));
+        value.append(element("small",projection.completeDays>0 ? projection.completeDays+" complete sample days" : quantity.format(projection.sampleIntervals/4)+" sample hours"));
+        value.append(element("small","Latest measurement "+projection.lastDay));
+        heading.append(element("small","Linked to "+device.forecast.label));
+      } else if (device.forecast && !projection && device.measured===null) {
+        value.append(element("small","Linked to "+device.forecast.label+" · Awaiting measurements"));
+      }
       const cost = element("td", device.cost === null ? "—" : costLabel(device.cost), "device-inventory-cost");
-      if (saveEstimate && device.measured === null && !device.measurementOnly) {
+      if(device.forecastRateMonth)cost.append(element("small","Rate "+device.forecastRateMonth));
+      if (saveEstimate && device.measured === null && !device.measurementOnly && !device.usingForecast) {
         const edit = element("button", "Edit estimate", "device-estimate-edit");
         edit.type = "button";
         edit.setAttribute("aria-label", "Edit estimate for "+device.name);
@@ -346,6 +461,7 @@ export function createDeviceInventory(section, saveEstimate, saveDevice) {
       updateManagementCatalog();
     }
     draw();
+    void refreshForecast(true);
   });
   return function update(snapshot, preferredMonth = selector.value) {
     inventory = snapshot.deviceInventory ?? [];
@@ -355,6 +471,7 @@ export function createDeviceInventory(section, saveEstimate, saveDevice) {
     updateMonths(preferredMonth);
     updateManagementCatalog();
     draw();
+    if(forecastData.month!==selector.value)void refreshForecast();
     return selector.value;
   };
 }

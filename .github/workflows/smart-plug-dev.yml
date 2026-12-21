@@ -44,6 +44,7 @@ jobs:
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/energy/0001_smart_plug.sql
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/energy/0002_smart_plug_assignments.sql
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/energy/0003_smart_plug_name.sql
+          npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/energy/0004_device_smart_plug_links.sql
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --command 'SELECT count(*) FROM smart_plug_daily; SELECT count(*) FROM smart_plug_imports;'
       - run: npx wrangler deploy --config wrangler.dev.toml
       - name: Deploy Home Energy preview homepage
