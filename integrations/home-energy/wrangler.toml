@@ -1,6 +1,13 @@
 name = "shrill-firefly-420e"
+main = "worker.js"
 compatibility_date = "2026-11-29"
 workers_dev = true
 
 [assets]
 directory = "../../public/home-energy"
+binding = "ASSETS"
+run_worker_first = ["/api/energy-usage-device"]
+
+[[services]]
+binding = "ALMANAC_ENERGY"
+service = "almanac"
