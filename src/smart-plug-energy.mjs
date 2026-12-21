@@ -89,7 +89,7 @@ async function registerPlug(db,owner,reading) {
     db.prepare("INSERT OR IGNORE INTO smart_plug_appliances(owner,id,label) VALUES(?,?,?)")
       .bind(owner,appliance,reading.label),
     db.prepare("INSERT OR IGNORE INTO smart_plug_plugs(owner,id,label,appliance,assigned_at) VALUES(?,?,?,?,0)")
-      .bind(owner,reading.device,reading.label,appliance)
+      .bind(owner,reading.device,reading.device==="main-pc"?"SmartPlug 1":reading.label,appliance)
   ]);
 }
 async function savePlugReading(db,owner,reading,ts,day,rate) {
@@ -165,6 +165,25 @@ export async function ingestSmartPlugs(request,env,loadPrices,now=Date.now()) {
   for(const reading of readings)accepted+=await savePlugReading(db,owner,reading,ts,day,rate);
   return respond({accepted,timestamp:ts});
 }
+export async function smartPlugManage(request,db,owner) {
+  if(request.method!=="POST")return respond({error:"Method not allowed"},405);
+  if(request.headers.get("Origin")!==new URL(request.url).origin)return respond({error:"Invalid origin"},403);
+  const body=await smallJson(request);
+  if(!validId(body?.id)||typeof body.label!=="string"||!body.label.trim()||body.label.trim().length>80)
+    return respond({error:"Enter a stable plug ID and a name of 1–80 characters."},400);
+  const label=body.label.trim();
+  if(body.action==="add"){
+    const result=await db.prepare("INSERT OR IGNORE INTO smart_plug_plugs(owner,id,label,appliance,assigned_at) VALUES(?,?,?,NULL,0)")
+      .bind(owner,body.id,label).run();
+    if(!result.meta.changes)return respond({error:"That plug ID already exists. Select it to rename it."},409);
+  }else if(body.action==="rename"){
+    const result=await db.prepare("UPDATE smart_plug_plugs SET label=? WHERE owner=? AND id=?")
+      .bind(label,owner,body.id).run();
+    if(!result.meta.changes)return respond({error:"Smart plug not found"},404);
+  }else return respond({error:"Choose Add or Rename."},400);
+  return respond({ok:true,id:body.id});
+}
+
 async function assignmentCatalog(db,owner) {
   const [plugs,appliances]=await Promise.all([
     db.prepare("SELECT id,label,appliance,assigned_at,last_ts FROM smart_plug_plugs WHERE owner=? ORDER BY label,id")

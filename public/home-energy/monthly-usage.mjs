@@ -1,4 +1,4 @@
-import { renderUsageInsights } from "./energy-insights.mjs?v=1";
+import { renderUsageInsights, seasonalBaseline } from "./energy-insights.mjs?v=3";
 
 const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const number = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 1 });
@@ -182,7 +182,7 @@ function monthlySeries(readings, years, comparisonMonths) {
   });
 }
 
-function renderPlot(plot, months, step, series) {
+function renderPlot(plot, months, step, series, baseline) {
   const labels = plot.querySelector('.usage-scale');
   labels.replaceChildren(...Array.from({ length: 5 }, (_, i) => {
     const label = document.createElement('span');
@@ -205,6 +205,10 @@ function renderPlot(plot, months, step, series) {
     return '<g class="usage-line" style="stroke:' + color + (pattern ? ';stroke-dasharray:' + pattern : '') +
       '"><path d="' + path + '"/>' + points.join('') + '</g>';
   }).join('');
+  if (baseline) {
+    const y = 200 * (1 - baseline.kwh / (step * 4));
+    svg.insertAdjacentHTML('beforeend', `<path class="usage-baseline-line" d="M0,${y} H${months.length*100}"/>`);
+  }
 
   const axis = plot.querySelector('.usage-months');
   axis.style.setProperty('--usage-month-count', months.length);
@@ -236,11 +240,11 @@ function renderChart(section, readings, comparison, allYears) {
   section.querySelector('.usage-axis-note').textContent = allYears
     ? 'kWh · One line per recorded year'
     : 'kWh · Change from the same month last year shown under each month';
-  renderMonthlySeries(section, years, months, { showChange: !allYears });
+  renderMonthlySeries(section, years, months, { showChange: !allYears, baseline: seasonalBaseline(readings) });
   section.hidden = false;
 }
 
-function renderMonthlySeries(section, years, months, { showChange = false, formatter = number, axisIncrement = 100 }) {
+function renderMonthlySeries(section, years, months, { showChange = false, formatter = number, axisIncrement = 100, baseline = null }) {
   const series = years.map((year, index) => ({
     year, color: colors[index % colors.length], pattern: patterns[Math.floor(index / colors.length + index) % patterns.length]
   }));
@@ -253,12 +257,20 @@ function renderMonthlySeries(section, years, months, { showChange = false, forma
     key.textContent = year;
     return key;
   }));
+  if (baseline) {
+    const key = document.createElement('li');
+    key.className = 'usage-key';
+    key.style.setProperty('--usage-key-color', '#ffffff');
+    key.style.setProperty('--usage-key-style', 'dotted');
+    key.textContent = `Baseline ${number.format(baseline.kwh)} kWh/month (Apr–Oct, ${baseline.years.join(', ')})`;
+    legend.append(key);
+  }
   const columns = ['Month', ...years, ...(showChange ? ['Change'] : [])];
   section.querySelector('thead tr').replaceChildren(...columns.map(column => headingCell(column, 'col')));
-  const maxValue = Math.max(...months.flatMap(({ values }) => values.map(value => value ?? 0)));
+  const maxValue = Math.max(baseline?.kwh ?? 0, ...months.flatMap(({ values }) => values.map(value => value ?? 0)));
   const step = Math.max(axisIncrement, Math.ceil(maxValue / (4 * axisIncrement)) * axisIncrement);
   const plots = section.querySelectorAll('.usage-chart');
-  [months, months.slice(0, 6), months.slice(6)].forEach((group, i) => renderPlot(plots[i], group, step, series));
+  [months, months.slice(0, 6), months.slice(6)].forEach((group, i) => renderPlot(plots[i], group, step, series, baseline));
 
   const table = section.querySelector('tbody');
   table.replaceChildren();

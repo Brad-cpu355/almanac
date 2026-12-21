@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { ingestSmartPlugs, smartPlugHistory, smartPlugAssignment, interval, localDay, pruneSmartPlugs } from "../src/smart-plug-energy.mjs";
+import { ingestSmartPlugs, smartPlugHistory, smartPlugAssignment, smartPlugManage, interval, localDay, pruneSmartPlugs } from "../src/smart-plug-energy.mjs";
 const Q=900000,owner="test@example.invalid",token="x".repeat(48);
 const migration=readFileSync(new URL("../migrations/energy/0001_smart_plug.sql",import.meta.url),"utf8");
 const assignmentMigration=readFileSync(new URL("../migrations/energy/0002_smart_plug_assignments.sql",import.meta.url),"utf8");
@@ -26,8 +26,45 @@ function fixture(legacy=false){
   const importDay=(day,kwh,origin="https://example.invalid")=>smartPlugHistory(new Request("https://example.invalid/api/smart-plug-history",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify({device:"main-pc",day,kwh})}),db,owner,slots,t+86400000);
   const history=async()=>await (await smartPlugHistory(new Request("https://example.invalid/api/smart-plug-history?from=2026-12-01&to=2026-12-21"),db,owner,slots,t+86400000)).json();
   const assign=(body,now,origin="https://example.invalid")=>smartPlugAssignment(new Request("https://example.invalid/api/smart-plug-assignment",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body)}),db,owner,now);
-  return {raw,db,env,send,reading,importDay,history,assign};
+  const manage=(body,origin="https://example.invalid")=>smartPlugManage(new Request("https://example.invalid/api/smart-plug-manage",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body)}),db,owner);
+  return {raw,db,env,send,reading,importDay,history,assign,manage};
 }
+test("register and rename plugs while preserving appliance history and counters",async()=>{
+  const f=fixture();
+  await f.send(t,[f.reading(1)]);
+  await f.send(t+Q,[f.reading(1.02)]);
+  assert.equal((await f.history()).plugs[0].label,"SmartPlug 1");
+  assert.equal((await f.manage({action:"rename",id:"main-pc",label:"PC plug"})).status,200);
+  assert.equal((await f.manage({action:"add",id:"smartplug-2",label:"SmartPlug 2"})).status,200);
+  assert.equal((await f.manage({action:"add",id:"smartplug-2",label:"Duplicate"})).status,409);
+  assert.equal((await f.manage({action:"rename",id:"main-pc",label:"Bad"},"https://other.invalid")).status,403);
+  const added=(await f.history()).plugs.find(p=>p.id==="smartplug-2");
+  assert.equal(added.appliance,null);
+  assert.equal(added.last_ts,null);
+  await f.assign({plug:"smartplug-2",label:"Test appliance"},t+Q+1000);
+  await f.send(t+2*Q,[f.reading(1.03),f.reading(4,"smartplug-2")]);
+  await f.send(t+3*Q,[f.reading(1.04),f.reading(4.05,"smartplug-2")]);
+  const history=await f.history();
+  const pc=history.plugs.find(p=>p.id==="main-pc");
+  assert.equal(pc.label,"PC plug");
+  assert.equal(pc.appliance,"main-pc");
+  assert.ok(Math.abs(history.days.find(row=>row.device==="main-pc").kwh-.04)<1e-8);
+  assert.ok(Math.abs(history.days.find(row=>row.device!=="main-pc").kwh-.05)<1e-8);
+});
+
+test("physical label migration is applied once without touching appliance history",async()=>{
+  const f=fixture();
+  await f.send(t,[f.reading(1)]);
+  f.raw.prepare("UPDATE smart_plug_plugs SET label='Main PC'").run();
+  const migration=readFileSync(new URL("../migrations/energy/0003_smart_plug_name.sql",import.meta.url),"utf8");
+  f.raw.exec(migration);
+  assert.equal((await f.history()).plugs[0].label,"SmartPlug 1");
+  await f.manage({action:"rename",id:"main-pc",label:"Main PC"});
+  f.raw.exec(migration);
+  assert.equal((await f.history()).plugs[0].label,"Main PC");
+  assert.equal((await f.history()).appliances[0].label,"Main PC");
+});
+
 test("authenticated collection, idempotency, cost, daily summary, multiple devices",async()=>{
   const f=fixture();
   assert.equal((await f.send(t,[f.reading(1)],"wrong")).status,403);

@@ -12,9 +12,10 @@ import { ensureWashPush, handlePhonePush, inspectPushEndpoint, sendPhonePush } f
 import { previewWeeklyRoundup, runWeeklyRoundup } from "./weekly-roundup.js";
 import { rankWashOptions, washPushDue, washSpotRange } from "./wash-options.js";
 import { energySettings } from "./energy-settings.js";
+import { energyDashboardEdit } from "./energy-dashboard-edit.js";
 import { deviceEnergyUsage, energyUsage } from "./energy-usage.js";
 import { homeEnergyAnalysis } from "./home-energy-analysis.js";
-import { ingestSmartPlugs, smartPlugHistory, smartPlugAssignment, pruneSmartPlugs } from "./smart-plug-energy.mjs";
+import { ingestSmartPlugs, smartPlugHistory, smartPlugAssignment, smartPlugManage, pruneSmartPlugs } from "./smart-plug-energy.mjs";
 
 /**
  * Almanac worker.
@@ -363,6 +364,10 @@ async function handleApi(request, env, url) {
     const owner=await vaultAccess(request,env);
     return typeof owner==="string" ? smartPlugHistory(request,env.DB,owner,washPrices) : owner;
   }
+  if (url.pathname === "/api/smart-plug-manage") {
+    const owner=await vaultAccess(request,env);
+    return typeof owner==="string" ? smartPlugManage(request,env.DB,owner) : owner;
+  }
   if (url.pathname === "/api/smart-plug-assignment") {
     const owner=await vaultAccess(request,env);
     return typeof owner==="string" ? smartPlugAssignment(request,env.DB,owner) : owner;
@@ -371,6 +376,10 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/energy-usage") {
     const owner = await vaultAccess(request, env);
     return typeof owner === "string" ? energyUsage(request, env.DB, owner) : owner;
+  }
+  if (url.pathname === "/api/energy-dashboard-edit") {
+    const owner=await vaultAccess(request,env);
+    return typeof owner==="string" ? energyDashboardEdit(request,env.DB,owner) : owner;
   }
   if (url.pathname === "/api/energy-settings") {
     const owner=await vaultAccess(request,env);

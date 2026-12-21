@@ -7,7 +7,17 @@ if(panel) {
   const formatDay=ms=>dayFormat.format(ms);
   const period=$("#smart-plug-period"), device=$("#smart-plug-device");
   const plug=$("#smart-plug-physical"),target=$("#smart-plug-target"),name=$("#smart-plug-new"),assign=$("#smart-plug-assign");
+  const manageSelect=$("#smart-plug-manage-select"), plugId=$("#smart-plug-id"), plugLabel=$("#smart-plug-label"), manageSave=$("#smart-plug-manage-save");
   let days=[], plugs=[], appliances=[], serverToday="", busy=false;
+  function showManageSelection(){
+    const selected=plugs.find(p=>p.id===manageSelect.value);
+    let next=1;
+    while(plugs.some(p=>p.id==="smartplug-"+next||p.label==="SmartPlug "+next||(next===1&&p.id==="main-pc")))next++;
+    plugId.value=selected?.id??"smartplug-"+next;
+    plugId.readOnly=Boolean(selected);
+    plugLabel.value=selected?.label??"SmartPlug "+next;
+    manageSave.textContent=selected?"Save name":"Add plug";
+  }
   const display=(value,formatter=number)=>value===null?"—":formatter.format(value);
   function put(row,value){const td=document.createElement("td");td.textContent=value;row.append(td);}
   function render(){
@@ -71,6 +81,16 @@ if(panel) {
     plug.replaceChildren(...plugs.map(p=>new Option(p.label+" · "+(labels.get(p.appliance)??"Unassigned"),p.id)));
     if(plugs.some(p=>p.id===previous))plug.value=previous;
     renderAssignment();
+    const managed=manageSelect.value;
+    manageSelect.replaceChildren(new Option("Add new plug…",""),...plugs.map(p=>new Option(p.label,p.id)));
+    if(plugs.some(p=>p.id===managed))manageSelect.value=managed;
+    showManageSelection();
+    $("#smart-plug-connections").replaceChildren(...plugs.map(p=>{
+      const item=document.createElement("li");
+      const state=p.last_ts==null?"Awaiting first report":Date.now()-p.last_ts<=30*60000?"Reporting":"No recent reports";
+      item.textContent=p.label+" ("+p.id+") · "+state+(p.last_ts==null?"":" · Last report "+new Date(p.last_ts).toLocaleString("en-GB",{timeZone:"Europe/Stockholm"}));
+      return item;
+    }));
     if(!plugs.length)$("#smart-plug-assignment-status").textContent="Smart plugs appear here after their first Home Assistant report.";
   }
   async function load(){
@@ -84,7 +104,7 @@ if(panel) {
       const data=await res.json();days=data.days;serverToday=data.today;plugs=data.plugs??[];appliances=data.appliances??[];
       const previous=device.value;
       const devices=new Map(appliances.map(a=>[a.id,a.label]));
-      for(const row of days)if(!devices.has(row.device)||row.source==="automatic")devices.set(row.device,row.label);
+      for(const row of days)if(!devices.has(row.device))devices.set(row.device,row.label);
       if(!devices.size)devices.set("main-pc","Main PC");
       device.replaceChildren(...[...devices].map(([value,label])=>new Option(label,value)));
       if(devices.has(previous))device.value=previous;
@@ -95,6 +115,27 @@ if(panel) {
     }catch(error){$("#smart-plug-status").textContent=error.message;}
     finally{busy=false;}
   }
+  manageSelect.addEventListener("change",showManageSelection);
+  $("#smart-plug-manage").addEventListener("submit",async event=>{
+    event.preventDefault();
+    const status=$("#smart-plug-manage-status");
+    manageSave.disabled=true;
+    try{
+      const res=await fetch("/api/smart-plug-manage",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action:manageSelect.value?"rename":"add",id:plugId.value.trim(),label:plugLabel.value.trim()})
+      });
+      const result=await res.json();
+      if(!res.ok)throw Error(result.error||"Unable to save plug");
+      await load();
+      manageSelect.value=result.id;
+      showManageSelection();
+      plug.value=result.id;
+      renderAssignment();
+      status.textContent="Plug saved.";
+    }catch(error){status.textContent=error.message;}
+    finally{manageSave.disabled=false;}
+  });
   period.addEventListener("change",load);
   device.addEventListener("change",render);
   plug.addEventListener("change",renderAssignment);
