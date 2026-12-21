@@ -32,6 +32,7 @@ jobs:
           done
       - run: node --test
       - run: npx wrangler deploy --dry-run --config wrangler.toml
+      - run: npx wrangler deploy --dry-run --config integrations/home-energy/wrangler.toml
       - name: Verify production OpenAI secret
         run: npx wrangler secret list --config wrangler.toml | jq -e 'any(.[]; .name == "OPENAI_API_KEY")' > /dev/null
       - name: Verify the production Vault allowlist is configured
@@ -83,6 +84,13 @@ jobs:
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --file migrations/energy/0003_smart_plug_name.sql
           npx wrangler d1 execute almanac-db --remote --config wrangler.toml --command 'SELECT count(*) FROM smart_plug_daily; SELECT count(*) FROM smart_plug_imports;'
       - run: npx wrangler deploy --config wrangler.toml
+      - name: Deploy production Home Energy homepage
+        run: npx wrangler deploy --config integrations/home-energy/wrangler.toml
+      - name: Verify the deployed Home Energy navigation
+        run: |
+          curl --fail --silent --show-error --retry 4 https://shrill-firefly-420e.brad11man.workers.dev/ > "$RUNNER_TEMP/home-energy-production.html"
+          grep -F 'id="usageAnalysisLink"' "$RUNNER_TEMP/home-energy-production.html" >/dev/null
+          grep -F 'id="syncLink"' "$RUNNER_TEMP/home-energy-production.html" >/dev/null
       - name: Deploy Lotta's dedicated allowance summary
         if: contains(github.event.head_commit.message, '[deploy-allowance]')
         run: |
