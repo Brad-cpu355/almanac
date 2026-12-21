@@ -401,6 +401,10 @@ export function createDeviceInventory(section, saveEstimate, saveDevice) {
     table.replaceChildren(...rows.flatMap(device => {
       const row = document.createElement("tr");
       const heading = element("th", device.name);
+      if (device.forecast?.measuring) {
+        row.classList.add("device-currently-measured");
+        heading.append(element("small", "Measuring now", "device-measuring-status"));
+      }
       heading.scope = "row";
       if (device.usage) heading.append(element("small", device.usage));
       if (!device.active) heading.append(element("small", "Pool season assumed June–October"));
