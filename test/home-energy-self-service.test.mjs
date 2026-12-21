@@ -7,7 +7,7 @@ import { readDashboardDetails, saveDashboardRecord } from "../src/energy-dashboa
 import { configuredDeviceInventory } from "../src/energy-inventory.mjs";
 import { deviceMonthCosts } from "../public/home-energy/device-inventory.mjs";
 import { compareElpatron } from "../public/home-energy/elpatron-comparison.mjs";
-import { compareHousehold, dailyChartData } from "../public/home-energy/eon-household.mjs";
+import { compareHousehold, dailyChartData, weatherAdjustedHousehold } from "../public/home-energy/eon-household.mjs";
 
 function fixture(){
   const raw=new DatabaseSync(":memory:");
@@ -54,6 +54,24 @@ test("daily chart orders dates and calculates Ecodan share only with complete ma
   assert.deepEqual(rows.map(row=>row.date),["2026-12-14","2026-12-17","2026-12-21"]);
   assert.deepEqual(rows.map(row=>row.share),[null,60,null]);
   assert.equal(rows[1].day-rows[0].day,3);
+});
+
+test("weather adjustment fits all complete on-days and only compares complete off-days within the baseline temperature range", () => {
+  const row = (date,kwh,outdoor,mode="on",quality="meter") => ({date,kwh,outdoor,mode,quality});
+  const baseline = [0,1,2,3,4].map((outdoor,index)=>row(`2026-12-0${index+1}`,70-3*outdoor,outdoor));
+  const rows = [...baseline,row("2026-12-06",20,2,"transition"),row("2026-12-07",40,2,"off"),row("2026-12-08",50,4,"off"),
+    row("2026-12-09",1,3,"off","provisional"),row("2026-12-10",2,9,"off"),row("2026-12-11",2,1,"on","chart")];
+  const model = weatherAdjustedHousehold(rows);
+  assert.equal(model.baselineDays,5);
+  assert.equal(model.comparedDays,2);
+  assert.equal(model.slope,-3);
+  assert.equal(model.expectedPerDay,61);
+  assert.equal(model.actualPerDay,45);
+  assert.equal(model.savingPerDay,16);
+  assert.equal(model.savingTotal,32);
+  assert.equal(model.predictions.has("2026-12-06"),false);
+  assert.equal(model.predictions.has("2026-12-10"),false);
+  assert.equal(weatherAdjustedHousehold(baseline.slice(0,4)),null);
 });
 
 test("baseline uses only complete April–October seasons after the change",()=>{

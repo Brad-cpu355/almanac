@@ -1,4 +1,4 @@
-import { renderElpatron } from "./elpatron-comparison.mjs?v=4";
+import { renderElpatron } from "./elpatron-comparison.mjs?v=5";
 import { createDeviceInventory } from "./device-inventory.mjs?v=8";
 import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=3";
 import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";

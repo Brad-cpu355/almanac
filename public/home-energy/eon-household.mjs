@@ -37,13 +37,42 @@ export function compareHousehold(readings) {
     percent: on.average > 0 && off.average !== null ? (on.average - off.average) / on.average * 100 : null };
 }
 
+export function weatherAdjustedHousehold(readings) {
+  const baseline = readings.filter(row => row.mode === "on" && row.quality === "meter" && Number.isFinite(row.outdoor));
+  if (baseline.length < 5) return null;
+  const average = (rows, field) => rows.reduce((sum,row) => sum + row[field],0) / rows.length;
+  const meanTemperature = average(baseline,"outdoor"), meanUsage = average(baseline,"kwh");
+  const variance = baseline.reduce((sum,row) => sum + (row.outdoor-meanTemperature)**2,0);
+  const covariance = baseline.reduce((sum,row) => sum + (row.outdoor-meanTemperature)*(row.kwh-meanUsage),0);
+  const low = Math.min(...baseline.map(row=>row.outdoor)), high = Math.max(...baseline.map(row=>row.outdoor));
+  if (high-low < 1 || variance === 0 || covariance >= 0) return null;
+  const slope = covariance / variance, intercept = meanUsage-slope*meanTemperature;
+  const predictions = new Map();
+  for (const row of readings) {
+    if (row.quality !== "meter" || !["on","off"].includes(row.mode) || !Number.isFinite(row.outdoor) || row.outdoor < low || row.outdoor > high) continue;
+    const expected = intercept+slope*row.outdoor;
+    if (expected > 0) predictions.set(row.date,expected);
+  }
+  const compared = readings.filter(row => row.mode === "off" && predictions.has(row.date));
+  const expectedTotal = compared.reduce((sum,row) => sum+predictions.get(row.date),0);
+  const actualTotal = compared.reduce((sum,row) => sum+row.kwh,0);
+  const saving = expectedTotal-actualTotal;
+  return { baselineDays:baseline.length, comparedDays:compared.length, low, high, slope, predictions,
+    expectedPerDay:compared.length ? expectedTotal/compared.length : null,
+    actualPerDay:compared.length ? actualTotal/compared.length : null,
+    savingPerDay:compared.length ? saving/compared.length : null,
+    savingTotal:compared.length ? saving : null,
+    percent:expectedTotal > 0 ? 100*saving/expectedTotal : null };
+}
+
 export function householdMarkup(editable = false) {
   return `<section id="eon-household" class="energy-breakdown">
     <h3>E.ON whole-house electricity</h3>
     <p class="household-summary" role="status"></p>
     <figure class="household-chart" hidden>
       <figcaption>Daily household electricity and outdoor temperature</figcaption>
-      <div class="household-chart-legend"><span><i class="household-key-usage"></i> Household electricity (kWh)</span><span><i class="household-key-temperature"></i> Outdoor temperature (°C)</span><span><i class="household-key-switch"></i> Elpatron switch-over</span></div>
+      <p class="household-weather-summary" role="status"></p>
+      <div class="household-chart-legend"><span><i class="household-key-usage"></i> Household electricity (kWh)</span><span><i class="household-key-temperature"></i> Outdoor temperature (°C)</span><span class="household-expected-key" hidden><i class="household-key-expected"></i> Expected usage with elpatron on</span><span><i class="household-key-switch"></i> Elpatron switch-over</span></div>
       <div class="household-chart-scroll" tabindex="0" role="region" aria-label="Daily household electricity and temperature graph"></div>
       <p class="energy-breakdown-note household-chart-note"></p>
     </figure>
@@ -87,20 +116,26 @@ function renderHouseholdChart(figure, readings) {
   const rows = dailyChartData(readings);
   figure.hidden = !rows.length;
   if (!rows.length) return;
+  const model = weatherAdjustedHousehold(rows);
+  figure.querySelector(".household-expected-key").hidden = !model;
+  figure.querySelector(".household-weather-summary").textContent = model && model.percent !== null
+    ? `Weather-adjusted household usage: ${number.format(model.actualPerDay)} kWh/day actual vs ${number.format(model.expectedPerDay)} kWh/day expected with elpatron on. ${number.format(Math.abs(model.percent))}% ${model.percent >= 0 ? "lower" : "higher"} (${number.format(Math.abs(model.savingPerDay))} kWh/day, ${number.format(Math.abs(model.savingTotal))} kWh ${model.savingTotal >= 0 ? "saved" : "extra"} over ${model.comparedDays} comparable days).`
+    : "Weather-adjusted savings need at least five complete on-days with varying temperatures and a comparable complete off-day.";
   const first = rows[0].day, last = rows.at(-1).day, days = last - first + 1;
   const width = Math.max(760, days * 26 + 108), left = 57, right = width - 63;
   const top = 33, bottom = 225;
   const stride = (right - left) / days;
   const x = day => left + (day - first + .5) * stride;
   const temperatures = rows.filter(row => Number.isFinite(row.outdoor)).map(row => row.outdoor);
-  const high = Math.max(20, Math.ceil(Math.max(...rows.map(row => row.kwh)) / 20) * 20);
+  const expectedValues = model ? [...model.predictions.values()] : [];
+  const high = Math.max(20, Math.ceil(Math.max(...rows.map(row => row.kwh),...expectedValues) / 20) * 20);
   const tempLow = Math.min(0, Math.floor(Math.min(0, ...temperatures) / 5) * 5);
   const tempHigh = Math.max(tempLow + 5, Math.ceil(Math.max(0, ...temperatures) / 5) * 5);
   const yKwh = value => bottom - value / high * (bottom - top);
   const yTemp = value => bottom - (value - tempLow) / (tempHigh - tempLow) * (bottom - top);
   const shares = rows.filter(row => row.share !== null);
   const shareBottom = shares.length ? 348 : bottom;
-  const svg = svgNode("svg", {viewBox:`0 0 ${width} ${shareBottom + 44}`,role:"img","aria-label":"Daily E.ON household electricity as bars, outdoor temperature as a line, with elpatron switch-over days marked"});
+  const svg = svgNode("svg", {viewBox:`0 0 ${width} ${shareBottom + 44}`,role:"img","aria-label":"Daily E.ON household electricity, outdoor temperature, weather-adjusted expected usage, and elpatron switch-over days"});
   svg.style.minWidth = `${width}px`;
   const text = (value, xPos, yPos, attrs = {}) => svgNode("text", {x:xPos,y:yPos,...attrs},value);
   const line = (x1,y1,x2,y2,attrs={}) => svgNode("line", {x1,y1,x2,y2,...attrs});
@@ -138,6 +173,7 @@ function renderHouseholdChart(figure, readings) {
     }
   }
   drawSeries(row=>row.outdoor,yTemp,"household-temperature","°C");
+  if (model) drawSeries(row=>model.predictions.get(row.date),yKwh,"household-expected"," kWh expected");
   if (shares.length) {
     const shareTop = 265, shareHigh = Math.max(100, Math.ceil(Math.max(...shares.map(row=>row.share))/25)*25);
     const yShare = value => shareBottom-value/shareHigh*(shareBottom-shareTop);
@@ -150,6 +186,7 @@ function renderHouseholdChart(figure, readings) {
   if ((last-first)%spacing !== 0 && (last-first)%spacing*stride >= 40) svg.append(text(shortDate.format(new Date(last*dayMs)),x(last),shareBottom+22,{"text-anchor":"middle"}));
   figure.querySelector(".household-chart-scroll").replaceChildren(svg);
   figure.querySelector(".household-chart-note").textContent = (rows.some(row=>row.quality !== "meter") ? "Faded bars are provisional or estimated. " : "") +
+    (model ? `Expected usage is fitted to ${model.baselineDays} complete on-days using daily outdoor temperature (${number.format(model.low)} to ${number.format(model.high)}°C). Only complete days within that range qualify; the estimate does not control for indoor settings or other household activity. ` : "") +
     (shares.length ? "Ecodan share uses complete daily readings for the same day. " : "Enter daily Ecodan electricity when available to add its share of household usage. ") +
     "Missing dates and temperatures leave gaps.";
 }
