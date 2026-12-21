@@ -1,6 +1,7 @@
 import { elpatronReading } from "./elpatron-periods.mjs";
 import { deviceArchive, deviceDetails, deviceEstimate, deviceProfile, deviceProfileMonth, deviceReading } from "./energy-inventory.mjs";
 import { allocationReading } from "./energy-allocations.mjs";
+import { householdReading, householdTotal } from "../public/home-energy/eon-household.mjs";
 
 const monthPattern = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/;
 
@@ -55,6 +56,14 @@ export async function saveDashboardRecord(db, owner, input) {
     record = deviceArchive(input);
     if (!record) return null;
     category = `device-archive:${record.device}`;
+  } else if (operation === "eon-household") {
+    record = householdReading(input);
+    if (!record || record.month !== month) return null;
+    category = `eon-household:${record.date}`;
+  } else if (operation === "eon-household-total") {
+    record = householdTotal(input);
+    if (!record || record.month !== month) return null;
+    category = `eon-household-total:${record.start}:${record.end}`;
   } else if(operation === "elpatron"){
     record=elpatronReading(input);
     if(!record || record.month!==month) return null;
@@ -95,6 +104,8 @@ export async function readDashboardDetails(db, owner) {
   const deviceDetails = [];
   const deviceArchives = [];
   const elpatronPeriods=[];
+  const householdReadings = [];
+  const householdTotals = [];
   const { results } = await db.prepare("SELECT category,body,issued_at FROM energy_dashboard_records WHERE owner=?").bind(owner).all();
   const syncTimes = { latest: null, bill: null, heat: null, electricity: null };
   for (const { category, body, issued_at } of results) {
@@ -113,9 +124,11 @@ export async function readDashboardDetails(db, owner) {
     else if (category.startsWith("device-details:")) deviceDetails.push(reading);
     else if (category.startsWith("device-archive:")) deviceArchives.push(reading);
     else if(category.startsWith("elpatron:")) elpatronPeriods.push(reading);
+    else if (category.startsWith("eon-household:")) householdReadings.push(reading);
+    else if (category.startsWith("eon-household-total:")) householdTotals.push(reading);
     else heatingByKind.set(`${reading.month}/${reading.kind}`, reading);
   }
   const newestFirst = (a, b) => b.month.localeCompare(a.month);
   return { bills: [...billsByMonth.values()].sort(newestFirst), heating: [...heatingByKind.values()].sort(newestFirst),
-    allocations: [...allocations.values()].sort(newestFirst), deviceReadings: deviceReadings.sort(newestFirst), deviceProfiles, deviceArchives, deviceEstimates, deviceDetails, elpatronPeriods, insightNotes: notes?.notes ?? '', syncTimes };
+    allocations: [...allocations.values()].sort(newestFirst), deviceReadings: deviceReadings.sort(newestFirst), deviceProfiles, deviceArchives, deviceEstimates, deviceDetails, elpatronPeriods, householdReadings, householdTotals, insightNotes: notes?.notes ?? '', syncTimes };
 }

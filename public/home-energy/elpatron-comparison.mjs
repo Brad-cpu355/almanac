@@ -1,3 +1,5 @@
+import { householdMarkup, renderHousehold } from "./eon-household.mjs?v=1";
+
 const date = new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Stockholm"});
 const number = new Intl.NumberFormat("en-GB",{maximumFractionDigits:1});
 
@@ -11,6 +13,7 @@ export function elpatronMarkup(form = "") {
     </div>
     <p class="energy-breakdown-note">Outdoor data: <a href="https://opendata-download-metobs.smhi.se/api/version/latest/parameter/1/station/52350/period/latest-months/data.json">SMHI Malmö A hourly observations</a>. Estimated final hours and manually entered averages are labelled below each period.</p>
     ${form}
+    ${householdMarkup(Boolean(form))}
   </details>`;
 }
 
@@ -30,7 +33,7 @@ export function compareElpatron(periods) {
   });
 }
 function cell(tag,text){const node=document.createElement(tag);node.textContent=text;return node;}
-export function renderElpatron(section,periods,bills=[]) {
+export function renderElpatron(section,periods,bills=[],householdReadings=[],householdTotals=[]) {
   if(!section)return;
   const rows=compareElpatron(periods);
   const latest=rows.findLast(row=>row.mode==="off"&&row.savingPercent!==null);
@@ -39,7 +42,7 @@ export function renderElpatron(section,periods,bills=[]) {
     ? `Latest off period: ${number.format(latest.saving)} kWh/day weather-adjusted saving (${number.format(latest.savingPercent)}%).`+
       (bill?` At the ${bill.month} usage rate: about ${number.format(latest.saving*bill.variable/100/bill.kwh)} kr/day.`:"")
     : "Add on and off measurement periods to calculate weather-adjusted savings.";
-  section.querySelector("tbody").replaceChildren(...rows.map(row=>{
+  section.querySelector(".elpatron-table tbody").replaceChildren(...rows.map(row=>{
     const tr=document.createElement("tr");
     const period=cell("th",`${date.format(row.start)} – ${date.format(row.end)} · ${row.mode.toUpperCase()}`);
     period.scope="row";
@@ -48,4 +51,5 @@ export function renderElpatron(section,periods,bills=[]) {
       cell("td",row.savingPercent===null?"—":`${number.format(row.saving)} kWh (${number.format(row.savingPercent)}%)`));
     return tr;
   }));
+  renderHousehold(section.querySelector("#eon-household"),householdReadings,householdTotals);
 }

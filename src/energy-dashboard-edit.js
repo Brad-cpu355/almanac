@@ -1,6 +1,7 @@
 import { ensureDashboardRecords, readDashboardDetails, saveDashboardRecord } from "./energy-dashboard-records.js";
 import { elpatronReading, elpatronPeriods } from "./elpatron-periods.mjs";
 import { smhiAverage } from "./elpatron-weather.mjs";
+import { householdReading } from "../public/home-energy/eon-household.mjs";
 import { configuredDeviceInventory, deviceArchive, deviceDetails, deviceEstimate, deviceProfileMonth } from "./energy-inventory.mjs";
 
 const respond=(body,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}});
@@ -59,6 +60,14 @@ export async function energyDashboardEdit(request,db,owner,now=Date.now(),weathe
     const result=await saveDashboardRecord(db,owner,{...estimate,operation:"device-estimate",issuedAt:now});
     if(!result?.saved)return respond({error:"A newer estimate is already saved. Refresh and try again."},409);
     return respond({estimate});
+  }
+  if(input?.operation==="eon-household") {
+    const reading = householdReading(input);
+    const today = new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Stockholm",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(now));
+    if (!reading || reading.date > today || (reading.date === today && reading.quality === "meter")) return respond({error:"Enter a valid daily reading. Today's reading must be provisional."},400);
+    const result = await saveDashboardRecord(db,owner,{...reading,operation:"eon-household",issuedAt:now});
+    if (!result?.saved) return respond({error:"A newer reading is already saved. Refresh and retry."},409);
+    return respond({reading});
   }
   if(input?.operation!=="elpatron")return respond({error:"Unknown dashboard operation"},400);
   const preliminary=elpatronReading({...input,outdoor:input.outdoor??0});

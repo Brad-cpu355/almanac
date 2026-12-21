@@ -1,4 +1,4 @@
-import { renderElpatron } from "./elpatron-comparison.mjs?v=1";
+import { renderElpatron } from "./elpatron-comparison.mjs?v=2";
 import { createDeviceInventory } from "./device-inventory.mjs?v=8";
 import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=3";
 import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";
@@ -146,6 +146,7 @@ const insightsForm = document.getElementById("energy-insights-form");
 const notes = document.getElementById("energy-insights-notes");
 let lastServerNotes = "";
 const elpatronForm = document.getElementById("elpatron-form");
+const householdForm = document.getElementById("eon-household-form");
 
 function localDateTime(ms) {
   const local = new Date(ms);
@@ -211,13 +212,35 @@ elpatronForm.addEventListener("submit",async event=>{
       mode:fields.mode.value,heatingKwh:Number(fields.heatingKwh.value),indoor:Number(fields.indoor.value),
       outdoor:fields.outdoor.value===""?null:Number(fields.outdoor.value)});
     snapshot.elpatronPeriods=[...snapshot.elpatronPeriods.filter(period=>period.id!==result.period.id),result.period].sort((a,b)=>a.start-b.start);
-    renderElpatron(document.getElementById("elpatron-comparison"),snapshot.elpatronPeriods,snapshot.bills);
+    renderElpatron(document.getElementById("elpatron-comparison"),snapshot.elpatronPeriods,snapshot.bills,snapshot.householdReadings,snapshot.householdTotals);
     updatePeriodOptions();
     fields.period.value=result.period.id;
     populatePeriod();
     status.textContent="Measurement saved. Comparison updated.";
   }catch(error){status.textContent=error.message;}
   finally{button.disabled=false;}
+});
+householdForm.elements.date.addEventListener("change", () => {
+  const fields = householdForm.elements;
+  const reading = (snapshot.householdReadings ?? []).find(row => row.date === fields.date.value);
+  fields.kwh.value = reading?.kwh ?? "";
+  fields.mode.value = reading?.mode ?? "off";
+  fields.quality.value = reading?.quality ?? "meter";
+});
+householdForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const fields = householdForm.elements;
+  const button = householdForm.querySelector("button");
+  const status = householdForm.querySelector("[role=status]");
+  button.disabled = true;
+  try {
+    const {reading} = await saveDashboardEdit({operation:"eon-household",date:fields.date.value,kwh:fields.kwh.valueAsNumber,mode:fields.mode.value,quality:fields.quality.value});
+    detailsRevision++;
+    snapshot.householdReadings = [...(snapshot.householdReadings ?? []).filter(row => row.date !== reading.date),reading];
+    renderElpatron(document.getElementById("elpatron-comparison"),snapshot.elpatronPeriods,snapshot.bills,snapshot.householdReadings,snapshot.householdTotals);
+    status.textContent = "Daily reading saved.";
+  } catch (error) { status.textContent = error.message; }
+  finally { button.disabled = false; }
 });
 const renderBreakdown = createMonthlyBreakdown(document.getElementById("monthly-energy-breakdown"));
 const renderInventory = createDeviceInventory(document.getElementById("device-inventory"), async input => {
@@ -263,7 +286,7 @@ function renderDetails() {
   renderMonthlyCop(document.getElementById("monthly-cop"), snapshot.heating);
   renderBreakdown(snapshot);
   renderInventory(snapshot);
-  renderElpatron(document.getElementById("elpatron-comparison"),snapshot.elpatronPeriods,snapshot.bills);
+  renderElpatron(document.getElementById("elpatron-comparison"),snapshot.elpatronPeriods,snapshot.bills,snapshot.householdReadings,snapshot.householdTotals);
   updatePeriodOptions();
   if(notes.value===lastServerNotes)notes.value=snapshot.insightNotes??"";
   lastServerNotes=snapshot.insightNotes??"";

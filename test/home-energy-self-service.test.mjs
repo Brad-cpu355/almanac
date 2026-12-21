@@ -7,6 +7,7 @@ import { readDashboardDetails, saveDashboardRecord } from "../src/energy-dashboa
 import { configuredDeviceInventory } from "../src/energy-inventory.mjs";
 import { deviceMonthCosts } from "../public/home-energy/device-inventory.mjs";
 import { compareElpatron } from "../public/home-energy/elpatron-comparison.mjs";
+import { compareHousehold } from "../public/home-energy/eon-household.mjs";
 
 function fixture(){
   const raw=new DatabaseSync(":memory:");
@@ -22,6 +23,26 @@ function fixture(){
     new Request("https://example.invalid/api/energy-dashboard-edit",{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body)}),db,owner,now,weather);
   return { db,owner,send };
 }
+
+test("E.ON daily readings persist privately, can replace estimates, and exclude provisional and transition dates", async () => {
+  const {db,owner,send} = fixture();
+  const record = (date,kwh,mode,quality) => ({operation:"eon-household",date,kwh,mode,quality});
+  assert.equal((await send(record("2026-12-14",80,"on","chart"))).status,200);
+  assert.equal((await send(record("2026-12-17",40,"off","meter"))).status,200);
+  assert.equal((await send(record("2026-12-16",60,"transition","meter"))).status,200);
+  assert.equal((await send(record("2026-12-21",20,"off","provisional"))).status,200);
+  assert.equal((await send(record("2026-12-21",20,"off","meter"))).status,400);
+  assert.equal((await send(record("2026-02-30",20,"off","meter"))).status,400);
+  assert.equal((await send(record("2026-12-14",90,"on","meter"), Date.parse("2026-12-21T12:01Z"))).status,200);
+  const snapshot = await readDashboardDetails(db,owner);
+  const result = compareHousehold(snapshot.householdReadings);
+  assert.equal(snapshot.householdReadings.length,4);
+  assert.equal(result.on.average,90);
+  assert.equal(result.off.average,40);
+  assert.equal(result.on.estimated,false);
+  assert.equal(result.saving,50);
+  assert.equal((await readDashboardDetails(db,"other@example.invalid")).householdReadings.length,0);
+});
 
 test("baseline uses only complete April–October seasons after the change",()=>{
   const readings={"2024-05":500,"2024-07":600,"2026-11":4000};
