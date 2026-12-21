@@ -1,5 +1,5 @@
 import { elpatronReading } from "./elpatron-periods.mjs";
-import { deviceArchive, deviceProfile, deviceProfileMonth, deviceReading } from "./energy-inventory.mjs";
+import { deviceArchive, deviceEstimate, deviceProfile, deviceProfileMonth, deviceReading } from "./energy-inventory.mjs";
 import { allocationReading } from "./energy-allocations.mjs";
 
 const monthPattern = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/;
@@ -43,6 +43,10 @@ export async function saveDashboardRecord(db, owner, input) {
     record = deviceProfile(input);
     if (!record || month !== deviceProfileMonth) return null;
     category = `device-profile:${record.id}`;
+  } else if (operation === "device-estimate") {
+    record = deviceEstimate(input);
+    if (!record) return null;
+    category = `device-estimate:${record.device}:${record.scope}`;
   } else if (operation === "device-archive") {
     record = deviceArchive(input);
     if (!record) return null;
@@ -83,13 +87,14 @@ export async function readDashboardDetails(db, owner) {
   const allocations = new Map();
   const deviceReadings = [];
   const deviceProfiles = [];
+  const deviceEstimates = [];
   const deviceArchives = [];
   const elpatronPeriods=[];
   const { results } = await db.prepare("SELECT category,body,issued_at FROM energy_dashboard_records WHERE owner=?").bind(owner).all();
   const syncTimes = { latest: null, bill: null, heat: null, electricity: null };
   for (const { category, body, issued_at } of results) {
     if (Number.isSafeInteger(issued_at)) {
-      const syncKind = /^device(?:-profile|-archive)?:/.test(category) ? "device" : category;
+      const syncKind = /^device(?:-profile|-archive|-estimate)?:/.test(category) ? "device" : category;
       if(category.startsWith("elpatron:")) syncTimes.elpatron = Math.max(syncTimes.elpatron ?? 0,issued_at);
       else syncTimes[syncKind] = Math.max(syncTimes[syncKind] ?? 0, issued_at);
       syncTimes.latest = Math.max(syncTimes.latest ?? 0, issued_at);
@@ -99,11 +104,12 @@ export async function readDashboardDetails(db, owner) {
     else if (category === "allocation") allocations.set(reading.month, reading);
     else if (category.startsWith("device:")) deviceReadings.push(reading);
     else if (category.startsWith("device-profile:")) deviceProfiles.push(reading);
+    else if (category.startsWith("device-estimate:")) deviceEstimates.push(reading);
     else if (category.startsWith("device-archive:")) deviceArchives.push(reading);
     else if(category.startsWith("elpatron:")) elpatronPeriods.push(reading);
     else heatingByKind.set(`${reading.month}/${reading.kind}`, reading);
   }
   const newestFirst = (a, b) => b.month.localeCompare(a.month);
   return { bills: [...billsByMonth.values()].sort(newestFirst), heating: [...heatingByKind.values()].sort(newestFirst),
-    allocations: [...allocations.values()].sort(newestFirst), deviceReadings: deviceReadings.sort(newestFirst), deviceProfiles, deviceArchives, elpatronPeriods, insightNotes: notes?.notes ?? '', syncTimes };
+    allocations: [...allocations.values()].sort(newestFirst), deviceReadings: deviceReadings.sort(newestFirst), deviceProfiles, deviceArchives, deviceEstimates, elpatronPeriods, insightNotes: notes?.notes ?? '', syncTimes };
 }
