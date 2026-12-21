@@ -389,3 +389,24 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .elpatron-table th:first-child{text-align:left;min-width:160px}
 .elpatron-table small{display:block;color:var(--ink-muted);font-weight:400}
 .elpatron-summary{font-weight:650;margin-top:8px}
+.household-chart { margin: 18px 0; min-width: 0; }
+.household-chart figcaption { font-weight: 650; margin-bottom: 8px; }
+.household-chart-legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: .82rem; margin-bottom: 10px; }
+.household-chart-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.household-chart-legend i { width: 18px; height: 8px; display: inline-block; }
+.household-key-usage { background: #256d55; border-radius: 2px; }
+.household-key-temperature { border-top: 3px solid #326c9f; }
+.household-key-switch { border-top: 2px dashed #b96530; }
+.household-chart-scroll { overflow-x: auto; max-width: 100%; padding: 5px 0; }
+.household-chart-scroll svg { display: block; width: 100%; height: auto; font-size: 11px; fill: #314c42; }
+.household-grid { stroke: #d3ddd4; stroke-width: 1; }
+.household-bar { fill: #256d55; }
+.household-bar-provisional, .household-bar-estimated { opacity: .43; }
+.household-temperature { stroke: #326c9f; stroke-width: 2.5; stroke-linecap: round; }
+.household-temperature-point { fill: #326c9f; stroke: white; stroke-width: 1; }
+.household-switch-band { fill: #f8e6d5; }
+.household-switch-line { stroke: #b96530; stroke-width: 2; stroke-dasharray: 4 4; }
+.household-switch-label { fill: #934715; font-weight: 650; }
+.household-share { stroke: #84529b; stroke-width: 2.5; }
+.household-share-point { fill: #84529b; stroke: white; stroke-width: 1; }
+.household-share-label { fill: #84529b; font-weight: 650; }

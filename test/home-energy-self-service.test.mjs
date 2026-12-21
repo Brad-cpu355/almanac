@@ -7,7 +7,7 @@ import { readDashboardDetails, saveDashboardRecord } from "../src/energy-dashboa
 import { configuredDeviceInventory } from "../src/energy-inventory.mjs";
 import { deviceMonthCosts } from "../public/home-energy/device-inventory.mjs";
 import { compareElpatron } from "../public/home-energy/elpatron-comparison.mjs";
-import { compareHousehold } from "../public/home-energy/eon-household.mjs";
+import { compareHousehold, dailyChartData } from "../public/home-energy/eon-household.mjs";
 
 function fixture(){
   const raw=new DatabaseSync(":memory:");
@@ -43,6 +43,17 @@ test("E.ON daily readings persist privately, can replace estimates, and exclude 
   assert.equal(result.on.estimated,false);
   assert.equal(result.saving,50);
   assert.equal((await readDashboardDetails(db,"other@example.invalid")).householdReadings.length,0);
+});
+
+test("daily chart orders dates and calculates Ecodan share only with complete matched readings", async () => {
+  const {db,owner,send} = fixture();
+  await send({operation:"eon-household",date:"2026-12-17",kwh:40,ecodanKwh:24,mode:"off",quality:"meter",outdoor:4.9});
+  await send({operation:"eon-household",date:"2026-12-14",kwh:80,mode:"on",quality:"meter"});
+  await send({operation:"eon-household",date:"2026-12-21",kwh:20,ecodanKwh:10,mode:"off",quality:"provisional"});
+  const rows = dailyChartData((await readDashboardDetails(db,owner)).householdReadings);
+  assert.deepEqual(rows.map(row=>row.date),["2026-12-14","2026-12-17","2026-12-21"]);
+  assert.deepEqual(rows.map(row=>row.share),[null,60,null]);
+  assert.equal(rows[1].day-rows[0].day,3);
 });
 
 test("baseline uses only complete April–October seasons after the change",()=>{
