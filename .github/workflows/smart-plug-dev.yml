@@ -50,6 +50,13 @@ jobs:
         run: npx wrangler deploy --config integrations/home-energy/wrangler.dev.toml
       - name: Verify the deployed preview navigation
         run: |
-          curl --fail --silent --show-error --retry 4 https://home-energy-almanac-dev.brad11man.workers.dev/ > "$RUNNER_TEMP/home-energy-preview.html"
-          grep -F 'id="usageAnalysisLink"' "$RUNNER_TEMP/home-energy-preview.html" >/dev/null
-          grep -F 'id="syncLink"' "$RUNNER_TEMP/home-energy-preview.html" >/dev/null
+          for attempt in {1..12}; do
+            if curl --fail --silent --show-error --max-time 10 -H 'Cache-Control: no-cache' "https://home-energy-almanac-dev.brad11man.workers.dev/?release=${GITHUB_SHA}&attempt=$attempt" > "$RUNNER_TEMP/home-energy-preview.html" &&
+               grep -Fq 'id="usageAnalysisLink"' "$RUNNER_TEMP/home-energy-preview.html" &&
+               grep -Fq 'id="syncLink"' "$RUNNER_TEMP/home-energy-preview.html"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Home Energy navigation was not available after deployment."
+          exit 1
