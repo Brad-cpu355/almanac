@@ -2,8 +2,8 @@ import { renderElpatron } from "./elpatron-comparison.mjs?v=1";
 import { createDeviceInventory } from "./device-inventory.mjs?v=4";
 import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=3";
 import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";
-import { renderBillInsights, renderVillaComparison } from "./energy-insights.mjs?v=2";
-import { renderBillOverlay } from "./monthly-usage.mjs?v=12";
+import { renderBillInsights, renderVillaComparison } from "./energy-insights.mjs?v=3";
+import { renderBillOverlay } from "./monthly-usage.mjs?v=13";
 
 const currency = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 const quantity = new Intl.NumberFormat("en-GB");
@@ -141,6 +141,83 @@ function showSyncTime(id, timestamp) {
 const data = document.getElementById("analysis-saved-details");
 let snapshot = JSON.parse(data.textContent);
 const billing = document.getElementById("analysis-monthly-costs");
+const insightsForm = document.getElementById("energy-insights-form");
+const notes = document.getElementById("energy-insights-notes");
+let lastServerNotes = "";
+const elpatronForm = document.getElementById("elpatron-form");
+
+function localDateTime(ms) {
+  const local = new Date(ms);
+  return new Date(ms-local.getTimezoneOffset()*60000).toISOString().slice(0,16);
+}
+
+function updatePeriodOptions() {
+  const select=elpatronForm.elements.period;
+  const previous=select.value;
+  select.replaceChildren(new Option("New period",""),...snapshot.elpatronPeriods.map(period=>
+    new Option(localDateTime(period.start).replace("T"," ")+" · "+period.mode.toUpperCase(),period.id)));
+  if(snapshot.elpatronPeriods.some(period=>period.id===previous))select.value=previous;
+}
+
+function populatePeriod() {
+  const fields=elpatronForm.elements;
+  const period=snapshot.elpatronPeriods.find(period=>period.id===fields.period.value);
+  fields.start.value=period?localDateTime(period.start):"";
+  fields.start.readOnly=Boolean(period);
+  fields.end.value=period?localDateTime(period.end):"";
+  fields.mode.value=period?.mode??"off";
+  fields.heatingKwh.value=period?.heatingKwh??"";
+  fields.indoor.value=period?.indoor??19;
+  fields.outdoor.value=period?.outdoor??"";
+}
+
+async function saveDashboardEdit(body) {
+  const response=await fetch("/api/energy-dashboard-edit",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+  });
+  const result=await response.json();
+  if(!response.ok)throw new Error(result.error||"Unable to save.");
+  return result;
+}
+
+insightsForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const status=document.getElementById("energy-insights-status");
+  const button=insightsForm.querySelector("button");
+  button.disabled=true;
+  const value=notes.value;
+  try {
+    await saveDashboardEdit({operation:"insights",notes:value});
+    lastServerNotes=value;
+    snapshot.insightNotes=value;
+    status.textContent="Observations saved.";
+  }catch(error){status.textContent=error.message;}
+  finally{button.disabled=false;}
+});
+
+elpatronForm.elements.period.addEventListener("change",populatePeriod);
+elpatronForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const fields=elpatronForm.elements;
+  const button=elpatronForm.querySelector("button");
+  const status=elpatronForm.querySelector(".energy-breakdown-save-status");
+  button.disabled=true;
+  try {
+    const existing=snapshot.elpatronPeriods.find(period=>period.id===fields.period.value);
+    const start=existing?.start??new Date(fields.start.value).getTime();
+    const end=existing&&fields.end.value===localDateTime(existing.end)?existing.end:new Date(fields.end.value).getTime();
+    const result=await saveDashboardEdit({operation:"elpatron",start,end,
+      mode:fields.mode.value,heatingKwh:Number(fields.heatingKwh.value),indoor:Number(fields.indoor.value),
+      outdoor:fields.outdoor.value===""?null:Number(fields.outdoor.value)});
+    snapshot.elpatronPeriods=[...snapshot.elpatronPeriods.filter(period=>period.id!==result.period.id),result.period].sort((a,b)=>a.start-b.start);
+    renderElpatron(document.getElementById("elpatron-comparison"),snapshot.elpatronPeriods,snapshot.bills);
+    updatePeriodOptions();
+    fields.period.value=result.period.id;
+    populatePeriod();
+    status.textContent="Measurement saved. Comparison updated.";
+  }catch(error){status.textContent=error.message;}
+  finally{button.disabled=false;}
+});
 const renderBreakdown = createMonthlyBreakdown(document.getElementById("monthly-energy-breakdown"));
 const renderInventory = createDeviceInventory(document.getElementById("device-inventory"));
 
@@ -172,6 +249,9 @@ function renderDetails() {
   renderBreakdown(snapshot);
   renderInventory(snapshot);
   renderElpatron(document.getElementById("elpatron-comparison"),snapshot.elpatronPeriods,snapshot.bills);
+  updatePeriodOptions();
+  if(notes.value===lastServerNotes)notes.value=snapshot.insightNotes??"";
+  lastServerNotes=snapshot.insightNotes??"";
   updateHeating();
 }
 kind.value = snapshot.heating.find(reading => reading.kind === "electricity")?.kind ?? snapshot.heating[0]?.kind ?? "electricity";

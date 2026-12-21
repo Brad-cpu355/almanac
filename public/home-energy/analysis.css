@@ -73,6 +73,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .usage-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; stroke: var(--usage-current); }
 .usage-line path { vector-effect: non-scaling-stroke; }
 .usage-line .usage-point { stroke-width: 5; stroke-dasharray: none; }
+.usage-baseline-line { fill: none; stroke: #fff; stroke-width: 2; stroke-dasharray: 2 6; vector-effect: non-scaling-stroke; }
 .usage-months {
   grid-column: 2;
   display: grid;
@@ -247,6 +248,10 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .energy-insight-cards h3 { margin: 0 0 6px; font-size: 1rem; }
 .energy-insight-cards p, .energy-insight-cards dl, .energy-insight-cards a { font-size: .875rem; line-height: 1.45; }
 .energy-insight-cards p + p { margin-top: 7px; }
+.insight-notes { grid-column: 1 / -1; }
+.insight-notes label, .insight-notes textarea { display: block; width: 100%; }
+.insight-notes textarea { margin: 8px 0; padding: 10px; font: inherit; border: 1px solid #afc4b7; border-radius: 8px; resize: vertical; }
+.insight-notes button { font: inherit; padding: 8px 12px; cursor: pointer; }
 .energy-insight-cards a { display: inline-block; margin-top: 7px; color: var(--green); }
 .insight-benchmark-result { font-weight: 650; }
 .insight-bill-results { margin: 8px 0; }

@@ -4,7 +4,15 @@ const decimal = new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maxim
 const percent = new Intl.NumberFormat('en-GB', { style: 'percent', maximumFractionDigits: 1 });
 const shortMonth = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' });
 
-export const insightsMarkup = (villaEstimateMarkup) => `
+export function seasonalBaseline(readings) {
+  const years = [...new Set(Object.keys(readings).map(month => Number(month.slice(0,4))))].filter(year => year > 2023).sort();
+  const completeYears = years.filter(year => Array.from({length:7},(_,i) =>
+    readings[year+"-"+String(i+4).padStart(2,"0")]).every(value => Number.isFinite(value) && value >= 0));
+  const values = completeYears.flatMap(year => Array.from({length:7},(_,i) => readings[year+"-"+String(i+4).padStart(2,"0")]));
+  return values.length ? { kwh:values.reduce((sum,value)=>sum+value,0)/values.length, years:completeYears } : null;
+}
+
+export const insightsMarkup = (villaEstimateMarkup, editable = false) => `
 <details class="energy-insights analysis-disclosure">
   <summary><h2>Energy insights</h2></summary>
   <div class="energy-insight-cards">
@@ -26,6 +34,20 @@ export const insightsMarkup = (villaEstimateMarkup) => `
       <dl class="insight-bill-results" hidden></dl>
       <p class="insight-bill-charges" hidden></p>
     </article>
+    <article>
+      <h3>Seasonal baseline</h3>
+      <p class="insight-baseline-result">Waiting for electricity readings…</p>
+      <p>Average April–October electricity usage for complete seasons after the 2023 heating-system change. Includes all household loads, including pool and hot water.</p>
+    </article>
+    ${editable ? `<article class="insight-notes">
+      <h3>My energy observations</h3>
+      <form id="energy-insights-form">
+        <label for="energy-insights-notes">Notes, observations and changes to equipment</label>
+        <textarea id="energy-insights-notes" maxlength="16000" rows="6"></textarea>
+        <button type="submit">Save observations</button>
+        <p role="status" id="energy-insights-status"></p>
+      </form>
+    </article>` : ""}
   </div>
 </details>`;
 
@@ -84,6 +106,11 @@ function changeNote(value, baseline) {
 export function renderUsageInsights(root, readings) {
   if (!root) return;
   const { annual, boiler } = usageInsights(readings);
+  const baseline = seasonalBaseline(readings);
+  const baselineResult = root.querySelector('.insight-baseline-result');
+  if (baselineResult) baselineResult.textContent = baseline
+    ? `${quantity.format(baseline.kwh)} kWh/month · ${baseline.years.join(', ')} (April–October)`
+    : 'A full April–October season after 2023 is needed.';
   root.querySelector('.insight-benchmark-result').textContent = annual
     ? `${quantity.format(annual.kwh)} kWh from ${shortLabel(annual.start)} ${annual.start.slice(0, 4)} through ${shortLabel(annual.end)} ${annual.end.slice(0, 4)}${changeNote(annual.kwh, villaBenchmark)}.`
     : 'This comparison needs 12 consecutive monthly readings.';

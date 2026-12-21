@@ -16,10 +16,10 @@ const page = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>Usage analysis · Home Energy</title>
-  <link rel="stylesheet" href="/home-energy/analysis.css?v=16">
-  <script type="module" src="/home-energy/monthly-usage.mjs?v=12"></script>
-  <script type="module" src="/home-energy/analysis-details.mjs?v=15"></script>
-  <script type="module" src="/home-energy/smart-plug.mjs?v=2"></script>
+  <link rel="stylesheet" href="/home-energy/analysis.css?v=17">
+  <script type="module" src="/home-energy/monthly-usage.mjs?v=13"></script>
+  <script type="module" src="/home-energy/analysis-details.mjs?v=16"></script>
+  <script type="module" src="/home-energy/smart-plug.mjs?v=3"></script>
   <link rel="stylesheet" href="/home-energy/smart-plug.css?v=2">
 </head>
 <body>
@@ -94,6 +94,19 @@ const page = `<!doctype html>
     ${deviceInventoryMarkup()}
     <details id="smart-plug-monitor" class="analysis-disclosure">
       <summary>Smart plug consumption</summary>
+      <details class="smart-plug-assignment">
+        <summary>Manage smart plugs</summary>
+        <form id="smart-plug-manage" class="smart-plug-controls">
+          <label>Plug <select id="smart-plug-manage-select"><option value="">Add new plug…</option></select></label>
+          <label>Plug ID <input id="smart-plug-id" required maxlength="48" pattern="[a-z0-9](?:[a-z0-9]|-){0,47}" placeholder="smartplug-2"></label>
+          <label>Plug name <input id="smart-plug-label" required maxlength="80" placeholder="SmartPlug 2"></label>
+          <button type="submit" id="smart-plug-manage-save">Add plug</button>
+        </form>
+        <p>Use the same plug ID in Home Assistant's reading payload. Keep it when moving or renaming the plug. New plugs need an appliance assignment and a Home Assistant sensor reporting under this ID.</p>
+        <p><a href="https://github.com/Brad-cpu355/almanac/blob/main/docs/smart-plug-energy.md#ha-setup" target="_blank" rel="noopener">Home Assistant reporting setup</a></p>
+        <p id="smart-plug-manage-status" role="status"></p>
+        <ul id="smart-plug-connections"></ul>
+      </details>
       <div class="smart-plug-assignment">
         <h3>Connected appliance</h3>
         <form id="smart-plug-assignment" class="smart-plug-controls">
@@ -135,8 +148,24 @@ const page = `<!doctype html>
         <p id="smart-plug-import-status" role="status"></p>
       </details>
     </details>
-    ${insightsMarkup(villaEstimateMarkup)}
-    ${elpatronMarkup()}
+    ${insightsMarkup(villaEstimateMarkup, true)}
+    ${elpatronMarkup(`<details class="energy-breakdown-entry analysis-disclosure">
+      <summary>Add or edit a measurement period</summary>
+      <form class="energy-breakdown-form" id="elpatron-form">
+        <div class="energy-breakdown-form-fields">
+          <label>Measurement<select name="period"><option value="">New period</option></select></label>
+          <label>Start (local time)<input type="datetime-local" name="start" required></label>
+          <label>End (local time)<input type="datetime-local" name="end" required></label>
+          <label>Elpatron<select name="mode"><option value="off">Off</option><option value="on">On</option></select></label>
+          <label>Heating electricity used (kWh)<input type="number" step="any" min="0" name="heatingKwh" required></label>
+          <label>Indoor temperature (°C)<input type="number" step="any" min="0" max="40" name="indoor" value="19" required></label>
+          <label>Outdoor average (optional °C)<input type="number" step="any" min="-100" max="100" name="outdoor"></label>
+          <button type="submit">Save period</button>
+        </div>
+        <p>Enter the change in the Ecodan space-heating electricity counter. Leave the outdoor average blank to fetch SMHI Malmö observations automatically.</p>
+        <p class="energy-breakdown-save-status" role="status"></p>
+      </form>
+    </details>`)}
     <section id="analysis-monthly-costs" class="analysis-year-over-year" aria-labelledby="analysis-monthly-costs-title">
       <h2 id="analysis-monthly-costs-title">Monthly electricity costs</h2>
       <p id="analysis-bills-sync" class="analysis-sync-stamp" hidden></p>

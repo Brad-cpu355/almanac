@@ -113,7 +113,7 @@ helper per power sensor and add a uniquely named object to readings. Keep
 each object's `device` identifier stable as the physical plug's identity,
 even when it is moved to another appliance. Each plug appears automatically
 in Home Energy when its first report is accepted.
-No application code changes are required.
+No application code changes are required. Under Smart plug consumption → Manage smart plugs, you can register the stable ID and display name before the first report, verify the last reporting time and rename the physical plug. Assign the registered plug to an appliance before collecting consumption. Use that stable ID in Home Assistant's reading payload; the name in the payload cannot overwrite the saved plug name.
 
 ## Assigning appliances
 

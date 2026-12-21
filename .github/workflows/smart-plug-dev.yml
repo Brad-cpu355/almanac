@@ -1,7 +1,7 @@
 name: Validate Home Energy smart plugs
 on:
   push:
-    branches: [feature/home-energy-smart-plugs, codex/home-energy-appliance-assignment]
+    branches: [feature/home-energy-smart-plugs, codex/home-energy-appliance-assignment, codex/home-energy-self-service]
   workflow_dispatch:
     inputs:
       deploy:
@@ -24,7 +24,7 @@ jobs:
       - run: npx wrangler deploy --dry-run --config wrangler.dev.toml
   deploy:
     needs: validate
-    if: (github.ref == 'refs/heads/feature/home-energy-smart-plugs' || github.ref == 'refs/heads/codex/home-energy-appliance-assignment') && ((github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-smart-plug-dev]')))
+    if: (github.ref == 'refs/heads/feature/home-energy-smart-plugs' || github.ref == 'refs/heads/codex/home-energy-appliance-assignment' || github.ref == 'refs/heads/codex/home-energy-self-service') && ((github.event_name == 'workflow_dispatch' && inputs.deploy) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-smart-plug-dev]')))
     runs-on: ubuntu-latest
     environment: vault-development
     concurrency: vault-development-deploy
@@ -42,5 +42,6 @@ jobs:
         run: |
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/energy/0001_smart_plug.sql
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/energy/0002_smart_plug_assignments.sql
+          npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --file migrations/energy/0003_smart_plug_name.sql
           npx wrangler d1 execute almanac-preview-db --remote --config wrangler.dev.toml --command 'SELECT count(*) FROM smart_plug_daily; SELECT count(*) FROM smart_plug_imports;'
       - run: npx wrangler deploy --config wrangler.dev.toml

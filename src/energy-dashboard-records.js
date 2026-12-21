@@ -6,6 +6,9 @@ const monthPattern = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/;
 
 export async function ensureDashboardRecords(db) {
   await db.batch([
+    db.prepare(`CREATE TABLE IF NOT EXISTS energy_insight_notes (
+      owner TEXT PRIMARY KEY NOT NULL, notes TEXT NOT NULL
+    )`),
     db.prepare(`CREATE TABLE IF NOT EXISTS energy_dashboard_details (
       owner TEXT PRIMARY KEY NOT NULL, snapshot TEXT NOT NULL CHECK (json_valid(snapshot))
     )`),
@@ -58,7 +61,12 @@ export async function saveDashboardRecord(db, owner, input) {
   }
   await ensureDashboardRecords(db);
   const result = await db.prepare(`
-    INSERT INTO energy_dashboard_records (owner,category,month,body,issued_at) VALUES (?,?,?,?,?)
+    INSERT INTO energy_dashboard_records (owner,category,month,body,issued_at)
+    SELECT ?1,?2,?3,?4,?5 WHERE ?2 NOT LIKE 'elpatron:%' OR NOT EXISTS (
+      SELECT 1 FROM energy_dashboard_records WHERE owner=?1 AND category LIKE 'elpatron:%'
+        AND category<>?2 AND json_extract(body,'$.start')<json_extract(?4,'$.end')
+        AND json_extract(?4,'$.start')<json_extract(body,'$.end')
+    )
     ON CONFLICT(owner,category,month) DO UPDATE SET body=excluded.body,issued_at=excluded.issued_at
     WHERE excluded.issued_at > energy_dashboard_records.issued_at
   `).bind(owner, category, month, JSON.stringify(record), issuedAt).run();
@@ -68,6 +76,7 @@ export async function saveDashboardRecord(db, owner, input) {
 export async function readDashboardDetails(db, owner) {
   await ensureDashboardRecords(db);
   const original = await db.prepare("SELECT snapshot FROM energy_dashboard_details WHERE owner=?").bind(owner).first();
+  const notes = await db.prepare("SELECT notes FROM energy_insight_notes WHERE owner=?").bind(owner).first();
   const { bills = [], heating = [] } = original ? JSON.parse(original.snapshot) : {};
   const billsByMonth = new Map(bills.map(bill => [bill.month, bill]));
   const heatingByKind = new Map(heating.map(reading => [`${reading.month}/${reading.kind}`, reading]));
@@ -96,5 +105,5 @@ export async function readDashboardDetails(db, owner) {
   }
   const newestFirst = (a, b) => b.month.localeCompare(a.month);
   return { bills: [...billsByMonth.values()].sort(newestFirst), heating: [...heatingByKind.values()].sort(newestFirst),
-    allocations: [...allocations.values()].sort(newestFirst), deviceReadings: deviceReadings.sort(newestFirst), deviceProfiles, deviceArchives, elpatronPeriods, syncTimes };
+    allocations: [...allocations.values()].sort(newestFirst), deviceReadings: deviceReadings.sort(newestFirst), deviceProfiles, deviceArchives, elpatronPeriods, insightNotes: notes?.notes ?? '', syncTimes };
 }
