@@ -61,6 +61,14 @@ export function deviceProfile(input) {
   return { id, name: name.trim(), watts, hoursPerDay };
 }
 
+export function deviceEstimate(input) {
+  const { device, month, scope, kwh } = input ?? {};
+  if (!validDeviceId(device) || typeof month !== "string" || !monthPattern.test(month) ||
+      !["month", "ongoing"].includes(scope) ||
+      (kwh !== null && (!Number.isFinite(kwh) || kwh < 0 || !Number.isFinite(kwh * 31)))) return null;
+  return { device, month, scope, kwh };
+}
+
 export function deviceArchive(input) {
   const { device, month, archived } = input ?? {};
   if (!validDeviceId(device) || typeof month !== "string" || !monthPattern.test(month) || typeof archived !== "boolean") return null;

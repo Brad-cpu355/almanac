@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { seasonalBaseline } from "../public/home-energy/energy-insights.mjs";
 import { energyDashboardEdit } from "../src/energy-dashboard-edit.js";
-import { readDashboardDetails } from "../src/energy-dashboard-records.js";
+import { readDashboardDetails, saveDashboardRecord } from "../src/energy-dashboard-records.js";
+import { configuredDeviceInventory } from "../src/energy-inventory.mjs";
+import { deviceMonthCosts } from "../public/home-energy/device-inventory.mjs";
 import { compareElpatron } from "../public/home-energy/elpatron-comparison.mjs";
 
 function fixture(){
@@ -43,6 +45,48 @@ test("observations persist per authenticated owner and reject cross-origin chang
   assert.equal((await send({operation:"insights",notes:"unwanted"},undefined,"https://other.invalid")).status,403);
   await send({operation:"insights",notes:"Updated notes"});
   assert.equal((await readDashboardDetails(db,owner)).insightNotes,"Updated notes");
+});
+
+test("edit monthly and recurring device estimates, reset them and preserve measured readings",async()=>{
+  const {db,owner,send}=fixture();
+  const now=Date.parse("2026-12-21T12:00Z");
+  const input={operation:"device-estimate",device:"main-pc",month:"2026-11",scope:"ongoing",kwh:60};
+  assert.equal((await send(input,now)).status,200);
+  assert.equal((await send({...input,month:"2026-12",scope:"month",kwh:75},now+1)).status,200);
+  assert.equal((await send({...input,kwh:-1},now+2)).status,400);
+  assert.equal((await send({...input,device:"pc-screens"},now+2)).status,400);
+  assert.equal((await send({...input,kwh:10},now+2,"https://other.invalid")).status,403);
+  const inventory=configuredDeviceInventory();
+  const calculate=(snapshot,month)=>deviceMonthCosts(inventory,snapshot.deviceReadings,
+    [{month,kwh:1000,variable:200000}],month,snapshot.deviceEstimates).rows.find(row=>row.id==="main-pc");
+  let snapshot=await readDashboardDetails(db,owner);
+  assert.equal(calculate(snapshot,"2026-10").kwh,44.64);
+  assert.equal(calculate(snapshot,"2026-11").kwh,60);
+  assert.equal(calculate(snapshot,"2026-11").cost,120);
+  assert.equal(calculate(snapshot,"2026-12").kwh,75);
+  assert.equal(calculate(snapshot,"2027-01").kwh,62);
+  assert.equal((await send({...input,scope:"month",month:"2026-12",kwh:null},now+2)).status,200);
+  snapshot=await readDashboardDetails(db,owner);
+  assert.equal(calculate(snapshot,"2026-12").kwh,62);
+  await saveDashboardRecord(db,owner,{operation:"device",device:"main-pc",month:"2026-12",kwh:33,issuedAt:now+3});
+  snapshot=await readDashboardDetails(db,owner);
+  assert.equal(calculate(snapshot,"2026-12").kwh,33);
+  assert.equal(calculate(snapshot,"2026-12").measured,33);
+  assert.equal((await send({...input,kwh:null,month:"2027-01"},now+4)).status,200);
+  snapshot=await readDashboardDetails(db,owner);
+  assert.equal(calculate(snapshot,"2027-01").kwh,44.64);
+  assert.equal((await readDashboardDetails(db,"other@example.invalid")).deviceEstimates.length,0);
+});
+
+test("one-off pool estimates can account for out-of-season use and zero remains an estimate",async()=>{
+  const {db,owner,send}=fixture();
+  await send({operation:"device-estimate",device:"pool",month:"2026-12",scope:"month",kwh:12});
+  await send({operation:"device-estimate",device:"pool",month:"2026-08",scope:"month",kwh:0});
+  const snapshot=await readDashboardDetails(db,owner);
+  const rows=month=>deviceMonthCosts(configuredDeviceInventory(),[],[],month,snapshot.deviceEstimates).rows;
+  assert.equal(rows("2026-12").find(row=>row.id==="pool").kwh,12);
+  assert.equal(rows("2026-08").find(row=>row.id==="pool").kwh,0);
+  assert.equal(rows("2026-07").find(row=>row.id==="pool").kwh,297.6);
 });
 
 test("save and edit Elpatron readings, fetch weather, reject overlaps, recalculate",async()=>{

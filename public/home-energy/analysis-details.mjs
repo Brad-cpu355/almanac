@@ -1,5 +1,5 @@
 import { renderElpatron } from "./elpatron-comparison.mjs?v=1";
-import { createDeviceInventory } from "./device-inventory.mjs?v=4";
+import { createDeviceInventory } from "./device-inventory.mjs?v=5";
 import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=3";
 import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";
 import { renderBillInsights, renderVillaComparison } from "./energy-insights.mjs?v=3";
@@ -140,6 +140,7 @@ function showSyncTime(id, timestamp) {
 
 const data = document.getElementById("analysis-saved-details");
 let snapshot = JSON.parse(data.textContent);
+let detailsRevision = 0;
 const billing = document.getElementById("analysis-monthly-costs");
 const insightsForm = document.getElementById("energy-insights-form");
 const notes = document.getElementById("energy-insights-notes");
@@ -219,7 +220,16 @@ elpatronForm.addEventListener("submit",async event=>{
   finally{button.disabled=false;}
 });
 const renderBreakdown = createMonthlyBreakdown(document.getElementById("monthly-energy-breakdown"));
-const renderInventory = createDeviceInventory(document.getElementById("device-inventory"));
+const renderInventory = createDeviceInventory(document.getElementById("device-inventory"), async input => {
+  const { estimate } = await saveDashboardEdit({operation:"device-estimate", ...input});
+  detailsRevision++;
+  snapshot.deviceEstimates = [
+    ...(snapshot.deviceEstimates ?? []).filter(entry =>
+      entry.device!==estimate.device || entry.month!==estimate.month || entry.scope!==estimate.scope),
+    estimate
+  ];
+  return snapshot.deviceEstimates;
+});
 
 const section = document.getElementById("analysis-heating-usage");
 const kind = document.getElementById("analysis-heating-kind");
@@ -262,11 +272,12 @@ let loading = false;
 async function refreshDetails() {
   if (loading) return;
   loading = true;
+  const revision = detailsRevision;
   try {
     const response = await fetch("/home-energy/analysis/?details=1", { cache: "no-store" });
     if (!response.ok) return;
     const updated = await response.json();
-    if (JSON.stringify(updated) !== JSON.stringify(snapshot)) {
+    if (revision === detailsRevision && JSON.stringify(updated) !== JSON.stringify(snapshot)) {
       snapshot = updated;
       renderDetails();
     }
