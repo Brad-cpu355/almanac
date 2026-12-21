@@ -13,6 +13,7 @@ import { previewWeeklyRoundup, runWeeklyRoundup } from "./weekly-roundup.js";
 import { rankWashOptions, washPushDue, washSpotRange } from "./wash-options.js";
 import { energySettings } from "./energy-settings.js";
 import { energyDashboardEdit } from "./energy-dashboard-edit.js";
+import { deviceSmartPlugForecasts } from "./device-smart-plug-forecasts.mjs";
 import { deviceEnergyUsage, energyUsage } from "./energy-usage.js";
 import { homeEnergyAnalysis } from "./home-energy-analysis.js";
 import { ingestSmartPlugs, smartPlugHistory, smartPlugAssignment, smartPlugManage, pruneSmartPlugs } from "./smart-plug-energy.mjs";
@@ -376,6 +377,10 @@ async function handleApi(request, env, url) {
   if (url.pathname === "/api/energy-usage") {
     const owner = await vaultAccess(request, env);
     return typeof owner === "string" ? energyUsage(request, env.DB, owner) : owner;
+  }
+  if (url.pathname === "/api/device-smart-plug-forecasts") {
+    const owner=await vaultAccess(request,env);
+    return typeof owner==="string" ? deviceSmartPlugForecasts(request,env.DB,owner) : owner;
   }
   if (url.pathname === "/api/energy-dashboard-edit") {
     const owner=await vaultAccess(request,env);
