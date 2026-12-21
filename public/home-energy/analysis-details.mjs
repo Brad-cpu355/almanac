@@ -1,4 +1,4 @@
-import { renderElpatron } from "./elpatron-comparison.mjs?v=2";
+import { renderElpatron } from "./elpatron-comparison.mjs?v=3";
 import { createDeviceInventory } from "./device-inventory.mjs?v=8";
 import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=3";
 import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";
@@ -224,6 +224,7 @@ householdForm.elements.date.addEventListener("change", () => {
   const fields = householdForm.elements;
   const reading = (snapshot.householdReadings ?? []).find(row => row.date === fields.date.value);
   fields.kwh.value = reading?.kwh ?? "";
+  fields.outdoor.value = reading?.outdoor ?? "";
   fields.mode.value = reading?.mode ?? "off";
   fields.quality.value = reading?.quality ?? "meter";
 });
@@ -234,7 +235,7 @@ householdForm.addEventListener("submit", async event => {
   const status = householdForm.querySelector("[role=status]");
   button.disabled = true;
   try {
-    const {reading} = await saveDashboardEdit({operation:"eon-household",date:fields.date.value,kwh:fields.kwh.valueAsNumber,mode:fields.mode.value,quality:fields.quality.value});
+    const {reading} = await saveDashboardEdit({operation:"eon-household",date:fields.date.value,kwh:fields.kwh.valueAsNumber,outdoor:fields.outdoor.value === "" ? null : fields.outdoor.valueAsNumber,mode:fields.mode.value,quality:fields.quality.value});
     detailsRevision++;
     snapshot.householdReadings = [...(snapshot.householdReadings ?? []).filter(row => row.date !== reading.date),reading];
     renderElpatron(document.getElementById("elpatron-comparison"),snapshot.elpatronPeriods,snapshot.bills,snapshot.householdReadings,snapshot.householdTotals);

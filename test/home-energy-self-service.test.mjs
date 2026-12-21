@@ -26,9 +26,9 @@ function fixture(){
 
 test("E.ON daily readings persist privately, can replace estimates, and exclude provisional and transition dates", async () => {
   const {db,owner,send} = fixture();
-  const record = (date,kwh,mode,quality) => ({operation:"eon-household",date,kwh,mode,quality});
+  const record = (date,kwh,mode,quality,outdoor=null) => ({operation:"eon-household",date,kwh,mode,quality,outdoor});
   assert.equal((await send(record("2026-12-14",80,"on","chart"))).status,200);
-  assert.equal((await send(record("2026-12-17",40,"off","meter"))).status,200);
+  assert.equal((await send(record("2026-12-17",40,"off","meter",4.9))).status,200);
   assert.equal((await send(record("2026-12-16",60,"transition","meter"))).status,200);
   assert.equal((await send(record("2026-12-21",20,"off","provisional"))).status,200);
   assert.equal((await send(record("2026-12-21",20,"off","meter"))).status,400);
@@ -39,6 +39,7 @@ test("E.ON daily readings persist privately, can replace estimates, and exclude 
   assert.equal(snapshot.householdReadings.length,4);
   assert.equal(result.on.average,90);
   assert.equal(result.off.average,40);
+  assert.equal(result.off.outdoor,4.9);
   assert.equal(result.on.estimated,false);
   assert.equal(result.saving,50);
   assert.equal((await readDashboardDetails(db,"other@example.invalid")).householdReadings.length,0);

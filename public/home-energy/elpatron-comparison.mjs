@@ -1,4 +1,4 @@
-import { householdMarkup, renderHousehold } from "./eon-household.mjs?v=1";
+import { householdMarkup, renderHousehold } from "./eon-household.mjs?v=2";
 
 const date = new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Stockholm"});
 const number = new Intl.NumberFormat("en-GB",{maximumFractionDigits:1});
