@@ -64,7 +64,7 @@ async function defaultWorkstationLink(db,owner,appliances) {
     .bind(owner,workstation.id).run();
 }
 
-export async function deviceSmartPlugForecasts(request,db,owner) {
+export async function deviceSmartPlugForecasts(request,db,owner,now=Date.now()) {
   if(!["GET","POST"].includes(request.method))return respond({error:"Method not allowed"},405);
   const url=new URL(request.url);
   await ensureLinks(db);
@@ -106,9 +106,15 @@ export async function deviceSmartPlugForecasts(request,db,owner) {
   ), latest AS (SELECT device,max(day) AS last FROM known GROUP BY device)
   SELECT k.* FROM known k JOIN latest t USING(device)
   WHERE k.day>=?3 OR k.day>=date(t.last,'-29 days')`).bind(owner,lastDay,month+"-01").all();
-  const forecasts=links.filter(link=>link.appliance!==null).map(link=>({
-    ...link,label:appliances.find(a=>a.id===link.appliance)?.label??link.appliance,
-    projection:projectSmartPlugMonth(month,results.filter(row=>row.device===link.device))
-  }));
+  const {results:assigned}=await db.prepare(`SELECT appliance,assigned_at,last_ts,last_counter,last_assignment_at
+    FROM smart_plug_plugs WHERE owner=? AND appliance IS NOT NULL`).bind(owner).all();
+  const forecasts=links.filter(link=>link.appliance!==null).map(link=>{
+    const plug=assigned.find(entry=>entry.appliance===link.appliance);
+    const measuring=Boolean(plug && plug.last_ts!==null && plug.last_counter!==null &&
+      plug.last_assignment_at===plug.assigned_at && plug.last_ts>=plug.assigned_at &&
+      now-plug.last_ts<=30*60000 && plug.last_ts<=now+120000);
+    return {...link,label:appliances.find(a=>a.id===link.appliance)?.label??link.appliance,measuring,
+      projection:projectSmartPlugMonth(month,results.filter(row=>row.device===link.device))};
+  });
   return respond({month,appliances,links,forecasts});
 }

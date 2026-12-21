@@ -364,6 +364,10 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #639631; outline-off
 .device-inventory-table td { font-variant-numeric: tabular-nums; }
 .device-inventory-table small { display: block; color: var(--ink-muted); font-weight: 400; }
 .device-inventory-table .device-inventory-measured { color: var(--green); font-weight: 650; }
+.device-inventory-table .device-currently-measured { background: #e5f2d9; }
+.device-inventory-table .device-currently-measured th { border-left: 4px solid #347a47; padding-left: 8px; }
+.device-inventory-table .device-measuring-status { color: #22604b; font-weight: 700; margin: 3px 0; }
+.device-measuring-status::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .4em; border-radius: 50%; background: #347a47; }
 .device-estimate-edit { margin-top: 5px; background: transparent; color: var(--green); border: 0; padding: 3px 0; font: inherit; text-decoration: underline; cursor: pointer; }
 .device-inventory-table .device-estimate-editor { text-align: left; padding: 12px 10px; background: #f2f5ec; }
 .device-estimate-editor input[type="number"] { width: 9rem; }

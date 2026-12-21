@@ -46,9 +46,9 @@ function fixture(){
   }
   const db={prepare:sql=>wrap(sql),batch:async statements=>Promise.all(statements.map(s=>s.run()))};
   const owner="owner@example.invalid";
-  const send=(body,month="2026-12",account=owner,origin="https://example.invalid")=>deviceSmartPlugForecasts(
+  const send=(body,month="2026-12",account=owner,origin="https://example.invalid",now)=>deviceSmartPlugForecasts(
     new Request("https://example.invalid/api/device-smart-plug-forecasts?month="+month,body?{
-      method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body)}:undefined),db,account);
+      method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify(body)}:undefined),db,account,now);
   raw.prepare("INSERT INTO smart_plug_appliances VALUES (?,?,?)").run(owner,"workstation","Main Workstation");
   raw.prepare("INSERT INTO smart_plug_daily(owner,device,day,label,kwh,intervals,latest_ts) VALUES(?,?,?,?,?,?,?)")
     .run(owner,"workstation","2026-12-20","Main Workstation",1,96,0);
@@ -74,6 +74,27 @@ test("seed the workstation link, replace imported days, enforce links and retain
   assert.equal((await send({device:"kettle",appliance:null},"2026-12",owner,"https://other.invalid")).status,403);
   assert.equal((await (await send(null,"2026-12","other@example.invalid")).json()).forecasts.length,0);
 });
+test("highlight only a recently reporting measurement for the linked appliance",async()=>{
+  const {raw,owner,send}=fixture();
+  const now=Date.parse("2026-12-21T12:00Z");
+  const assigned=now-20*60000;
+  raw.prepare("INSERT INTO smart_plug_plugs(owner,id,label,appliance,assigned_at,last_ts,last_counter,last_assignment_at) VALUES(?,?,?,?,?,?,?,?)")
+    .run(owner,"main-pc","SmartPlug 1","workstation",assigned,now-5*60000,12,assigned);
+  let result=await (await send(null,"2026-12",owner,undefined,now)).json();
+  assert.equal(result.forecasts[0].measuring,true);
+  result=await (await send(null,"2026-12",owner,undefined,now+31*60000)).json();
+  assert.equal(result.forecasts[0].measuring,false);
+  raw.prepare("UPDATE smart_plug_plugs SET assigned_at=?, last_assignment_at=? WHERE owner=? AND id='main-pc'")
+    .run(now,assigned,owner);
+  result=await (await send(null,"2026-12",owner,undefined,now)).json();
+  assert.equal(result.forecasts[0].measuring,false);
+  raw.prepare("UPDATE smart_plug_plugs SET appliance=NULL,assigned_at=? WHERE owner=? AND id='main-pc'")
+    .run(now+1,owner);
+  result=await (await send(null,"2026-12",owner,undefined,now+1000)).json();
+  assert.equal(result.forecasts[0].measuring,false);
+  assert.ok(result.forecasts[0].projection);
+});
+
 test("the deployment migration links Main Workstation once and preserves a manual unlink",async()=>{
   const {raw,send}=fixture();
   const migration=readFileSync(new URL("../migrations/energy/0004_device_smart_plug_links.sql",import.meta.url),"utf8");
