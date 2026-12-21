@@ -1,5 +1,5 @@
 import { renderElpatron } from "./elpatron-comparison.mjs?v=1";
-import { createDeviceInventory } from "./device-inventory.mjs?v=5";
+import { createDeviceInventory } from "./device-inventory.mjs?v=6";
 import { createMonthlyBreakdown } from "./monthly-breakdown.mjs?v=3";
 import { renderMonthlyCop } from "./monthly-cop.mjs?v=2";
 import { renderBillInsights, renderVillaComparison } from "./energy-insights.mjs?v=3";
@@ -229,6 +229,11 @@ const renderInventory = createDeviceInventory(document.getElementById("device-in
     estimate
   ];
   return snapshot.deviceEstimates;
+}, async input => {
+  const result = await saveDashboardEdit(input);
+  detailsRevision++;
+  snapshot.deviceInventory = result.inventory;
+  return result;
 });
 
 const section = document.getElementById("analysis-heating-usage");
