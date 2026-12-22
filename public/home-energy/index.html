@@ -12,6 +12,7 @@
 .window-label{color:#a7edf2;font-weight:650}
 .window-label::before{content:'';display:inline-block;width:.8em;height:.8em;border-radius:2px;background:#78dfe8;margin-right:.45em}
 .programme-picker{width:100%;min-width:0}.programme-picker select{width:100%;min-width:0}
+.appliance-specification{font-size:.9rem;margin-top:5px}
 </style></head>
 <body><main><header><div><h1>Home Energy</h1><p>Malmö · SE4 · E.ON Dynamiskt elpris</p></div><div class="header-actions"><a id="syncLink">Sync charges with Almanac</a><button id="refresh">Refresh prices</button></div></header>
 <article aria-labelledby="recommendation"><h2 id="recommendation">Recommended start</h2><p class="answer" id="commonStart" role="status">Loading prices…</p><p class="muted" id="commonBasis">Cycles must stay outside 01:00–06:00 Stockholm time.</p></article>
@@ -171,7 +172,7 @@ devices.forEach((device,index)=>{
   device.deadline.value=defaults.hours || 8;
   if(device.programmes){
     const specification=document.createElement('p');
-    specification.className='muted rate';
+    specification.className='muted appliance-specification';
     specification.textContent=device.model+' · 6 kg · Rated '+device.rated;
     card.querySelector('h2').after(specification);
     const programmeLabel=document.createElement('label');
