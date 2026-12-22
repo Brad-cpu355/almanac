@@ -11,6 +11,7 @@
 .slot.recommended .bar:not(.low):not(.peak):not(.flat){background:#78dfe8}
 .window-label{color:#a7edf2;font-weight:650}
 .window-label::before{content:'';display:inline-block;width:.8em;height:.8em;border-radius:2px;background:#78dfe8;margin-right:.45em}
+.programme-picker{width:100%;min-width:0}.programme-picker select{width:100%;min-width:0}
 </style></head>
 <body><main><header><div><h1>Home Energy</h1><p>Malmö · SE4 · E.ON Dynamiskt elpris</p></div><div class="header-actions"><a id="syncLink">Sync charges with Almanac</a><button id="refresh">Refresh prices</button></div></header>
 <article aria-labelledby="recommendation"><h2 id="recommendation">Recommended start</h2><p class="answer" id="commonStart" role="status">Loading prices…</p><p class="muted" id="commonBasis">Cycles must stay outside 01:00–06:00 Stockholm time.</p></article>
@@ -53,9 +54,35 @@ const days = new Map();
 let selected=0;
 let loading=false;
 const devices = [
-  {name:'Washing machine',minutes:120,kwh:0.7},
+  {
+    name:'Washing machine',model:'Miele W 1714 WCS',rated:'2,100–2,400 W',
+    manual:'https://manuall.se/miele-w-1714-tvattmaskin/',
+    previous:{minutes:120,kwh:0.7},
+    programmes:[
+      {label:'Cottons 40°C · 6 kg',minutes:149,kwh:0.80},
+      {label:'Cottons 60°C · 6 kg',minutes:119,kwh:1.40},
+      {label:'Eco cottons 60°C · 6 kg',minutes:159,kwh:0.70},
+      {label:'Cottons 40°C · 3 kg',minutes:149,kwh:0.67},
+      {label:'Easy care 40°C · 3 kg',minutes:112,kwh:0.56},
+      {label:'Delicates 30°C · 2 kg',minutes:59,kwh:0.35},
+      {label:'Wool 30°C · 2 kg',minutes:39,kwh:0.23},
+      {label:'Express 40°C · 3 kg',minutes:30,kwh:0.30}
+    ]
+  },
   {name:'Dishwasher',minutes:195,kwh:0.85},
-  {name:'Tumble dryer',minutes:150,kwh:1.5}
+  {
+    name:'Tumble dryer',model:'Miele T 298 C',rated:'2,000–2,140 W',
+    manual:'https://www.brftulpanen2.se/wp-content/uploads/2012/10/Kondenstorktumlare-Miele-T-298-C.pdf#page=35',
+    previous:{minutes:150,kwh:1.5},
+    programmes:[
+      {label:'Cottons cupboard dry · 1,400 rpm',minutes:91,kwh:2.90},
+      {label:'Cottons cupboard dry · 1,200 rpm',minutes:95,kwh:3.05},
+      {label:'Cottons cupboard dry · 1,000 rpm',minutes:104,kwh:3.35},
+      {label:'Cottons iron dry · 1,400 rpm',minutes:71,kwh:2.25},
+      {label:'Easy care cupboard dry · 3 kg',minutes:44,kwh:1.25},
+      {label:'Automatic · 3.5 kg',minutes:96,kwh:2.10}
+    ]
+  }
 ];
 $('charges').value=read('energy-charges','');
 function inputValue(input){
@@ -109,8 +136,20 @@ function outsideQuietHours(slot){
   const hour=Number(timeFormat.format(slot.start).slice(0,2));
   return hour<1 || hour>=6;
 }
+function programmeIndex(device,minutes,kwh){
+  const index=device.programmes.findIndex(programme=>programme.minutes===minutes && programme.kwh===kwh);
+  return index<0 ? 'custom' : String(index);
+}
 devices.forEach((device,index)=>{
-  const defaults=read('energy-program-'+index,device);
+  const key='energy-program-'+index;
+  const preset=device.programmes?.[0] || device;
+  const saved=read(key,null);
+  let defaults=saved || preset;
+  if(device.previous && saved && saved.model!==device.model &&
+    saved.minutes===device.previous.minutes && saved.kwh===device.previous.kwh){
+    defaults={...saved,minutes:preset.minutes,kwh:preset.kwh,model:device.model};
+    save(key,defaults);
+  }
   const card=document.createElement('article');
   card.innerHTML='<h2>'+device.name+'</h2><p class="answer" aria-live="polite"></p><p class="comparison"></p><p class="finish muted"></p><div class="inputs"><label>Cycle (min)<input class="minutes" type="number" min="1" max="1440" required></label><label>Energy (kWh)<input class="kwh" type="number" min="0.01" max="100" step="any" required></label><label>Finish within<select><option value="4">4 hours</option><option value="8" selected>8 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></label></div><small class="basis"></small>';
   $('appliances').append(card);
@@ -130,6 +169,39 @@ devices.forEach((device,index)=>{
   device.minutesInput.value=defaults.minutes;
   device.kwhInput.value=defaults.kwh;
   device.deadline.value=defaults.hours || 8;
+  if(device.programmes){
+    const specification=document.createElement('p');
+    specification.className='muted rate';
+    specification.textContent=device.model+' · 6 kg · Rated '+device.rated;
+    card.querySelector('h2').after(specification);
+    const programmeLabel=document.createElement('label');
+    programmeLabel.className='programme-picker';
+    programmeLabel.textContent='Programme';
+    const programmeSelect=document.createElement('select');
+    device.programmes.forEach((programme,programmeNumber)=>{
+      const option=document.createElement('option');
+      option.value=String(programmeNumber);
+      option.textContent=programme.label;
+      programmeSelect.append(option);
+    });
+    const custom=document.createElement('option');
+    custom.value='custom';
+    custom.textContent='Custom cycle';
+    programmeSelect.append(custom);
+    programmeSelect.value=programmeIndex(device,defaults.minutes,defaults.kwh);
+    device.programmeSelect=programmeSelect;
+    programmeLabel.append(programmeSelect);
+    card.querySelector('.inputs').prepend(programmeLabel);
+    const source=document.createElement('small');
+    source.textContent=index===0 ? 'Manufacturer programme estimates.' : 'Cotton drying presets assume a 6 kg load and the listed washer spin speed.';
+    const manual=document.createElement('a');
+    manual.href=device.manual;
+    manual.target='_blank';
+    manual.rel='noopener';
+    manual.textContent='Programme data';
+    source.append(' ',manual);
+    card.append(source);
+  }
   if(index===0){
     device.almanacLink=document.createElement('a');
     device.almanacLink.textContent='Plan this wash in Almanac';
@@ -137,10 +209,18 @@ devices.forEach((device,index)=>{
     handoff.append(device.almanacLink);
     card.append(handoff);
   }
-  card.addEventListener('input',()=>{
+  card.addEventListener('input',event=>{
+    if(device.programmeSelect && event.target===device.programmeSelect && device.programmeSelect.value!=='custom'){
+      const programme=device.programmes[Number(device.programmeSelect.value)];
+      device.minutesInput.value=programme.minutes;
+      device.kwhInput.value=programme.kwh;
+    }
     const minutes=inputValue(device.minutesInput);
     const kwh=inputValue(device.kwhInput);
-    if(minutes!==null && kwh!==null) save('energy-program-'+index,{minutes,kwh,hours:device.deadline.value});
+    if(device.programmeSelect && (event.target===device.minutesInput || event.target===device.kwhInput)){
+      device.programmeSelect.value=programmeIndex(device,minutes,kwh);
+    }
+    if(minutes!==null && kwh!==null) save(key,{minutes,kwh,hours:device.deadline.value,model:device.model});
     render();
   });
 });
@@ -203,7 +283,8 @@ function renderPlans(now){
     const startSlot=best && slots.find(slot=>slot.start<=best.start && best.start<slot.end);
     put('rate',startSlot ? 'Spot at start '+money.format(startSlot.price*1.25)+'/kWh · Cycle average '+money.format(best.amount/kwh)+'/kWh'+(charge===null ? '' : ' incl. your charges') : '');
     put('finish',best ? 'Finishes '+when(best.start+duration) : '');
-    put('basis',(charge===null ? 'Spot price including VAT only.' : 'Spot price including VAT plus your per-kWh charges.')+
+    const averagePower=minutes!==null && kwh!==null ? 'Estimated cycle average '+Math.round(kwh*60000/minutes)+' W. ' : '';
+    put('basis',averagePower+(charge===null ? 'Spot price including VAT only.' : 'Spot price including VAT plus your per-kWh charges.')+
       (limited ? ' Prices available through '+when(coverageEnd)+'. Starts that finish later cannot yet be compared.' : ''));
   }
   const common=programmes.length ? cheapest(allowed,programmes,extra) : null;
