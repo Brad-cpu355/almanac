@@ -106,24 +106,48 @@ async function importTasks(db, token, listId, helpers) {
     fields:"nextPageToken,items(id,title,due,status,deleted,hidden)"
   });
   const tasks = items.filter(item => item.id && item.title?.trim() && item.status === "needsAction" && !item.deleted && !item.hidden)
-    .map(item => ({key:JSON.stringify([listId,item.id]), id:crypto.randomUUID(),
-      title:item.title.trim().slice(0,500), dueDate:helpers.optionalDate(item.due?.slice(0,10))}));
+    .map(item => {
+      const title = item.title.trim();
+      const shoppingItem = /^buy\s+(.+)$/i.exec(title)?.[1].trim();
+      return {key:JSON.stringify([listId,item.id]), id:crypto.randomUUID(),
+        title:title.slice(0,500), dueDate:helpers.optionalDate(item.due?.slice(0,10)),
+        shoppingItem:shoppingItem?.slice(0,200) || null};
+    });
   if (!tasks.length) return {imported:0};
+  const hasShopping = tasks.some(task => task.shoppingItem);
+  if (hasShopping) await helpers.ensureLists(db);
   await db.prepare("CREATE TABLE IF NOT EXISTS google_task_imports (source_key TEXT PRIMARY KEY)").run();
   const now = Date.now();
   let imported = 0;
+  let shopping = 0;
+  let shoppingPending = 0;
+  const unseen = "NOT EXISTS (SELECT 1 FROM google_task_imports WHERE source_key=value->>'key')";
   for (let offset = 0; offset < tasks.length; offset += 50) {
     const rows = JSON.stringify(tasks.slice(offset, offset + 50));
-    const [result] = await db.batch([
+    const statements = [
       db.prepare(`INSERT INTO tasks (id, text, due_date, done, created_at, completed_at)
         SELECT value->>'id', value->>'title', value->>'dueDate', 0, ?, NULL
-        FROM json_each(?) WHERE NOT EXISTS
-          (SELECT 1 FROM google_task_imports WHERE source_key=value->>'key')`).bind(now, rows),
-      db.prepare("INSERT OR IGNORE INTO google_task_imports SELECT value->>'key' FROM json_each(?)").bind(rows)
-    ]);
-    imported += result.meta.changes;
+        FROM json_each(?) WHERE value->>'shoppingItem' IS NULL AND ${unseen}`).bind(now, rows)
+    ];
+    if (hasShopping) statements.push(
+      db.prepare(`INSERT INTO checklist_items (id, list_id, label)
+        SELECT value->>'id', 'shopping', value->>'shoppingItem' FROM json_each(?)
+        WHERE value->>'shoppingItem' IS NOT NULL AND ${unseen}
+          AND NOT EXISTS (SELECT 1 FROM checklist_locks WHERE list_id='shopping')`).bind(rows)
+    );
+    statements.push(db.prepare(`INSERT OR IGNORE INTO google_task_imports
+      SELECT value->>'key' FROM json_each(?) WHERE EXISTS (SELECT 1 FROM tasks WHERE id=value->>'id')
+        ${hasShopping ? "OR EXISTS (SELECT 1 FROM checklist_items WHERE id=value->>'id')" : ""}`).bind(rows));
+    if (hasShopping) statements.push(db.prepare(`SELECT COUNT(*) AS pending FROM json_each(?)
+      WHERE value->>'shoppingItem' IS NOT NULL AND ${unseen}`).bind(rows));
+    const results = await db.batch(statements);
+    imported += results[0].meta.changes;
+    if (hasShopping) {
+      shopping += results[1].meta.changes;
+      shoppingPending += results.at(-1).results[0].pending;
+    }
   }
-  return {imported};
+  return {imported, shopping, shoppingPending};
 }
 
 const integrations = {
