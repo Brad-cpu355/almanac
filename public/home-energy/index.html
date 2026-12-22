@@ -13,6 +13,14 @@
 .window-label::before{content:'';display:inline-block;width:.8em;height:.8em;border-radius:2px;background:#78dfe8;margin-right:.45em}
 .programme-picker{width:100%;min-width:0}.programme-picker select{width:100%;min-width:0}
 .appliance-specification{font-size:.9rem;margin-top:5px}
+.individual-runs{margin-top:16px;padding-top:12px;border-top:1px solid #ffffff26}
+.individual-runs h3{margin:0;font-size:.95rem}
+.individual-run{margin-top:12px}
+.individual-run-label{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;flex-wrap:wrap;font-size:.88rem}
+.individual-run-label strong{color:var(--run-colour)}
+.individual-run-label strong::before{content:'';display:inline-block;width:.8em;height:.8em;margin-right:.45em;border-radius:2px;background:var(--run-colour)}
+.individual-track{height:8px;position:relative;background:#ffffff20;border-radius:3px;margin-top:5px;overflow:hidden}
+.individual-segment{position:absolute;inset-block:0;background:var(--run-colour);border-radius:2px}
 </style></head>
 <body><main><header><div><h1>Home Energy</h1><p>Malmö · SE4 · E.ON Dynamiskt elpris</p></div><div class="header-actions"><a id="syncLink">Sync charges with Almanac</a><button id="refresh">Refresh prices</button></div></header>
 <article aria-labelledby="recommendation"><h2 id="recommendation">Recommended start</h2><p class="answer" id="commonStart" role="status">Loading prices…</p><p class="muted" id="commonBasis">Cycles must stay outside 01:00–06:00 Stockholm time.</p></article>
@@ -56,7 +64,7 @@ let selected=0;
 let loading=false;
 const devices = [
   {
-    name:'Washing machine',model:'Miele W 1714 WCS',rated:'2,100–2,400 W',
+    name:'Washing machine',colour:'#ffd166',model:'Miele W 1714 WCS',rated:'2,100–2,400 W',
     manual:'https://manuall.se/miele-w-1714-tvattmaskin/',
     previous:{minutes:120,kwh:0.7},
     programmes:[
@@ -70,9 +78,9 @@ const devices = [
       {label:'Express 40°C · 3 kg',minutes:30,kwh:0.30}
     ]
   },
-  {name:'Dishwasher',minutes:195,kwh:0.85},
+  {name:'Dishwasher',colour:'#cbb5ff',minutes:195,kwh:0.85},
   {
-    name:'Tumble dryer',model:'Miele T 298 C',rated:'2,000–2,140 W',
+    name:'Tumble dryer',colour:'#ffa6c9',model:'Miele T 298 C',rated:'2,000–2,140 W',
     manual:'https://www.brftulpanen2.se/wp-content/uploads/2012/10/Kondenstorktumlare-Miele-T-298-C.pdf#page=35',
     previous:{minutes:150,kwh:1.5},
     programmes:[
@@ -232,6 +240,7 @@ function renderPlans(now){
   const charge=inputValue($('charges'));
   const extra=charge ?? 0;
   const programmes=[];
+  const individualRuns=[];
   for(const device of devices){
     const put=(label,value)=>device.card.querySelector('.'+label).textContent=value;
     const minutes=inputValue(device.minutesInput);
@@ -262,6 +271,7 @@ function renderPlans(now){
     const validProgramme=minutes!==null && kwh!==null && requested!==null;
     const best=validProgramme ? cheapest(allowed,[programme],extra) : null;
     if(best) programmes.push(programme);
+    individualRuns.push({name:device.name,colour:device.colour,run:best && {start:best.start,end:best.start+duration}});
     const baseline=validProgramme ? cost(slots,earliest,duration,kwh,extra) : null;
     const baselineLabel=earliest===now ? 'Start now' : 'At earliest start';
     const baselineText=baselineLabel+(baseline===null ? ' cost unavailable' : ' '+money.format(baseline));
@@ -294,14 +304,55 @@ function renderPlans(now){
   const names=programmes.length===1 ? 'one eligible appliance' : programmes.length+' eligible appliances';
   $('commonBasis').textContent=(common ? 'Lowest combined estimated cost for '+names+'. ' : '')+
     'Cycles must stay outside 01:00–06:00 Stockholm time.';
-  if(!common) return null;
+  if(!common) return {commonRun:null,individualRuns};
   const duration=Math.max(...programmes.map(programme=>programme.duration));
   const energy=programmes.reduce((total,programme)=>total+programme.kwh,0);
-  return {start:common.start,end:common.start+duration,average:common.amount/energy-extra};
+  const commonRun={start:common.start,end:common.start+duration,average:common.amount/energy-extra};
+  return {commonRun,individualRuns};
+}
+function renderIndividualRuns(individualRuns,slots){
+  const group=document.createElement('div');
+  group.className='individual-runs';
+  const title=document.createElement('h3');
+  title.textContent='Individual cheapest runs';
+  group.append(title);
+  const dayStart=slots[0].start;
+  const dayEnd=slots.at(-1).end;
+  const dayDuration=dayEnd-dayStart;
+  for(const {name,colour,run} of individualRuns){
+    const row=document.createElement('div');
+    row.className='individual-run';
+    row.style.setProperty('--run-colour',colour);
+    const label=document.createElement('div');
+    label.className='individual-run-label';
+    const appliance=document.createElement('strong');
+    appliance.textContent=name;
+    const times=document.createElement('span');
+    times.textContent=run ? when(run.start)+' – '+when(run.end) : 'No eligible run';
+    label.append(appliance,times);
+    const track=document.createElement('div');
+    track.className='individual-track';
+    track.setAttribute('aria-hidden','true');
+    if(run){
+      const start=Math.max(run.start,dayStart);
+      const end=Math.min(run.end,dayEnd);
+      if(start<end){
+        const segment=document.createElement('span');
+        segment.className='individual-segment';
+        segment.style.left=100*(start-dayStart)/dayDuration+'%';
+        segment.style.right=100*(dayEnd-end)/dayDuration+'%';
+        segment.title=name+' · '+times.textContent;
+        track.append(segment);
+      }
+    }
+    row.append(label,track);
+    group.append(row);
+  }
+  return group;
 }
 function render(){
   const now=Date.now();
-  const suggested=renderPlans(now);
+  const {commonRun:suggested,individualRuns}=renderPlans(now);
   const today=day(now);
   const key=selected ? dayAfter(today) : today;
   const data=days.get(key);
@@ -351,13 +402,13 @@ function render(){
     const suggestion=document.createElement('p');
     if(overlapsDay){
       suggestion.className='window-label';
-      suggestion.textContent='Recommended appliance run '+when(suggested.start)+' – '+when(suggested.end)+' · Avg spot '+money.format(suggested.average)+'/kWh';
+      suggestion.textContent='Common recommended run '+when(suggested.start)+' – '+when(suggested.end)+' · Avg spot '+money.format(suggested.average)+'/kWh';
     }else if(suggested){
-      suggestion.textContent='Recommended appliance run '+when(suggested.start)+' – '+when(suggested.end)+' is outside the displayed day.';
+      suggestion.textContent='Common recommended run '+when(suggested.start)+' – '+when(suggested.end)+' is outside the displayed day.';
     }else{
       suggestion.textContent='No common start is available for the current appliance settings.';
     }
-    $('chart').append(bars,scale,suggestion,range);
+    $('chart').append(bars,scale,suggestion,range,renderIndividualRuns(individualRuns,slots));
   }
 }
 function parsePrices(rows,key){
