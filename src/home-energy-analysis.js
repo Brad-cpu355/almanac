@@ -29,6 +29,7 @@ const page = `<!doctype html>
     <h1>Usage analysis</h1>
     <p class="analysis-page-meta">
       <span>Malmö · Household electricity</span>
+      <a href="/projects/energy-efficiency/">Energy Efficiency project ↗</a>
       <span id="analysis-last-sync" class="analysis-sync-stamp" hidden></span>
     </p>
   </header>

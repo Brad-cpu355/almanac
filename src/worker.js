@@ -16,6 +16,7 @@ import { energyDashboardEdit } from "./energy-dashboard-edit.js";
 import { deviceSmartPlugForecasts } from "./device-smart-plug-forecasts.mjs";
 import { deviceEnergyUsage, energyUsage } from "./energy-usage.js";
 import { homeEnergyAnalysis } from "./home-energy-analysis.js";
+import { energyEfficiencyProject, energyProjectPath } from "./energy-efficiency-project.js";
 import { ingestSmartPlugs, smartPlugHistory, smartPlugAssignment, smartPlugManage, pruneSmartPlugs } from "./smart-plug-energy.mjs";
 
 /**
@@ -95,6 +96,7 @@ export default {
       return rota(request,env);
     }
     if (url.pathname === "/home-energy/analysis" || url.pathname === "/home-energy/analysis/") return homeEnergyAnalysis(request, env);
+    if (url.pathname === energyProjectPath || url.pathname === energyProjectPath.slice(0,-1) || url.pathname === "/api/energy-efficiency-project") return energyEfficiencyProject(request, env);
     if (url.pathname === "/api/budget-bills") return handleBudgetBills(request, env, ctx);
     if (url.pathname.startsWith("/api/")) {
       try {
