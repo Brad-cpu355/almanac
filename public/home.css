@@ -1,4 +1,5 @@
 .home-heading,.home-head,.home-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.home-actions .home-energy-project{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:var(--accent-strong);font-weight:650}
 .home-heading{margin:8px 0 10px}
 .home-toolbar{display:grid;gap:8px;margin-bottom:20px;align-items:start}
 .home-finance{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0}

@@ -90,6 +90,9 @@ export function renderHome(root,data){
     ["Document",data.addDocument],
     ...(data.shopping==null?[]:[["Shopping item",()=>data.openShopping(true)]])
   ])quickActions.push(button("+ "+title,open,"btn btn-ghost"));
+  const energyProject=node("a","Energy Efficiency ↗","btn btn-ghost home-energy-project");
+  energyProject.href="/projects/energy-efficiency/";
+  quickActions.push(energyProject);
   const grid=node("div",null,"home-grid"),stats=node("div",null,"home-stats");
   function panel(title,value,subtitle,link,view){
     const section=node("section",null,"home-panel");
