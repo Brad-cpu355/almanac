@@ -109,15 +109,6 @@ function outsideQuietHours(slot){
   const hour=Number(timeFormat.format(slot.start).slice(0,2));
   return hour<1 || hour>=6;
 }
-function twoHourWindow(slots,now){
-  if(!slots.length) return null;
-  const duration=8*quarter;
-  const earliest=Math.max(slots[0].start,Math.ceil(now/quarter)*quarter);
-  const deadline=slots.at(-1).end;
-  // A uniform 1 kWh load makes the estimated cost equal to the average spot price.
-  const best=cheapest(slots.filter(outsideQuietHours),[{earliest,deadline,duration,kwh:1}],0);
-  return best && {start:best.start,end:best.start+duration,average:best.amount};
-}
 devices.forEach((device,index)=>{
   const defaults=read('energy-program-'+index,device);
   const card=document.createElement('article');
@@ -150,11 +141,10 @@ devices.forEach((device,index)=>{
     const minutes=inputValue(device.minutesInput);
     const kwh=inputValue(device.kwhInput);
     if(minutes!==null && kwh!==null) save('energy-program-'+index,{minutes,kwh,hours:device.deadline.value});
-    renderPlans();
+    render();
   });
 });
-function renderPlans(){
-  const now=Date.now();
+function renderPlans(now){
   const today=day(now);
   const slots=[...(days.get(today)?.slots || []),...(days.get(dayAfter(today))?.slots || [])];
   const allowed=slots.filter(outsideQuietHours);
@@ -222,9 +212,14 @@ function renderPlans(){
   const names=programmes.length===1 ? 'one eligible appliance' : programmes.length+' eligible appliances';
   $('commonBasis').textContent=(common ? 'Lowest combined estimated cost for '+names+'. ' : '')+
     'Cycles must stay outside 01:00–06:00 Stockholm time.';
+  if(!common) return null;
+  const duration=Math.max(...programmes.map(programme=>programme.duration));
+  const energy=programmes.reduce((total,programme)=>total+programme.kwh,0);
+  return {start:common.start,end:common.start+duration,average:common.amount/energy-extra};
 }
 function render(){
   const now=Date.now();
+  const suggested=renderPlans(now);
   const today=day(now);
   const key=selected ? dayAfter(today) : today;
   const data=days.get(key);
@@ -243,10 +238,10 @@ function render(){
     const min=Math.min(0,low);
     const max=Math.max(0,high);
     const span=max-min || 1;
-    const suggested=twoHourWindow(slots,now);
+    const overlapsDay=suggested && suggested.start<slots.at(-1).end && suggested.end>slots[0].start;
     for(const [index,slot] of slots.entries()){
       const item=document.createElement('span');
-      const recommended=suggested && slot.start>=suggested.start && slot.end<=suggested.end;
+      const recommended=suggested && slot.start<suggested.end && slot.end>suggested.start;
       item.className='slot'+(recommended ? ' recommended' : '');
       item.title=clock(slot.start)+' · '+money.format(prices[index])+'/kWh'+(recommended ? ' · Suggested appliance time' : '');
       const bar=document.createElement('span');
@@ -272,15 +267,16 @@ function render(){
     highLabel.textContent='High '+money.format(high)+'/kWh';
     range.append(lowLabel,' · ',highLabel);
     const suggestion=document.createElement('p');
-    if(suggested){
+    if(overlapsDay){
       suggestion.className='window-label';
-      suggestion.textContent='Best 2-hour appliance window '+timeFormat.format(suggested.start)+'–'+timeFormat.format(suggested.end)+' · Avg '+money.format(suggested.average)+'/kWh';
+      suggestion.textContent='Recommended appliance run '+when(suggested.start)+' – '+when(suggested.end)+' · Avg spot '+money.format(suggested.average)+'/kWh';
+    }else if(suggested){
+      suggestion.textContent='Recommended appliance run '+when(suggested.start)+' – '+when(suggested.end)+' is outside the displayed day.';
     }else{
-      suggestion.textContent='No complete 2-hour appliance window available for the rest of this day.';
+      suggestion.textContent='No common start is available for the current appliance settings.';
     }
     $('chart').append(bars,scale,suggestion,range);
   }
-  renderPlans();
 }
 function parsePrices(rows,key){
   if(!Array.isArray(rows) || !rows.length) throw Error('Missing prices');
@@ -347,7 +343,7 @@ function updateSyncLink(){
 chargeField.oninput=()=>{
   if(chargeField.validity.valid)rememberCharge(chargeField.value);
   updateSyncLink();
-  renderPlans();
+  render();
 };
 if(signedIn){
   $('syncLink').textContent='Plan a wash in Almanac';
@@ -359,7 +355,7 @@ if(signedIn){
     const initial=incoming??energyChargeValue(chargeField.value);
     if(incoming!==null && chargeField.value==='')chargeField.value=String(incoming);
     if(incoming!==null)history.replaceState(null,'',location.pathname+location.search);
-    connectEnergyCharges(chargeField,{initial,status,remember:rememberCharge,updated:renderPlans});
+    connectEnergyCharges(chargeField,{initial,status,remember:rememberCharge,updated:render});
   }).catch(()=>{status.textContent='Charge sync is unavailable. Showing this browser’s value.';});
 }
 updateSyncLink();
