@@ -3,6 +3,11 @@
 <style>
 :root{font:16px system-ui,sans-serif;color:#18372e;background:#f2f5ec;--green:#22604b;--muted:#52685e}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;padding:32px 18px 48px}h1,h2,p{margin:0}h1{font-size:clamp(2rem,6vw,3.6rem);letter-spacing:-.06em}h2{font-size:1.2rem}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:24px}header p,.muted,small{color:var(--muted)}section,article,details{background:#fff;border:1px solid #dce6db;border-radius:18px;padding:20px;margin-bottom:14px}section{background:#143c30;color:#f3fff6}section a{color:#ddf6e3}section p{margin-top:12px}button,input,select{font:inherit;border:1px solid #afc4b7;border-radius:8px;padding:8px 10px;background:white;color:#18372e}button,summary,select{cursor:pointer}button[aria-pressed=true]{background:#d1f4a9;border-color:#d1f4a9}button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid #86aa42;outline-offset:3px}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:14px}.bars{display:flex;align-items:stretch;height:130px;gap:1px;margin-top:14px}.slot{position:relative;flex:1;min-width:0}.bar{position:absolute;width:100%;border-radius:2px;background:#a4df8a}.bar.high{background:#ffc084}.axis{display:flex;justify-content:space-between;font-size:.8rem}.answer{margin:16px 0;color:var(--green);font-size:1.6rem;font-weight:750}.inputs{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}label{display:grid;gap:4px;font-size:.86rem}input[type=number]{width:8rem}summary{font-weight:650}article p+ p{margin-top:6px}small{display:block;margin-top:12px}footer{font-size:.88rem;color:var(--muted)}
 .bar{background:#b7ccc3}.bar.low{background:#8ce58a}.bar.peak{background:#ff8585}.bar.flat{background:linear-gradient(90deg,#8ce58a 50%,#ff8585 50%)}.low-label{color:#a4efa2}.high-label{color:#ffadad}.rate{font-size:.9rem}.header-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.header-actions a{color:var(--green);font-weight:600;text-underline-offset:3px}
+.slot.recommended{background:#78dfe833}
+.slot.recommended::after{content:'';position:absolute;inset:0;border-top:3px solid #78dfe8;pointer-events:none}
+.slot.recommended .bar:not(.low):not(.peak):not(.flat){background:#78dfe8}
+.window-label{color:#a7edf2;font-weight:650}
+.window-label::before{content:'';display:inline-block;width:.8em;height:.8em;border-radius:2px;background:#78dfe8;margin-right:.45em}
 </style></head>
 <body><main><header><div><h1>Home Energy</h1><p>Malmö · SE4 · E.ON Dynamiskt elpris</p></div><div class="header-actions"><a id="syncLink">Sync charges with Almanac</a><button id="refresh">Refresh prices</button></div></header>
 <article aria-labelledby="recommendation"><h2 id="recommendation">Recommended start</h2><p class="answer" id="commonStart" role="status">Loading prices…</p><p class="muted" id="commonBasis">Cycles must stay outside 01:00–06:00 Stockholm time.</p></article>
@@ -97,6 +102,19 @@ function cheapest(slots,programmes,extra){
   }
   return best;
 }
+function outsideQuietHours(slot){
+  const hour=Number(timeFormat.format(slot.start).slice(0,2));
+  return hour<1 || hour>=6;
+}
+function twoHourWindow(slots,now){
+  if(!slots.length) return null;
+  const duration=8*quarter;
+  const earliest=Math.max(slots[0].start,Math.ceil(now/quarter)*quarter);
+  const deadline=slots.at(-1).end;
+  // A uniform 1 kWh load makes the estimated cost equal to the average spot price.
+  const best=cheapest(slots.filter(outsideQuietHours),[{earliest,deadline,duration,kwh:1}],0);
+  return best && {start:best.start,end:best.start+duration,average:best.amount};
+}
 devices.forEach((device,index)=>{
   const defaults=read('energy-program-'+index,device);
   const card=document.createElement('article');
@@ -136,10 +154,7 @@ function renderPlans(){
   const now=Date.now();
   const today=day(now);
   const slots=[...(days.get(today)?.slots || []),...(days.get(dayAfter(today))?.slots || [])];
-  const allowed=slots.filter(slot=>{
-    const hour=Number(timeFormat.format(slot.start).slice(0,2));
-    return hour<1 || hour>=6;
-  });
+  const allowed=slots.filter(outsideQuietHours);
   const charge=inputValue($('charges'));
   const extra=charge ?? 0;
   const programmes=[];
@@ -206,7 +221,8 @@ function renderPlans(){
     'Cycles must stay outside 01:00–06:00 Stockholm time.';
 }
 function render(){
-  const today=day(Date.now());
+  const now=Date.now();
+  const today=day(now);
   const key=selected ? dayAfter(today) : today;
   const data=days.get(key);
   const slots=data?.slots || [];
@@ -224,10 +240,12 @@ function render(){
     const min=Math.min(0,low);
     const max=Math.max(0,high);
     const span=max-min || 1;
+    const suggested=twoHourWindow(slots,now);
     for(const [index,slot] of slots.entries()){
       const item=document.createElement('span');
-      item.className='slot';
-      item.title=clock(slot.start)+' · '+money.format(prices[index])+'/kWh';
+      const recommended=suggested && slot.start>=suggested.start && slot.end<=suggested.end;
+      item.className='slot'+(recommended ? ' recommended' : '');
+      item.title=clock(slot.start)+' · '+money.format(prices[index])+'/kWh'+(recommended ? ' · Suggested appliance time' : '');
       const bar=document.createElement('span');
       bar.className='bar'+(low===high ? ' flat' : prices[index]===low ? ' low' : prices[index]===high ? ' peak' : '');
       bar.style.bottom=100*(Math.min(0,prices[index])-min)/span+'%';
@@ -250,7 +268,14 @@ function render(){
     highLabel.className='high-label';
     highLabel.textContent='High '+money.format(high)+'/kWh';
     range.append(lowLabel,' · ',highLabel);
-    $('chart').append(bars,scale,range);
+    const suggestion=document.createElement('p');
+    if(suggested){
+      suggestion.className='window-label';
+      suggestion.textContent='Best 2-hour appliance window '+timeFormat.format(suggested.start)+'–'+timeFormat.format(suggested.end)+' · Avg '+money.format(suggested.average)+'/kWh';
+    }else{
+      suggestion.textContent='No complete 2-hour appliance window available for the rest of this day.';
+    }
+    $('chart').append(bars,scale,suggestion,range);
   }
   renderPlans();
 }
@@ -336,7 +361,7 @@ if(signedIn){
 }
 updateSyncLink();
 refresh();
-setInterval(renderPlans,60000);
+setInterval(render,60000);
 setInterval(refresh,900000);
 </script></body></html>
 
